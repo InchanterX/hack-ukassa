@@ -10,6 +10,7 @@ from pathlib import Path
 import secrets
 from typing import Literal
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -51,6 +52,13 @@ class EventBody(Strict):
 
 
 def create_app():
+    public_origin = os.environ.get("PUBLIC_ORIGIN", "")
+    if public_origin:
+        parsed = urlsplit(public_origin)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname
+                or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment
+                or public_origin != f"{parsed.scheme}://{parsed.netloc}"):
+            raise ValueError("PUBLIC_ORIGIN must be an origin such as https://example.com")
     shop, generator = Shop(), Generator()
     internal_token = secrets.token_urlsafe(32)
     operator_key = os.environ.get("INTEGRATOR_API_KEY", "").encode()
@@ -91,7 +99,7 @@ def create_app():
     @app.middleware("http")
     async def boundaries(request: Request, call_next):
         if request.method in ("POST", "PUT", "DELETE", "PATCH"):
-            if request.headers.get("origin") and request.headers["origin"] != str(request.base_url).rstrip("/"):
+            if request.headers.get("origin") and request.headers["origin"] != (public_origin or str(request.base_url).rstrip("/")):
                 return JSONResponse({"detail": "cross-origin mutation rejected"}, status_code=403)
             body = bytearray()
             async for chunk in request.stream():
@@ -158,7 +166,7 @@ def create_app():
         token = secrets.token_urlsafe(32)
         integrators.add(token)
         response = JSONResponse({"role": "integrator"})
-        response.set_cookie("integrator", token, httponly=True, samesite="strict", secure=request.url.scheme == "https")
+        response.set_cookie("integrator", token, httponly=True, samesite="strict", secure=(public_origin.startswith("https://") if public_origin else request.url.scheme == "https"))
         return response
 
     @app.post("/sessions/buyer")
@@ -170,7 +178,7 @@ def create_app():
             token = secrets.token_urlsafe(32)
             buyers[token] = uuid4().hex
         response = JSONResponse({"role": "buyer", "mcp_bearer": token})
-        response.set_cookie("buyer", token, httponly=True, samesite="strict", secure=request.url.scheme == "https")
+        response.set_cookie("buyer", token, httponly=True, samesite="strict", secure=(public_origin.startswith("https://") if public_origin else request.url.scheme == "https"))
         return response
 
     @app.get("/stores/{variant}/openapi.json")

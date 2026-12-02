@@ -79,4 +79,13 @@ el('read-button').onclick=()=>work(()=>call('get_order',{order_id:state.order.id
 el('cancel-button').onclick=()=>work(()=>call('cancel_order',{order_id:state.order.id,idempotency_key:state.cancelKey}));
 el('repeat-button').onclick=()=>work(()=>call(state.last.tool,state.last.arguments));
 el('journal-button').onclick=()=>work(async()=>{el('journal').textContent=JSON.stringify((await api('/exports/report')).tool_calls,null,2);});
-work(async()=>{await api('/sessions/buyer',{});});
+async function initialize() {
+  if (state.busy) return;
+  el('retry-init').hidden=true; el('status').textContent='Подключение…';
+  state.busy=true; controls(); el('error').hidden=true;
+  try { await api('/sessions/buyer',{}); await refreshStatus(); }
+  catch(error) { el('status').textContent='Не удалось подключиться.'; el('error').textContent=`Ошибка подключения: ${error.message}`; el('error').hidden=false; el('retry-init').hidden=false; }
+  finally { state.busy=false; controls(); }
+}
+el('retry-init').onclick=initialize;
+initialize();
