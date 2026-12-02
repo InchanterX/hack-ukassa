@@ -1,0 +1,358 @@
+{
+  "capabilities": {
+    "search_products": {
+      "steps": [
+        {
+          "id": "result",
+          "operation": "lookup_inventory",
+          "args": {
+            "phrase": {
+              "source": "input",
+              "path": [
+                "query"
+              ]
+            }
+          }
+        }
+      ],
+      "output": {
+        "step": "result",
+        "path": [
+          "matches"
+        ],
+        "many": true,
+        "fields": {
+          "id": {
+            "path": [
+              "article"
+            ],
+            "convert": "identity"
+          },
+          "title": {
+            "path": [
+              "caption"
+            ],
+            "convert": "identity"
+          },
+          "price_minor": {
+            "path": [
+              "kopecks"
+            ],
+            "convert": "identity"
+          },
+          "currency": {
+            "path": [
+              "iso"
+            ],
+            "convert": "identity"
+          },
+          "available": {
+            "path": [
+              "stock"
+            ],
+            "convert": "identity"
+          },
+          "variants": {
+            "path": [
+              "choices"
+            ],
+            "convert": "identity"
+          },
+          "url": {
+            "path": [
+              "link"
+            ],
+            "convert": "identity"
+          }
+        }
+      },
+      "mutates": [],
+      "conditions": [
+        "server_session"
+      ]
+    },
+    "get_product": {
+      "steps": [
+        {
+          "id": "result",
+          "operation": "article_details",
+          "args": {
+            "article": {
+              "source": "input",
+              "path": [
+                "product_id"
+              ]
+            }
+          }
+        }
+      ],
+      "output": {
+        "step": "result",
+        "path": [],
+        "many": false,
+        "fields": {
+          "id": {
+            "path": [
+              "article"
+            ],
+            "convert": "identity"
+          },
+          "title": {
+            "path": [
+              "caption"
+            ],
+            "convert": "identity"
+          },
+          "price_minor": {
+            "path": [
+              "kopecks"
+            ],
+            "convert": "identity"
+          },
+          "currency": {
+            "path": [
+              "iso"
+            ],
+            "convert": "identity"
+          },
+          "available": {
+            "path": [
+              "stock"
+            ],
+            "convert": "identity"
+          },
+          "variants": {
+            "path": [
+              "choices"
+            ],
+            "convert": "identity"
+          },
+          "url": {
+            "path": [
+              "link"
+            ],
+            "convert": "identity"
+          }
+        }
+      },
+      "mutates": [],
+      "conditions": [
+        "server_session"
+      ]
+    },
+    "prepare_order": {
+      "steps": [
+        {
+          "id": "estimate",
+          "operation": "calculate_estimate",
+          "args": {
+            "positions": {
+              "source": "input",
+              "path": [
+                "items"
+              ]
+            },
+            "request_key": {
+              "source": "input",
+              "path": [
+                "idempotency_key"
+              ]
+            }
+          }
+        },
+        {
+          "id": "result",
+          "operation": "allocate_estimate",
+          "args": {
+            "estimate_key": {
+              "source": "step",
+              "step": "estimate",
+              "path": [
+                "estimate_key"
+              ]
+            },
+            "request_key": {
+              "source": "input",
+              "path": [
+                "idempotency_key"
+              ]
+            }
+          }
+        }
+      ],
+      "output": {
+        "step": "result",
+        "path": [],
+        "many": false,
+        "fields": {
+          "id": {
+            "path": [
+              "receipt"
+            ],
+            "convert": "identity"
+          },
+          "total_minor": {
+            "path": [
+              "sum_kop"
+            ],
+            "convert": "identity"
+          },
+          "currency": {
+            "path": [
+              "iso"
+            ],
+            "convert": "identity"
+          },
+          "status": {
+            "path": [
+              "stage"
+            ],
+            "convert": "identity"
+          },
+          "reserved": {
+            "path": [
+              "allocation"
+            ],
+            "convert": "identity"
+          }
+        }
+      },
+      "mutates": [
+        "calculate_estimate",
+        "allocate_estimate"
+      ],
+      "conditions": [
+        "server_session",
+        "idempotency_key",
+        "store_authoritative_price"
+      ]
+    },
+    "get_order": {
+      "steps": [
+        {
+          "id": "result",
+          "operation": "receipt_status",
+          "args": {
+            "receipt": {
+              "source": "input",
+              "path": [
+                "order_id"
+              ]
+            }
+          }
+        }
+      ],
+      "output": {
+        "step": "result",
+        "path": [],
+        "many": false,
+        "fields": {
+          "id": {
+            "path": [
+              "receipt"
+            ],
+            "convert": "identity"
+          },
+          "total_minor": {
+            "path": [
+              "sum_kop"
+            ],
+            "convert": "identity"
+          },
+          "currency": {
+            "path": [
+              "iso"
+            ],
+            "convert": "identity"
+          },
+          "status": {
+            "path": [
+              "stage"
+            ],
+            "convert": "identity"
+          },
+          "reserved": {
+            "path": [
+              "allocation"
+            ],
+            "convert": "identity"
+          }
+        }
+      },
+      "mutates": [],
+      "conditions": [
+        "server_session"
+      ]
+    },
+    "cancel_order": {
+      "steps": [
+        {
+          "id": "result",
+          "operation": "void_receipt",
+          "args": {
+            "receipt": {
+              "source": "input",
+              "path": [
+                "order_id"
+              ]
+            },
+            "request_key": {
+              "source": "input",
+              "path": [
+                "idempotency_key"
+              ]
+            }
+          }
+        }
+      ],
+      "output": {
+        "step": "result",
+        "path": [],
+        "many": false,
+        "fields": {
+          "id": {
+            "path": [
+              "receipt"
+            ],
+            "convert": "identity"
+          },
+          "total_minor": {
+            "path": [
+              "sum_kop"
+            ],
+            "convert": "identity"
+          },
+          "currency": {
+            "path": [
+              "iso"
+            ],
+            "convert": "identity"
+          },
+          "status": {
+            "path": [
+              "stage"
+            ],
+            "convert": "identity"
+          },
+          "reserved": {
+            "path": [
+              "allocation"
+            ],
+            "convert": "identity"
+          }
+        }
+      },
+      "mutates": [
+        "void_receipt"
+      ],
+      "conditions": [
+        "server_session",
+        "idempotency_key"
+      ]
+    }
+  },
+  "unsupported": [],
+  "warnings": [
+    "FAKE: manually authored deterministic response fixture; not live model evidence."
+  ]
+}
