@@ -6,7 +6,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from shop import obj, STR, INT, LINES
+from shop import obj, STR, INT, LINES, REPLAY_PARAMETERS
 
 TOOLS = {
     "search_products": obj({"query": STR}),
@@ -181,6 +181,12 @@ def validate_plan(spec, raw, variant):
                 seen[step.id] = operation["output"]
                 if operation["method"] != "get":
                     mutates.append(step.operation)
+                    replay_parameter = REPLAY_PARAMETERS.get(step.operation)
+                    if replay_parameter is None:
+                        raise InvalidPlan("unknown mutation replay contract")
+                    binding = step.args.get(replay_parameter)
+                    if binding is None or binding.source != "input" or binding.path != ["idempotency_key"]:
+                        raise InvalidPlan("mutation replay parameter must bind the original input idempotency_key")
             if capability.mutates != mutates:
                 raise InvalidPlan("state-changing operation inventory mismatch")
             # Read-only tools cannot smuggle a mutation; order writes require a caller replay key.
@@ -189,7 +195,7 @@ def validate_plan(spec, raw, variant):
             required = {"server_session"}
             if name in ("prepare_order", "cancel_order"):
                 required.add("idempotency_key")
-                if not mutates or not any(b.source == "input" and b.path == ["idempotency_key"] for s in capability.steps for b in s.args.values()):
+                if not mutates:
                     raise InvalidPlan("mutation requires replay key binding")
             if name == "prepare_order":
                 required.add("store_authoritative_price")

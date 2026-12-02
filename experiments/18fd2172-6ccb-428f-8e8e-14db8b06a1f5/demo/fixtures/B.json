@@ -151,6 +151,12 @@
               "path": [
                 "items"
               ]
+            },
+            "request_key": {
+              "source": "input",
+              "path": [
+                "idempotency_key"
+              ]
             }
           }
         },

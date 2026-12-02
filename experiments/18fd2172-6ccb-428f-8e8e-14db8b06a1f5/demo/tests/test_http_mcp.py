@@ -82,6 +82,15 @@ async def test_real_mcp_lifecycle_and_business_invariants(server, variant):
             assert order["total_minor"] == 57000 and order["reserved"] == ITEMS and order["status"] == "reserved"
             assert await call(agent, "prepare_order", args) == order
             assert (await call(agent, "get_product", {"product_id": "p01"}))["available"] == 19
+            # Distinct operation identifiers must produce distinct reservations for the same basket.
+            distinct_args = args | {"idempotency_key": "pizza-kvass-distinct"}
+            distinct = await call(agent, "prepare_order", distinct_args)
+            assert distinct["id"] != order["id"] and distinct["total_minor"] == 57000
+            assert await call(agent, "prepare_order", distinct_args) == distinct
+            await fails(agent, "prepare_order", distinct_args | {"items": ITEMS[:1]})
+            assert (await call(agent, "get_product", {"product_id": "p01"}))["available"] == 18
+            await call(agent, "cancel_order", {"order_id": distinct["id"], "idempotency_key": "cancel-distinct"})
+            assert (await call(agent, "get_product", {"product_id": "p01"}))["available"] == 19
             assert await call(agent, "get_order", {"order_id": order["id"]}) == order
             await fails(stranger, "get_order", {"order_id": order["id"]})
             await fails(stranger, "cancel_order", {"order_id": order["id"], "idempotency_key": "steal"})

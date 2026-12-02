@@ -99,7 +99,13 @@ def test_ambiguous_json_and_malformed_model_output():
 def test_store_stale_estimate_session_and_duplicate_lines():
     shop = Shop()
     items = [{"product_id":"p01","variant":"regular","quantity":1}]
-    estimate = shop.execute("B", "calculate_estimate", {"positions":items}, "session-1")
+    quote_args = {"positions": items, "request_key": "quote-1"}
+    estimate = shop.execute("B", "calculate_estimate", quote_args, "session-1")
+    assert shop.execute("B", "calculate_estimate", quote_args, "session-1") == estimate
+    assert len(shop.estimates) == 1 and shop.products["p01"]["available"] == 20
+    with pytest.raises(HTTPException) as error:
+        shop.execute("B", "calculate_estimate", quote_args | {"positions": [items[0] | {"quantity": 2}]}, "session-1")
+    assert error.value.status_code == 409 and len(shop.estimates) == 1
     shop.products["p01"]["price_minor"] = 61000
     with pytest.raises(HTTPException) as error:
         shop.execute("B", "allocate_estimate", {"estimate_key":estimate["estimate_key"], "request_key":"stale"}, "session-1")
@@ -110,3 +116,33 @@ def test_store_stale_estimate_session_and_duplicate_lines():
     with pytest.raises(HTTPException) as error:
         shop.execute("A", "hold_ticket", {"basket":[items[0]|{"quantity":11}]*2, "nonce":"overbook"}, "session-1")
     assert error.value.status_code == 409 and shop.products["p01"]["available"] == 20
+
+
+@pytest.mark.parametrize("variant", ["A", "B"])
+@pytest.mark.parametrize("tool", ["prepare_order", "cancel_order"])
+@pytest.mark.parametrize("fault", ["literal", "key_on_get", "later_mutation"])
+def test_each_mutation_requires_original_key_in_its_actual_replay_parameter(variant, tool, fault):
+    raw = fixture(variant)
+    capability = raw["capabilities"][tool]
+    write = capability["steps"][-1]
+    replay_parameter = "nonce" if variant == "A" else "request_key"
+    if fault == "later_mutation":
+        # A valid earlier write must not authorize a later write with a different key.
+        write = deepcopy(write)
+        write["id"] = "extra_write"
+        capability["steps"].append(write)
+        capability["mutates"].append(write["operation"])
+    write["args"][replay_parameter] = {"source": "literal", "value": "fixed-or-random-nonce"}
+    if fault == "key_on_get":
+        # Reviewer's bypass: carry the key on an unrelated GET, use a literal on POST.
+        capability["steps"].insert(0, {"id": "decoy", "operation": "browse_wares" if variant == "A" else "lookup_inventory",
+            "args": {"term" if variant == "A" else "phrase": {"source": "input", "path": ["idempotency_key"]}}})
+    with pytest.raises(InvalidPlan, match="mutation replay parameter"):
+        validate_plan(specification(variant), raw, variant)
+
+
+def test_composite_first_post_also_requires_original_replay_key():
+    raw = fixture("B")
+    raw["capabilities"]["prepare_order"]["steps"][0]["args"]["request_key"] = {"source": "literal", "value": "quote-nonce"}
+    with pytest.raises(InvalidPlan, match="mutation replay parameter"):
+        validate_plan(specification("B"), raw, "B")

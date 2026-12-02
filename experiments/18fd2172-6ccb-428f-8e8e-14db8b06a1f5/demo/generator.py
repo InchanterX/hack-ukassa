@@ -15,6 +15,8 @@ URLs, credentials, or invented operations. Mark absent or ambiguous capabilities
 Use references only to tool input or earlier step outputs. Include exact state-changing
 operationIds (all non-GET steps) in mutates. Preconditions are server_session for every tool,
 also idempotency_key for prepare/cancel and store_authoritative_price for prepare.
+Bind the original input idempotency_key directly to each state-changing POST
+operation's actual replay-key parameter; a literal or a binding on another step is invalid.
 Money is normalized to integer minor units with decimal_to_minor for decimal-string prices.
 Search output projects many=True to the products collection, others many=False.
 A composite operation must use the actual API operations and pass results between steps.

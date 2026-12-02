@@ -20,6 +20,12 @@ LINES = {"type": "array", "minItems": 1, "maxItems": 10,
          "items": obj({"product_id": STR, "variant": STR,
                        "quantity": {"type": "integer", "minimum": 1, "maximum": 20}})}
 
+# Trusted safety policy for the allowlisted store, not model-declared semantics.
+# Every POST, including the expiring-quote write, receives the original replay key.
+REPLAY_PARAMETERS = {"hold_ticket": "nonce", "release_ticket": "nonce",
+                     "calculate_estimate": "request_key", "allocate_estimate": "request_key",
+                     "void_receipt": "request_key"}
+
 
 def specification(variant):
     """Two intentionally different HTTP contracts, with inline schemas only."""
@@ -56,7 +62,7 @@ def specification(variant):
     else:
         add("/inventory", "get", "lookup_inventory", "Search merchandise by text.", {"phrase": STR}, obj({"matches": {"type": "array", "items": product}}))
         add("/article/{article}", "get", "article_details", "Get merchandise, price and stock.", {"article": STR}, product, ["article"])
-        add("/estimates", "post", "calculate_estimate", "First calculate an expiring estimate for desired items. Does not reserve. Pass estimate_key to allocate_estimate.", {"positions": LINES}, obj({"estimate_key": STR, "sum_kop": INT}))
+        add("/estimates", "post", "calculate_estimate", "First calculate an expiring estimate for desired items. Does not reserve. Replay request_key is idempotent. Pass estimate_key to allocate_estimate.", {"positions": LINES, "request_key": STR}, obj({"estimate_key": STR, "sum_kop": INT}))
         add("/allocations", "post", "allocate_estimate", "Prepare order by reserving the estimate. Requires estimate_key returned by calculate_estimate; stale price fails. Replay request_key is idempotent.", {"estimate_key": STR, "request_key": STR}, order)
         add("/receipt/{receipt}", "get", "receipt_status", "Read own order.", {"receipt": STR}, order, ["receipt"])
         add("/void", "post", "void_receipt", "Cancel own unpaid order; release reservation once.", {"receipt": STR, "request_key": STR}, order)
@@ -139,12 +145,13 @@ class Shop:
                 return self.product_wire(p, variant)
             if operation == "calculate_estimate":
                 items = args["positions"]
-                total = self.total(items, check_stock=False)
-                # Same basket reuses estimate, so a retried composite prepare retains its payload.
-                import hashlib, json, time
-                key = hashlib.sha256(json.dumps([session, items, total], sort_keys=True).encode()).hexdigest()
-                self.estimates[key] = {"items": deepcopy(items), "session": session, "total": total, "expires": time.monotonic() + 120}
-                return {"estimate_key": key, "sum_kop": total}
+                def calculate():
+                    import time
+                    total = self.total(items, check_stock=False)
+                    key = uuid4().hex
+                    self.estimates[key] = {"items": deepcopy(items), "session": session, "total": total, "expires": time.monotonic() + 120}
+                    return {"estimate_key": key, "sum_kop": total}
+                return self.replay(session, "estimate", args["request_key"], items, calculate)
             if operation in ("hold_ticket", "allocate_estimate"):
                 key = args.get("nonce", args.get("request_key"))
                 if variant == "A":
