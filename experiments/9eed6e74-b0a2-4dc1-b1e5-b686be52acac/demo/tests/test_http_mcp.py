@@ -348,3 +348,37 @@ async def test_public_client_against_loopback(server, monkeypatch, capsys):
         assert 'MCP prepare/repeat/read/cancel/repeat: PASS' in capsys.readouterr().out
         report = (await admin.get('/exports/report')).json()
         assert any(e['method'] == 'tools/call' and e['tool'] == 'cancel_order' for e in report['mcp_protocol'])
+
+
+@pytest.mark.parametrize("variant", ["A", "B"])
+async def test_prepared_public_client_against_loopback_mcp(server, variant):
+    """The shipped client really runs; loopback Fake is not public Live evidence."""
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    async with http(server) as admin:
+        token = await session(admin, True)
+        plan = await generate(admin, variant)
+        await confirm(admin, plan)
+        async with mcp(server, token) as agent:
+            stock = (await call(agent, "get_product", {"product_id": "p01"}))["available"]
+        result = await asyncio.to_thread(
+            subprocess.run, [sys.executable, str(Path(__file__).resolve().parents[1] / "mcp_scenario.py")],
+            env={**os.environ, "PUBLIC_ORIGIN": server}, capture_output=True, text=True, timeout=100,
+        )
+        assert result.returncode == 0, result.stderr
+        evidence = json.loads(result.stdout)
+        assert evidence["transport"] == "mcp_http" and evidence["outcome"] == "passed"
+        assert evidence["generation_mode"] == "not_observed_by_buyer_client"
+        assert evidence["calls"] == ["prepare_order", "prepare_order", "get_order", "cancel_order", "cancel_order"]
+        assert set(evidence["advertised_schemas"]) == {"prepare_order", "get_order", "cancel_order"}
+        assert token not in result.stdout and "Bearer" not in result.stdout
+        async with mcp(server, token) as agent:
+            assert (await call(agent, "get_product", {"product_id": "p01"}))["available"] == stock
+        report = (await admin.get("/exports/report")).json()
+        # Protocol evidence is shared; buyer result data remains scoped to its session.
+        assert all(event["ok"] for event in report["mcp_protocol"] if event["method"] == "tools/call")
+        assert report["generations"][0]["mode"] == "fake"
+        assert not any(c["tool"] == "prepare_order" for c in report["tool_calls"])
