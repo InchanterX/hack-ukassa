@@ -7,6 +7,7 @@ import httpx
 import pytest
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
+from conftest import OPERATOR_KEY
 
 NAMES = {"search_products", "get_product", "prepare_order", "get_order", "cancel_order"}
 ITEMS = [{"product_id": "p01", "variant": "regular", "quantity": 1},
@@ -19,7 +20,7 @@ def http(origin):
 
 async def session(client, integrator=False):
     if integrator:
-        assert (await client.post("/sessions/integrator")).status_code == 200
+        assert (await client.post("/sessions/integrator", headers={"Authorization": f"Bearer {OPERATOR_KEY}"})).status_code == 200
     response = await client.post("/sessions/buyer")
     assert response.status_code == 200
     return response.json()["mcp_bearer"]
@@ -126,8 +127,8 @@ async def test_real_mcp_lifecycle_and_business_invariants(server, variant):
             exported = (await admin.get("/exports/configuration")).json()
             assert exported["configuration"] == plan["configuration"] and exported["confirmed"]
             assert "mcp_bearer" not in json.dumps(report) and token not in json.dumps(report)
-            # Even acquiring the public demo's integrator role must not expose another buyer's results.
-            await other.post("/sessions/integrator")
+            # Operator access still does not expose a different buyer's tool results.
+            await session(other, True)
             stranger_report = (await other.get("/exports/report")).json()
             assert all(not c["result"] or c["result"].get("id") != paid["id"] for c in stranger_report["tool_calls"])
             assert "_buyer_session" not in json.dumps(report)
@@ -259,3 +260,56 @@ async def test_ui_http_workflow_product_page_and_exports(server):
         report=exported.json()
         assert all(c["transport"] == "demo_http" for c in report["tool_calls"])
         assert not report["mcp_protocol"], "HTTP demo calls must not masquerade as MCP protocol calls"
+
+
+@pytest.mark.parametrize("principal", ["guest", "buyer"])
+async def test_only_authenticated_operator_can_generate_revise_and_activate(server, principal):
+    async with http(server) as admin, http(server) as visitor:
+        if principal == "buyer":
+            buyer_bearer = await session(visitor)
+        else:
+            buyer_bearer = "forged-buyer"
+        for credential in (None, "wrong-operator-key", buyer_bearer):
+            headers = {} if credential is None else {"Authorization": f"Bearer {credential}"}
+            response = await visitor.post("/sessions/integrator", headers=headers)
+            assert response.status_code == 403 and "integrator" not in response.cookies
+            assert "integrator" not in visitor.cookies
+        visitor.cookies.set("integrator", buyer_bearer)
+        for mode in ("fake", "live"):
+            assert (await visitor.post("/integrations/generate", json={"variant": "B", "mode": mode})).status_code == 403
+        assert (await visitor.get("/status")).json()["generation_count"] == 0
+        await session(admin, True)
+        first = await generate(admin, "A")
+        confirmation = {"plan_digest": first["plan_digest"], "openapi_hash": first["openapi_hash"]}
+        assert (await visitor.post(f"/integrations/{first['id']}/confirm", json=confirmation)).status_code == 403
+        assert (await visitor.get("/status")).json()["active_version"] is None
+        await confirm(admin, first)
+        second = await generate(admin, "B")
+        for candidate in (first, second):
+            assert (await visitor.get(f"/integrations/{candidate['id']}")).status_code == 403
+            assert (await visitor.post(f"/integrations/{candidate['id']}/revise", json={"plan": candidate["configuration"]})).status_code == 403
+            assert (await visitor.post(f"/integrations/{candidate['id']}/confirm", json={"plan_digest": candidate["plan_digest"], "openapi_hash": candidate["openapi_hash"]})).status_code == 403
+        assert (await visitor.get("/exports/configuration")).status_code == 403
+        assert (await visitor.get("/exports/report")).status_code == 403
+        for mode in ("fake", "live"):
+            assert (await visitor.post("/integrations/generate", json={"variant": "A", "mode": mode, "documentation": "unauthorized new input"})).status_code == 403
+        status = (await visitor.get("/status")).json()
+        assert status["generation_count"] == 2 and status["active_version"] == first["id"]
+        revised = await admin.post(f"/integrations/{second['id']}/revise", json={"plan": second["configuration"]})
+        assert revised.status_code == 200 and not revised.json()["confirmed"]
+        await confirm(admin, revised.json())
+        assert (await admin.get("/status")).json()["active_version"] == revised.json()["id"]
+        for path in ("/openapi.json", "/status", "/exports/report", "/exports/configuration"):
+            response = await admin.get(path)
+            assert response.status_code == 200 and OPERATOR_KEY not in response.text
+
+
+@pytest.mark.parametrize("server", ["unconfigured"], indirect=True)
+async def test_operator_access_fails_closed_without_server_key(server):
+    async with http(server) as visitor:
+        assert (await visitor.get("/health")).status_code == 200
+        await session(visitor)
+        response = await visitor.post("/sessions/integrator", headers={"Authorization": f"Bearer {OPERATOR_KEY}"})
+        assert response.status_code == 503 and "integrator" not in response.cookies
+        assert (await visitor.post("/integrations/generate", json={"variant": "A"})).status_code == 403
+        assert (await visitor.get("/status")).json()["generation_count"] == 0

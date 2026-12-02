@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import secrets
 import socket
 import subprocess
 import sys
@@ -11,16 +12,20 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+OPERATOR_KEY = secrets.token_urlsafe(32)  # Test-process credential, never a deployment secret.
 
 
 @pytest.fixture
-def server(tmp_path):
+def server(tmp_path, request):
     """Real loopback HTTP, reserved ephemeral socket, always reap the child."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         sock.listen(128)
         origin = f"http://127.0.0.1:{sock.getsockname()[1]}"
         env = dict(os.environ, SHOP_ORIGIN=origin, EXPERIMENT_TEST_CONTROLS="1")
+        env.pop("INTEGRATOR_API_KEY", None)
+        if getattr(request, "param", "configured") == "configured":
+            env["INTEGRATOR_API_KEY"] = OPERATOR_KEY
         for name in ("LLM_API_KEY", "DEEPSEEK_API_KEY", "LLM_BASE_URL", "LLM_MODEL"):
             env.pop(name, None)
         with (tmp_path / "server.log").open("w+") as log:

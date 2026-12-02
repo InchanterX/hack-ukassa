@@ -16,6 +16,8 @@ docker build --file experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5/demo/Docker
 
 ## Необязательный локальный запуск
 
+Оператор заранее задаёт на backend **INTEGRATOR_API_KEY**: длинный случайный секрет, отдельный от ключа модели. Значение не записывать в Git, URL, документацию или журнал. Без этой переменной сервер и покупательские сессии работают, но вход оператора отвечает 503; генерация, изменение, подтверждение и экспорт недоступны. После изменения ключа перезапустить процесс: старые сессии исчезнут. Для удалённого демо использовать HTTPS.
+
 Для необязательного host-запуска с отдельно установленным uv 0.9.13 и Python 3.12.12 (из корня):
 
 ```sh
@@ -31,14 +33,16 @@ uv sync --project "$DEMO" --python 3.12.12 --frozen
 ```sh
 DEMO=experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5/demo
 docker build -t confirmed-shop-experiment "$DEMO"
-docker run --rm --name confirmed-shop-experiment -p 127.0.0.1:8080:8080 confirmed-shop-experiment
+docker run --rm --name confirmed-shop-experiment -p 127.0.0.1:8080:8080 --env INTEGRATOR_API_KEY confirmed-shop-experiment
 ```
 
-Отдельно остановить `docker stop confirmed-shop-experiment`. Образ содержит uvicorn, слушает **0.0.0.0:8080**, UID:GID **10001:10001**, health **GET /health → 200**. Без дополнительных сервисов, persistent volumes и обязательных секретов. Демо содержит публичную консоль интегратора и синтетические данные; производственная авторизация не реализована.
+Отдельно остановить `docker stop confirmed-shop-experiment`. Образ содержит uvicorn, слушает **0.0.0.0:8080**, UID:GID **10001:10001**, health **GET /health → 200**. Без дополнительных сервисов или persistent volumes. Для управления интеграцией нужен INTEGRATOR_API_KEY; это общий операторский секрет временного демо, без индивидуальных аккаунтов и ролей организации. Backend проверяет непрозрачную интеграторскую cookie на каждом защищённом маршруте; покупательская cookie и MCP bearer таких прав не дают.
 
 Все данные в памяти, а не долговременной БД: при перезапуске пропадают сессии, заказы, резервы, лимиты генерации, планы и журналы. Перед остановкой можно скачать оригиналы планов/отчёт. В основном продукте предполагается PostgreSQL, который здесь не нужен.
 
 ## Ручной сценарий
+
+Сначала ввести **ключ оператора** в отдельную форму «Вход оператора». Он отправляется только на `/sessions/integrator` через `Authorization: Bearer`, сравнивается на backend и обменивается на HttpOnly/SameSite=Strict cookie. Поле сразу очищается; ключ не хранится в localStorage/sessionStorage. Ключ модели сюда вводить нельзя. Обычный посетитель получает только покупательскую сессию и может вызывать инструменты уже подтверждённого плана.
 
 1. Выбрать A и Fake, нажать «Подготовить план». Прочитать предлагаемые соответствия, поля, предупреждения и digest. Статус остаётся без активной версии.
 2. Нажать «Подтвердить эту версию». Найти пиццу, выбрать Маргариту regular × 1. Найти квас, выбрать хлебный regular × 1.
@@ -57,7 +61,7 @@ docker run --rm --name confirmed-shop-experiment -p 127.0.0.1:8080:8080 confirme
 
 ```sh
 docker run --rm --name confirmed-shop-experiment -p 127.0.0.1:8080:8080 \
-  --env LLM_API_KEY --env LLM_BASE_URL --env LLM_MODEL confirmed-shop-experiment
+  --env INTEGRATOR_API_KEY --env LLM_API_KEY --env LLM_BASE_URL --env LLM_MODEL confirmed-shop-experiment
 ```
 
 Для альтернативного ключа заменить `--env LLM_API_KEY` на `--env DEEPSEEK_API_KEY`. Никаких значений ключей в командах нет. После запуска оператор выбирает **Live** в UI и нажимает «Подготовить план». Сервер не обращается к модели при запуске. Просмотреть вывод, подтвердить конкретную версию, выполнить сценарий, скачать отчёт. Без ключа ожидается явная ошибка **422**, не fake-fallback.
@@ -68,7 +72,8 @@ docker run --rm --name confirmed-shop-experiment -p 127.0.0.1:8080:8080 \
 DEMO_URL=http://localhost:8080
 curl --fail --max-time 10 "$DEMO_URL/health"
 curl --fail --max-time 10 -c /tmp/confirmed-demo.cookies \
-  -H 'X-Demo-Action: 1' -X POST "$DEMO_URL/sessions/integrator"
+  -H 'X-Demo-Action: 1' -H "Authorization: Bearer $INTEGRATOR_API_KEY" \
+  -X POST "$DEMO_URL/sessions/integrator"
 curl --fail --max-time 10 -b /tmp/confirmed-demo.cookies -c /tmp/confirmed-demo.cookies \
   -X POST "$DEMO_URL/sessions/buyer"
 curl --fail --max-time 75 -b /tmp/confirmed-demo.cookies \

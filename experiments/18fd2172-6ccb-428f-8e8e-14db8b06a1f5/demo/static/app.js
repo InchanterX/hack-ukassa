@@ -1,17 +1,18 @@
 'use strict';
 const el = id => document.getElementById(id);
-const state = { candidate:null, active:null, basket:new Map(), order:null, last:null, cancelKey:null, busy:false };
+const state = { operator:false, candidate:null, active:null, basket:new Map(), order:null, last:null, cancelKey:null, busy:false };
 const text = (tag, content) => {const node=document.createElement(tag);node.textContent=content;return node;};
 const money = p => { const cents=BigInt(p.price_minor); return `${cents/100n}.${String(cents%100n).padStart(2,'0')} ${p.currency}`; };
-async function api(path, body) {
-  const response = await fetch(path, {method:body===undefined?'GET':'POST', headers:{'Content-Type':'application/json','X-Demo-Action':'1'}, ...(body===undefined?{}:{body:JSON.stringify(body)})});
+async function api(path, body, headers={}) {
+  const response = await fetch(path, {method:body===undefined?'GET':'POST', headers:{'Content-Type':'application/json','X-Demo-Action':'1',...headers}, ...(body===undefined?{}:{body:JSON.stringify(body)})});
   const data = await response.json();
   if (!response.ok) throw new Error(typeof data.detail==='string'?data.detail:JSON.stringify(data));
   return data;
 }
 function controls() {
-  for(const id of ['generate-button','search-button','kvass-button','journal-button']) el(id).disabled=state.busy;
-  el('confirm-button').disabled=state.busy||!state.candidate;
+  for(const id of ['login-button','search-button','kvass-button']) el(id).disabled=state.busy;
+  for(const id of ['generate-button','journal-button']) el(id).disabled=state.busy||!state.operator;
+  el('confirm-button').disabled=state.busy||!state.operator||!state.candidate;
   el('prepare-button').disabled=state.busy||!state.active||!state.basket.size;
   el('read-button').disabled=state.busy||!state.order;
   el('cancel-button').disabled=state.busy||!state.order||state.order.status!=='reserved';
@@ -41,7 +42,8 @@ function renderPlan(plan) {
 async function call(tool, arguments_) {
   state.last={tool,arguments:arguments_}; const result=await api('/demo/call',state.last);
   if(['prepare_order','get_order','cancel_order'].includes(tool)){state.order=result;el('order').textContent=JSON.stringify(result,null,2);}
-  const report=await api('/exports/report');el('journal').textContent=JSON.stringify(report.tool_calls,null,2);
+  if(state.operator) {const report=await api('/exports/report');el('journal').textContent=JSON.stringify(report.tool_calls,null,2);}
+  else el('journal').textContent=JSON.stringify({tool,result},null,2);
   return result;
 }
 function renderBasket(){
@@ -64,6 +66,11 @@ async function search(query){
     row.append(variants,quantity,add,inspect);box.append(row);
   }
 }
+el('operator-login').onsubmit=event=>{event.preventDefault();work(async()=>{
+  const credential=el('operator-key').value;el('operator-key').value='';
+  await api('/sessions/integrator',{}, {Authorization:`Bearer ${credential}`});
+  state.operator=true;el('operator-status').textContent='Оператор авторизован. Доступны генерация, подтверждение и экспорт.';
+});};
 el('generate-button').onclick=()=>work(async()=>renderPlan(await api('/integrations/generate',{variant:el('variant').value,mode:el('mode').value})));
 el('confirm-button').onclick=()=>work(async()=>{const p=state.candidate;await api(`/integrations/${p.id}/confirm`,{plan_digest:p.plan_digest,openapi_hash:p.openapi_hash});state.order=null;state.last=null;el('order').textContent='Версия подтверждена. Можно подготовить заказ.';});
 el('search-button').onclick=()=>work(()=>search(el('query').value));el('kvass-button').onclick=()=>work(()=>{el('query').value='квас';return search('квас');});
@@ -72,4 +79,4 @@ el('read-button').onclick=()=>work(()=>call('get_order',{order_id:state.order.id
 el('cancel-button').onclick=()=>work(()=>call('cancel_order',{order_id:state.order.id,idempotency_key:state.cancelKey}));
 el('repeat-button').onclick=()=>work(()=>call(state.last.tool,state.last.arguments));
 el('journal-button').onclick=()=>work(async()=>{el('journal').textContent=JSON.stringify((await api('/exports/report')).tool_calls,null,2);});
-work(async()=>{await api('/sessions/integrator',{});await api('/sessions/buyer',{});});
+work(async()=>{await api('/sessions/buyer',{});});

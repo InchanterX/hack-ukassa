@@ -53,6 +53,7 @@ class EventBody(Strict):
 def create_app():
     shop, generator = Shop(), Generator()
     internal_token = secrets.token_urlsafe(32)
+    operator_key = os.environ.get("INTEGRATOR_API_KEY", "").encode()
     origin = os.environ.get("SHOP_ORIGIN", "http://127.0.0.1:8080")
     executor = Executor(origin, internal_token)
     buyers, integrators, versions = {}, set(), {}
@@ -146,13 +147,17 @@ def create_app():
 
     @app.post("/sessions/integrator")
     async def integrator_session(request: Request):
-        # Explicit public control-console role for a synthetic, secret-free demo.
-        # This is not a real operator identity/entitlement system.
         if request.headers.get("x-demo-action") != "1":
             raise HTTPException(403, "explicit console action required")
+        if not operator_key:
+            raise HTTPException(503, "operator login unavailable: configure backend INTEGRATOR_API_KEY")
+        authorization = request.headers.get("authorization", "")
+        if not authorization.startswith("Bearer ") or not secrets.compare_digest(
+                authorization.removeprefix("Bearer ").encode(), operator_key):
+            raise HTTPException(403, "operator credential required")
         token = secrets.token_urlsafe(32)
         integrators.add(token)
-        response = JSONResponse({"role": "integrator", "warning": "Public synthetic demo console; no production authentication"})
+        response = JSONResponse({"role": "integrator"})
         response.set_cookie("integrator", token, httponly=True, samesite="strict", secure=request.url.scheme == "https")
         return response
 
@@ -276,7 +281,7 @@ def create_app():
             "evidence": {"fake": "manually authored response fixtures; not live inference",
                          "live": "inspect generations.mode and live_executed; never inferred from fake results",
                          "not_executed_by_this_report": ["Conductor checks", "publication", "browser visual/accessibility inspection", "real payments"]},
-            "limitations": ["in-memory state lost at process/container restart", "public synthetic integrator console, not production authentication", "200-call rolling journal; results scoped to current buyer", "inline OpenAPI subset only"]},
+            "limitations": ["in-memory state lost at process/container restart", "single shared operator credential; no per-operator identities", "200-call rolling journal; results scoped to current buyer", "inline OpenAPI subset only"]},
             headers={"Content-Disposition": 'attachment; filename="experiment-report.json"'})
 
     # Test fault injection has no routes in the normal demo or Docker image configuration.
