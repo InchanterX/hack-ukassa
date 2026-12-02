@@ -91,3 +91,19 @@ async def test_live_attempt_and_response_bounds(monkeypatch, fault):
     assert result["errors"] and result["plan"] is None
     assert len(calls) == (2 if fault == "upstream" else 1)
     assert "test-sentinel" not in json.dumps(result)
+
+
+async def test_provider_credential_echo_is_rejected_even_with_json_escapes(monkeypatch):
+    sentinel = "test-only-auth-echo"
+    monkeypatch.setenv("LLM_API_KEY",sentinel)
+    plan=json.loads((FIXTURES/"A.json").read_text())
+    plan["warnings"].append(sentinel)
+    # Model content can encode the credential; reject after JSON decoding too.
+    raw=json.dumps(plan).replace(sentinel,"".join(f"\\u{ord(c):04x}" for c in sentinel))
+    async def echo(spec,docs):
+        return raw,None
+    generator=Generator()
+    generator.live.complete=echo
+    result=await generator.generate(specification("A"),"doc","A","live")
+    assert result["plan"] is None and result["errors"] == ["model response echoed server credential; rejected"]
+    assert sentinel not in json.dumps(result)

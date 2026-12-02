@@ -39,6 +39,20 @@ def parse_json(raw):
         raise InvalidPlan("model returned invalid JSON") from None
 
 
+def reject_credential_echo(value):
+    keys = [key for key in (os.environ.get("LLM_API_KEY"), os.environ.get("DEEPSEEK_API_KEY")) if key]
+    def contains(node):
+        if isinstance(node, str):
+            return any(key in node for key in keys)
+        if isinstance(node, dict):
+            return any(contains(k) or contains(v) for k, v in node.items())
+        if isinstance(node, list):
+            return any(contains(v) for v in node)
+        return False
+    if contains(value):
+        raise InvalidPlan("model response echoed server credential; rejected")
+
+
 class FakeLLM:
     def __init__(self):
         self.calls = 0
@@ -120,7 +134,9 @@ class Generator:
                     raw, usage = await (self.fake if mode == "fake" else self.live).complete(spec, docs)
                 record["live_executed"] = mode == "live"
                 record["usage"] = usage
-                plan = validate_plan(spec, parse_json(raw), variant)
+                candidate = parse_json(raw)
+                reject_credential_echo(candidate)
+                plan = validate_plan(spec, candidate, variant)
                 record["plan"] = plan.model_dump()
                 record["plan_digest"] = digest(record["plan"])
             except InvalidPlan as error:

@@ -97,6 +97,10 @@ async def test_real_mcp_lifecycle_and_business_invariants(server, variant):
             assert second["id"] != order["id"]
             await fails(agent, "get_order", {"order_id": second["id"]})
             await call(stranger, "cancel_order", {"order_id": second["id"], "idempotency_key": "finish"})
+            conflict = await call(agent, "prepare_order", {"items":ITEMS[:1], "idempotency_key":"cancel-conflict-order"})
+            await fails(agent, "cancel_order", {"order_id":conflict["id"], "idempotency_key":"cancel-1"})
+            assert (await call(agent, "get_order", {"order_id":conflict["id"]}))["status"] == "reserved"
+            await call(agent, "cancel_order", {"order_id":conflict["id"], "idempotency_key":"cancel-conflict-cleanup"})
             # Synthetic events are an integrator-only action, not an MCP tool.
             paid = await call(agent, "prepare_order", args | {"idempotency_key": "paid"})
             event = {"order_id": paid["id"], "event_id": "synthetic-event"}
@@ -175,6 +179,7 @@ async def test_prices_concurrency_and_api_drift(server, variant):
             key = "race-a" if not results[0].is_error else "race-b"
             assert winner["total_minor"] == 61000
             assert (await call(agent,"get_product",{"product_id":"p01"}))["available"] == 0
+            await admin.post("/__test/fault",json={"price_minor":62000})
             assert await call(agent,"prepare_order",{"items":ITEMS[:1],"idempotency_key":key}) == winner
             await call(agent,"cancel_order",{"order_id":winner["id"],"idempotency_key":"release-race"})
             for quantity in (0,-1,21,True):
