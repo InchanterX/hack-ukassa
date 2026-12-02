@@ -1,0 +1,46 @@
+summary: Targeted origin-boundary repair in an isolated copy of the existing MCP demo.
+method: >-
+  Compare a configured public origin against browser Origin at the ASGI boundary while
+  modelling internal HTTP and proxy headers, and exercise a local TLS reverse proxy. Run the existing HTTP/MCP regression suite
+  and a JavaScript DOM/fetch simulation of initialization failure and retry.
+hypothesis_outcome: inconclusive
+observations:
+  - criterion_id: C01
+    assessment: supported
+    observed: A local TLS reverse proxy forwards a first buyer request to an internal HTTP backend and receives the buyer response and Secure cookie; public Gateway remains unmeasured.
+  - criterion_id: C02
+    assessment: supported
+    observed: A JavaScript DOM/fetch simulation checks error messaging, retry and the status transition on success, not real browser rendering.
+  - criterion_id: C03
+    assessment: supported
+    observed: ASGI boundary tests reject foreign Origin and forged forwarded headers with and without configured public origin; the image disables uvicorn proxy header processing.
+  - criterion_id: C04
+    assessment: supported
+    observed: Buyer-only generation, revision and confirmation are denied; existing real HTTP/MCP tests exercise separate buyer order ownership and operator privileges.
+  - criterion_id: C05
+    assessment: supported
+    observed: PUBLIC_ORIGIN configures the exact accepted origin without a demo identifier; malformed configured origins fail startup.
+  - criterion_id: C06
+    assessment: not_measured
+    observed: The report records the locally reproduced mismatch mechanism and regression commands; the actual published Gateway and its cause were not inspected.
+problems:
+  - No access to deployment headers or published Gateway; actual root cause remains unconfirmed.
+limitations:
+  - The local TLS proxy uses a self-signed certificate and is not the public Gateway.
+  - UI verification uses a simulated DOM and fetch rather than a real browser.
+  - Deployments must explicitly configure PUBLIC_ORIGIN and keep direct backend access restricted.
+env:
+  kind: host
+commands:
+  - name: python-regressions
+    cmd: docker build --file experiments/a55b24c6-d3c8-4267-8632-a1417dce171b/demo/Dockerfile.check --tag origin-repair-check experiments/a55b24c6-d3c8-4267-8632-a1417dce171b && docker run --rm --init --network none origin-repair-check
+    timeout_s: 600
+  - name: ui-initialization
+    cmd: node experiments/a55b24c6-d3c8-4267-8632-a1417dce171b/demo/tests/ui.cjs experiments/a55b24c6-d3c8-4267-8632-a1417dce171b/demo
+    timeout_s: 30
+demo:
+  kind: http
+  dockerfile: experiments/a55b24c6-d3c8-4267-8632-a1417dce171b/demo/Dockerfile
+  context: experiments/a55b24c6-d3c8-4267-8632-a1417dce171b/demo
+  port: 8080
+  health_path: /health
