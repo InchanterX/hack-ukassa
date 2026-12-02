@@ -54,3 +54,8 @@ spec:
               name: mcp-generator
               key: api-key
               optional: false
+        - name: INTEGRATOR_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: demo-7585847-operator
+              key: INTEGRATOR_API_KEY
