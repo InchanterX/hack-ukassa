@@ -3,7 +3,8 @@ summary: >-
   explicit plan confirmation, a typed executor, UI and report/configuration downloads.
   Fake fixtures validate execution; live-model generalization remains inconclusive.
 method: >-
-  Bootstrap locked Python dependencies without Docker. Run real HTTP servers on
+  Build a dedicated Python 3.12.12/uv 0.9.13 test image with frozen dependencies,
+  then run its check.sh without external networking. Run real HTTP servers on
   temporary loopback ports and use a FastMCP HTTP client for tools/list and tools/call
   against both shop variants. Separately test rejected plans, model transport mocks,
   missing-key failure, quotas, session isolation and store invariants. No live provider
@@ -48,8 +49,8 @@ observations:
     observed: >-
       Local HTTP tests cover downloadable configuration/reports, live-provider mocks
       and the asserted missing-key failure. The UI offers an explicit live-generation
-      action and a UID-10001 Dockerfile is supplied. No image build, publication or
-      live generation with a real server key was performed in this attempt.
+      action and a UID-10001 Dockerfile is supplied. The separate test image is built/run by the mandatory command. No HTTP demo
+      image publication or live generation with a real server key was performed.
   - criterion_id: C07
     assessment: supported
     observed: >-
@@ -58,8 +59,8 @@ observations:
       Markdown distinguishes fixture tests, mocked provider calls, real MCP HTTP,
       unexecuted live generation, publication and browser inspection.
 problems:
-  - Previous mandatory Docker commands failed because the check runner had no Docker daemon; checks bootstrap standalone uv and Python.
-  - Attempt 2 failed before pytest because curl was missing; cold setup now supports standalone Node.js HTTPS, curl or wget.
+  - Attempt 1 lacked a Docker daemon; the current check explicitly requires a working Docker daemon.
+  - Attempts 2/3 failed on missing curl / unsupported BusyBox wget flags. Host bootstrap is replaced with an image containing all test dependencies.
   - No live-model inference or published-demo observation is available; the main generation hypothesis remains inconclusive.
   - FastMCP's locked dependencies emit two Authlib deprecation warnings during checks.
 limitations:
@@ -67,13 +68,14 @@ limitations:
   - Only the experiment's two allowlisted loopback shop APIs and inline OpenAPI schemas are supported; all $ref values are rejected.
   - The public synthetic integrator console is separated from buyer sessions but provides no production operator identity or entitlement system.
   - State is in process memory and is lost on restart; reports and original plans can be exported.
-  - Browser rendering, keyboard/zoom inspection, Docker image build/run and publication were not verified in this attempt.
-  - Cold checks require Linux x86_64/aarch64, POSIX shell utilities, tar/gzip, one of Node.js >=16/curl/wget and network access to pinned uv/Python/dependency artifacts; no system Python or Docker is required.
+  - Browser rendering, keyboard/zoom inspection, HTTP demo image build/run and publication were not verified in this attempt.
+  - Checks require Docker CLI and a working daemon; cold builds need registry/PyPI access. No host Python, Node.js, curl or wget is required. Runtime tests use only container loopback with external networking disabled.
 env:
   kind: host
 commands:
   - name: reproduce-http-mcp-experiment
-    cmd: sh experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5/demo/check.sh
+    cmd: >-
+      docker build --file experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5/demo/Dockerfile.check --tag confirmed-shop-experiment-check experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5 && docker run --rm --init --network none confirmed-shop-experiment-check
     timeout_s: 600
 demo:
   kind: http

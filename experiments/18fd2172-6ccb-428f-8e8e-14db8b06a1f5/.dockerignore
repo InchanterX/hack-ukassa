@@ -1,0 +1,8 @@
+**
+!PROTOTYPE.md
+!prototype.yaml
+!demo/
+!demo/**
+**/.venv
+**/__pycache__
+**/.pytest_cache

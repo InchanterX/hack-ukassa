@@ -36,7 +36,12 @@ def test_manifest_contract_and_criterion_coverage():
     for key in ("dockerfile","context"):
         path=Path(manifest["demo"][key])
         assert ".." not in path.parts and (REPO/path).exists()
-    assert manifest["commands"][0]["cmd"] == f"sh {DEMO.relative_to(REPO)}/check.sh"
+    check_cmd = manifest["commands"][0]["cmd"]
+    assert check_cmd == (
+        f"docker build --file {DEMO.relative_to(REPO)}/Dockerfile.check "
+        f"--tag confirmed-shop-experiment-check {EXPERIMENT.relative_to(REPO)} && "
+        "docker run --rm --init --network none confirmed-shop-experiment-check")
+    assert (DEMO/"Dockerfile.check").exists()
     docker=(DEMO/"Dockerfile").read_text()
     assert "USER 10001:10001" in docker and '"0.0.0.0"' in docker and '"8080"' in docker
     assert "EXPERIMENT_TEST_CONTROLS" not in docker
