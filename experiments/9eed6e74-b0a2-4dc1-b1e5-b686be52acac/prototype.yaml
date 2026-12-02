@@ -1,0 +1,45 @@
+summary: Проверка строгого покрытия плана и безопасной диагностики на контролируемых ответах.
+method: Локальные HTTP и MCP регрессии, фиктивные и контролируемые ответы модели; публичный Live не выполняется.
+hypothesis_outcome: inconclusive
+observations:
+  - criterion_id: C01
+    assessment: supported
+    observed: Строгий валидатор и контролируемые ошибки покрытия проверяются тестами.
+  - criterion_id: C02
+    assessment: supported
+    observed: Отчёт хранит структурно редактированный кандидат и категории ошибок; произвольные строки скрыты.
+  - criterion_id: C03
+    assessment: supported
+    observed: UI обновляет статус после завершения операции и явно показывает исчерпание.
+  - criterion_id: C04
+    assessment: supported
+    observed: Активный план изменяется только при подтверждении; старые регрессии проверяют активацию.
+  - criterion_id: C05
+    assessment: supported
+    observed: Локальные HTTP и MCP проверки используют тестовые ключи и Fake.
+  - criterion_id: C06
+    assessment: supported
+    observed: Подготовлен отдельный клиент MCP для опубликованного адреса; публичный запуск ожидает оператора.
+  - criterion_id: C07
+    assessment: supported
+    observed: Отчёт различает локальные проверки и неподтверждённую B плюс Live гипотезу.
+problems:
+  - Публичный MCP и живая генерация не проверены.
+limitations:
+  - Редактирование кандидата сохраняет структуру, но удаляет произвольные имена и значения.
+  - Состояние в памяти; перезапуск сбрасывает процессную квоту и планы.
+env:
+  kind: host
+commands:
+  - name: python-regressions
+    cmd: docker build --file experiments/9eed6e74-b0a2-4dc1-b1e5-b686be52acac/demo/Dockerfile.check --tag generation-check experiments/9eed6e74-b0a2-4dc1-b1e5-b686be52acac && docker run --rm --init --network none generation-check
+    timeout_s: 600
+  - name: ui-regressions
+    cmd: docker build --file experiments/9eed6e74-b0a2-4dc1-b1e5-b686be52acac/demo/Dockerfile.ui --tag generation-ui-check experiments/9eed6e74-b0a2-4dc1-b1e5-b686be52acac && docker run --rm --init --network none generation-ui-check
+    timeout_s: 600
+demo:
+  kind: http
+  dockerfile: experiments/9eed6e74-b0a2-4dc1-b1e5-b686be52acac/demo/Dockerfile
+  context: experiments/9eed6e74-b0a2-4dc1-b1e5-b686be52acac/demo
+  port: 8080
+  health_path: /health

@@ -322,3 +322,29 @@ async def test_operator_access_fails_closed_without_server_key(server):
         assert response.status_code == 503 and "integrator" not in response.cookies
         assert (await visitor.post("/integrations/generate", json={"variant": "A"})).status_code == 403
         assert (await visitor.get("/status")).json()["generation_count"] == 0
+
+async def test_failed_live_generation_preserves_confirmed_plan(server):
+    async with http(server) as admin, http(server) as other:
+        await session(admin, True)
+        plan = await generate(admin, 'A')
+        await confirm(admin, plan)
+        failure = await admin.post('/integrations/generate', json={'variant':'B', 'mode':'live'})
+        assert failure.status_code == 422
+        assert failure.json()['generation']['errors']
+        status = (await admin.get('/status')).json()
+        assert status['active_version'] == plan['id'] and status['generation_count'] == 2
+        assert (await other.get('/exports/report')).status_code == 403
+        report = (await admin.get('/exports/report')).json()
+        assert any(r['errors'] for r in report['generations'])
+
+async def test_public_client_against_loopback(server, monkeypatch, capsys):
+    from mcp_scenario import main
+    async with http(server) as admin:
+        await session(admin, True)
+        plan = await generate(admin, 'B')
+        await confirm(admin, plan)
+        monkeypatch.setenv('PUBLIC_ORIGIN', server)
+        await main()
+        assert 'MCP prepare/repeat/read/cancel/repeat: PASS' in capsys.readouterr().out
+        report = (await admin.get('/exports/report')).json()
+        assert any(e['method'] == 'tools/call' and e['tool'] == 'cancel_order' for e in report['mcp_protocol'])
