@@ -1,42 +1,82 @@
-summary: "Неполный эксперимент: локальная проверка ограниченного формата плана; интеграция магазина и FastMCP не построена."
-method: "Запустить изолированные unit-тесты валидатора на вручную заданных синтетических операциях и недопустимых зависимостях."
+summary: >-
+  One bounded FastAPI/FastMCP shop-integration experiment with two HTTP contracts,
+  explicit plan confirmation, a typed executor, UI and report/configuration downloads.
+  Fake fixtures validate execution; live-model generalization remains inconclusive.
+method: >-
+  Bootstrap locked Python dependencies without Docker. Run real HTTP servers on
+  temporary loopback ports and use a FastMCP HTTP client for tools/list and tools/call
+  against both shop variants. Separately test rejected plans, model transport mocks,
+  missing-key failure, quotas, session isolation and store invariants. No live provider
+  or publication is part of mandatory reproduction.
 hypothesis_outcome: inconclusive
 observations:
   - criterion_id: C01
     assessment: not_measured
-    observed: "Двухшаговая фикстура не является генерацией по двум API и не выполняет HTTP."
+    observed: >-
+      Both manually authored fake-model responses validate and execute. B passes an
+      estimate_key from calculation to reservation. The live backend generates plans
+      from OpenAPI/docs/schema without variant-specific runtime plan builders, but a
+      real model's ability to infer mappings has not been measured. Fixtures do not
+      establish unknown-API generation.
   - criterion_id: C02
-    assessment: not_measured
-    observed: "Версионирование и подтверждение не реализованы."
+    assessment: supported
+    observed: >-
+      HTTP tests assert no active plan/tools before confirmation, reject mismatched
+      hashes, preserve the active version after new generation/revision, and require
+      confirmation of a new immutable version before its tools become active.
   - criterion_id: C03
-    assessment: not_measured
-    observed: "FastMCP, MCP-клиент и HTTP-магазин не реализованы."
+    assessment: supported
+    observed: >-
+      Tests use FastMCP Client over real streamable HTTP for tools/list and tools/call.
+      Exactly the supported normalized tools are exposed. Runtime protocol and executor
+      journals show confirmed version IDs, steps and actual shop HTTP operations.
   - criterion_id: C04
-    assessment: not_measured
-    observed: "Магазин и операции заказов не реализованы."
+    assessment: supported
+    observed: >-
+      Both APIs pass search/product/prepare/read/cancel with pizza and kvass totaling
+      57000 kopecks, replay conflicts, reserve/release exactly once, synthetic payment
+      replay, changed prices and a concurrent race for one available unit.
   - criterion_id: C05
-    assessment: not_measured
-    observed: "Несколько недопустимых планов отклонены на фикстурах; изоляция сессий и полная проверка безопасности не исследованы."
+    assessment: supported
+    observed: >-
+      Server-owned buyer sessions cannot read/cancel each other's orders. Invalid
+      operations/fields/types, ambiguous JSON/mappings, forward/cyclic/oversized steps,
+      forbidden destinations/refs and executable extra fields are rejected. Injection
+      tests use fake/mocked models, not a live adversarial-model evaluation.
   - criterion_id: C06
     assessment: not_measured
-    observed: "Опубликованного демо, LLM-генератора и скачивания отчёта нет."
+    observed: >-
+      Local HTTP tests cover downloadable configuration/reports, live-provider mocks
+      and the asserted missing-key failure. The UI offers an explicit live-generation
+      action and a UID-10001 Dockerfile is supplied. No image build, publication or
+      live generation with a real server key was performed in this attempt.
   - criterion_id: C07
     assessment: supported
-    observed: "Отчёт явно отличает unit-тесты с фикстурами от отсутствующих fake LLM, живой генерации и других непроведённых проверок."
+    observed: >-
+      Reports expose generator mode, model, input/OpenAPI/configuration hashes,
+      versions, errors, duration, available numeric usage and protocol/execution logs.
+      Markdown distinguishes fixture tests, mocked provider calls, real MCP HTTP,
+      unexecuted live generation, publication and browser inspection.
 problems:
-  - "Запрошенное end-to-end приложение и HTTP-демо не реализованы."
+  - Previous mandatory Docker commands failed because the check runner had no Docker daemon; checks now bootstrap standalone uv and Python.
+  - No live-model inference or published-demo observation is available; the main generation hypothesis remains inconclusive.
+  - FastMCP's locked dependencies emit two Authlib deprecation warnings during checks.
 limitations:
-  - "Валидатор является узким unit-прототипом и не подходит как граница безопасности для недоверенного OpenAPI."
-  - "Нет доказательств работы гипотезы с LLM или FastMCP."
+  - Fake plans are deliberately handwritten response fixtures, not a generator for unknown APIs.
+  - Only the experiment's two allowlisted loopback shop APIs and inline OpenAPI schemas are supported; all $ref values are rejected.
+  - The public synthetic integrator console is separated from buyer sessions but provides no production operator identity or entitlement system.
+  - State is in process memory and is lost on restart; reports and original plans can be exported.
+  - Browser rendering, keyboard/zoom inspection, Docker image build/run and publication were not verified in this attempt.
+  - Cold checks require Linux x86_64/aarch64, curl, tar and network access to pinned uv/Python/dependency artifacts; no system Python or Docker is required.
 env:
   kind: host
 commands:
-  - name: build-probe
-    cmd: docker build -t orchestra-plan-probe experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5/validator
-    timeout_s: 300
-  - name: test-probe
-    cmd: docker run --rm --network none orchestra-plan-probe
-    timeout_s: 60
+  - name: reproduce-http-mcp-experiment
+    cmd: sh experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5/demo/check.sh
+    timeout_s: 600
 demo:
-  kind: not_applicable
-  reason: "HTTP-приложение не реализовано; исследовательский валидатор выполняется как завершающаяся команда."
+  kind: http
+  dockerfile: experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5/demo/Dockerfile
+  context: experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5/demo
+  port: 8080
+  health_path: /health

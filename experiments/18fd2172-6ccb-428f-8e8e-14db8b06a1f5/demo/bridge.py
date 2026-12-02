@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_http_headers
+from fastmcp.server.middleware import Middleware
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -13,8 +14,25 @@ class Line(BaseModel):
     quantity: int = Field(ge=1, le=20)
 
 
-def create_mcp(invoke):
+def create_mcp(invoke, events):
     mcp = FastMCP("Confirmed synthetic shop", mask_error_details=True)
+
+    class ProtocolAudit(Middleware):
+        async def on_list_tools(self, context, call_next):
+            tools = await call_next(context)
+            events.append({"method": "tools/list", "tools": [tool.name for tool in tools]})
+            return tools
+
+        async def on_call_tool(self, context, call_next):
+            event = {"method": "tools/call", "tool": context.message.name, "ok": False}
+            try:
+                result = await call_next(context)
+                event["ok"] = True
+                return result
+            finally:
+                events.append(event)
+
+    mcp.add_middleware(ProtocolAudit())
 
     async def call(name, args):
         return await invoke(name, args, get_http_headers().get("authorization", ""))

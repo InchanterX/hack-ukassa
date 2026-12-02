@@ -2,7 +2,7 @@
 const el = id => document.getElementById(id);
 const state = { candidate:null, active:null, basket:new Map(), order:null, last:null, cancelKey:null, busy:false };
 const text = (tag, content) => {const node=document.createElement(tag);node.textContent=content;return node;};
-const money = p => `${(p.price_minor / 100).toFixed(2)} ${p.currency}`;
+const money = p => { const cents=BigInt(p.price_minor); return `${cents/100n}.${String(cents%100n).padStart(2,'0')} ${p.currency}`; };
 async function api(path, body) {
   const response = await fetch(path, {method:body===undefined?'GET':'POST', headers:{'Content-Type':'application/json','X-Demo-Action':'1'}, ...(body===undefined?{}:{body:JSON.stringify(body)})});
   const data = await response.json();
@@ -53,7 +53,10 @@ async function search(query){
   if(!result.products.length)box.append(text('p','Ничего не найдено. Измените запрос.'));
   for(const product of result.products){
     const row=document.createElement('div');row.className='product';
-    row.append(text('p',`${product.title} · ${money(product)} · доступно ${product.available}`));
+    const description=text('p',`${product.title} · ${money(product)} · доступно ${product.available} `);
+    const url=new URL(product.url,window.location.origin);
+    if(url.origin===window.location.origin && url.pathname.startsWith('/products/')){const link=text('a','Страница товара');link.href=url.href;description.append(link);}
+    row.append(description);
     const variants=document.createElement('select');variants.setAttribute('aria-label',`Вариант ${product.title}`);for(const v of product.variants){const option=text('option',v);option.value=v;variants.append(option);}
     const quantity=document.createElement('input');quantity.type='number';quantity.min='1';quantity.max=String(Math.min(product.available,20));quantity.value='1';quantity.setAttribute('aria-label',`Количество ${product.title}`);
     const add=text('button','Выбрать');add.disabled=product.available===0;add.onclick=()=>{const q=Number(quantity.value);if(!Number.isInteger(q)||q<1||q>Math.min(product.available,20)){quantity.reportValidity();return;}state.basket.set(product.id+variants.value,{product_id:product.id,title:product.title,variant:variants.value,quantity:q});renderBasket();controls();};

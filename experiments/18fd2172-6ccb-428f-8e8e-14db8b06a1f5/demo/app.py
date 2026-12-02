@@ -3,6 +3,7 @@ import asyncio
 from collections import deque
 from contextlib import asynccontextmanager
 from copy import deepcopy
+from html import escape
 from importlib.metadata import version as package_version
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
@@ -56,6 +57,7 @@ def create_app():
     executor = Executor(origin, internal_token)
     buyers, integrators, versions = {}, set(), {}
     journal = deque(maxlen=200)
+    mcp_events = deque(maxlen=200)
     generation_versions = {}
     active = None
     activation_lock = asyncio.Lock()
@@ -65,14 +67,14 @@ def create_app():
             raise InvalidPlan("server-issued buyer session required")
         return buyers[token]
 
-    async def invoke(name, args, authorization):
+    async def invoke(name, args, authorization, transport="mcp_http"):
         session = buyer_token(authorization.removeprefix("Bearer "))
         snapshot = active
         if snapshot is None:
             raise InvalidPlan("no explicitly confirmed integration")
-        return await executor.execute(snapshot, name, args, session, journal)
+        return await executor.execute(snapshot, name, args, session, journal, transport)
 
-    mcp = create_mcp(invoke)
+    mcp = create_mcp(invoke, mcp_events)
     mcp_http = mcp.http_app(path="/", stateless_http=True, json_response=True)
 
     @asynccontextmanager
@@ -235,7 +237,18 @@ def create_app():
     @app.post("/demo/call")
     async def demo_call(body: DemoBody, request: Request):
         buyer(request)
-        return await invoke(body.tool, body.arguments, "Bearer " + request.cookies["buyer"])
+        return await invoke(body.tool, body.arguments, "Bearer " + request.cookies["buyer"], "demo_http")
+
+    @app.get("/products/{product_id}")
+    async def product_page(product_id: str, request: Request):
+        buyer(request)
+        p = await invoke("get_product", {"product_id": product_id}, "Bearer " + request.cookies["buyer"], "demo_http")
+        whole, minor = divmod(p["price_minor"], 100)
+        return HTMLResponse('<!doctype html><html lang="ru"><meta charset="utf-8">'
+                            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                            '<link rel="stylesheet" href="/static/style.css"><title>' + escape(p["title"]) + '</title><main><h1>' + escape(p["title"]) +
+                            f'</h1><p>{whole}.{minor:02} ' + escape(p["currency"]) + '</p><p>Доступно: ' + str(p["available"]) +
+                            '</p><p>Варианты: ' + escape(", ".join(p["variants"])) + '</p><a href="/">Вернуться</a></main></html>')
 
     @app.post("/integrator/test-payment")
     async def test_payment(body: EventBody, request: Request):
@@ -253,14 +266,17 @@ def create_app():
     @app.get("/exports/report")
     async def report(request: Request):
         integrator(request)
+        session = buyer(request)
+        calls = [{k: v for k, v in call.items() if not k.startswith("_")}
+                 for call in journal if call["_buyer_session"] == session]
         return JSONResponse({"experiment": "18fd2172-6ccb-428f-8e8e-14db8b06a1f5", "hypothesis_outcome": "inconclusive",
             "versions": [snapshot(v) for v in versions.values()], "generations": [{k: v for k, v in r.items() if k != "plan"} for r in generator.cache.values()],
             "runtime_versions": {name: package_version(name) for name in ("fastmcp", "mcp", "fastapi", "httpx", "pydantic")},
-            "tool_calls": list(journal), "store_http_calls": shop.trace[-200:],
+            "tool_calls": calls, "mcp_protocol": list(mcp_events), "store_http_calls": shop.trace[-200:],
             "evidence": {"fake": "manually authored response fixtures; not live inference",
                          "live": "inspect generations.mode and live_executed; never inferred from fake results",
                          "not_executed_by_this_report": ["Conductor checks", "publication", "browser visual/accessibility inspection", "real payments"]},
-            "limitations": ["in-memory state lost at process/container restart", "public synthetic integrator console, not production authentication", "200-call rolling journal", "inline OpenAPI subset only"]},
+            "limitations": ["in-memory state lost at process/container restart", "public synthetic integrator console, not production authentication", "200-call rolling journal; results scoped to current buyer", "inline OpenAPI subset only"]},
             headers={"Content-Disposition": 'attachment; filename="experiment-report.json"'})
 
     # Test fault injection has no routes in the normal demo or Docker image configuration.

@@ -31,9 +31,9 @@ class Executor:
         async with httpx.AsyncClient(timeout=5, follow_redirects=False, trust_env=False) as client:
             return await self.fetch(client, "GET", f"/stores/{variant}/openapi.json")
 
-    async def execute(self, version, name, args, session, journal):
+    async def execute(self, version, name, args, session, journal, transport="mcp_http"):
         started = time.monotonic()
-        audit = {"tool": name, "version_id": version["id"], "plan_digest": version["plan_digest"], "steps": [], "result": None, "error": None}
+        audit = {"_buyer_session": session, "tool": name, "transport": transport, "version_id": version["id"], "plan_digest": version["plan_digest"], "steps": [], "result": None, "error": None}
         try:
             if name not in version["plan"].capabilities:
                 raise InvalidPlan("unsupported capability")
@@ -59,7 +59,10 @@ class Executor:
                         for parameter in op["spec"].get("parameters", []):
                             key = parameter["name"]
                             if parameter["in"] == "path":
-                                # Quote hostile caller ids so they cannot alter path or origin.
+                                # Reject dot segments as well as quoting path separators.
+                                import re
+                                if not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", str(arguments[key])):
+                                    raise InvalidPlan("path identifier outside supported alphabet")
                                 path = path.replace("{" + key + "}", quote(str(arguments[key]), safe=""))
                             else:
                                 query[key] = arguments[key]

@@ -80,8 +80,7 @@ class Shop:
     def product_wire(self, product, variant):
         p = deepcopy(product)
         if variant == "A":
-            p["price_minor"] = str(Decimal(p["price_minor"]) / 100).rjust(1)
-            p["price_minor"] = format(Decimal(p["price_minor"]), ".2f")
+            p["price_minor"] = format(Decimal(p["price_minor"]) / 100, ".2f")
         keys = ["code", "label", "rubles", "ccy", "remaining", "options", "page"] if variant == "A" else ["article", "caption", "kopecks", "iso", "stock", "choices", "link"]
         return dict(zip(keys, p.values()))
 
@@ -129,6 +128,7 @@ class Shop:
     def execute(self, variant, operation, args, session):
         with self.lock:
             self.trace.append({"variant": variant, "operation": operation})
+            del self.trace[:-200]
             if operation in ("browse_wares", "lookup_inventory"):
                 term = args.get("term", args.get("phrase", "")).casefold()
                 return {"wares" if variant == "A" else "matches": [self.product_wire(p, variant) for p in self.products.values() if term in p["title"].casefold()]}

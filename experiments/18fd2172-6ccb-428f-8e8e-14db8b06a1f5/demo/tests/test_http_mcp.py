@@ -68,6 +68,8 @@ async def test_real_mcp_lifecycle_and_business_invariants(server, variant):
             await confirm(admin, plan)
             assert {t.name for t in await agent.list_tools()} == NAMES
             assert all("session" not in t.inputSchema.get("properties", {}) for t in await agent.list_tools())
+            async with mcp(server, "forged-token") as intruder:
+                await fails(intruder, "get_product", {"product_id":"p01"})
             found = await call(agent, "search_products", {"query": "пицца"})
             assert len(found["products"]) == 3
             assert {p["title"] for p in found["products"]} == {"Пицца Маргарита", "Пицца Пепперони", "Пицца Грибная"}
@@ -112,11 +114,19 @@ async def test_real_mcp_lifecycle_and_business_invariants(server, variant):
             assert [s["operation"] for s in prepare["steps"]] == expected
             assert all(any(c["operation"] == op for c in report["store_http_calls"]) for op in expected)
             assert prepare["version_id"] == plan["id"] and prepare["plan_digest"] == plan["plan_digest"]
+            assert prepare["transport"] == "mcp_http"
+            assert any(event["method"] == "tools/list" and set(event["tools"]) == NAMES for event in report["mcp_protocol"])
+            assert any(event["method"] == "tools/call" and event["tool"] == "prepare_order" and event["ok"] for event in report["mcp_protocol"])
             assert report["runtime_versions"]["fastmcp"] == "2.13.3"
             assert "publication" in report["evidence"]["not_executed_by_this_report"]
             exported = (await admin.get("/exports/configuration")).json()
             assert exported["configuration"] == plan["configuration"] and exported["confirmed"]
             assert "mcp_bearer" not in json.dumps(report) and token not in json.dumps(report)
+            # Even acquiring the public demo's integrator role must not expose another buyer's results.
+            await other.post("/sessions/integrator")
+            stranger_report = (await other.get("/exports/report")).json()
+            assert all(not c["result"] or c["result"].get("id") != paid["id"] for c in stranger_report["tool_calls"])
+            assert "_buyer_session" not in json.dumps(report)
 
 
 async def test_immutable_confirmation_and_partial_capability(server):
@@ -169,6 +179,8 @@ async def test_prices_concurrency_and_api_drift(server, variant):
             await call(agent,"cancel_order",{"order_id":winner["id"],"idempotency_key":"release-race"})
             for quantity in (0,-1,21,True):
                 await fails(agent,"prepare_order",{"items":[ITEMS[0]|{"quantity":quantity}],"idempotency_key":str(quantity)})
+            for product_id in ("..", "../private", "https://evil.invalid", "p01?secret=x"):
+                await fails(agent,"get_product",{"product_id":product_id})
             before = (await admin.get("/exports/report")).json()
             count = len(before["store_http_calls"])
             await admin.post("/__test/fault",json={"variant":variant,"remove_prepare_field":True})
@@ -216,3 +228,29 @@ async def test_live_without_key_is_an_asserted_expected_failure(server):
         again=await admin.post("/integrations/generate",json={"variant":"A","mode":"live"})
         assert again.json() == response.json()
         assert (await admin.get("/status")).json()["generation_count"] == 1
+
+
+async def test_ui_http_workflow_product_page_and_exports(server):
+    async with http(server) as admin:
+        await session(admin, True)
+        plan = await generate(admin, "B")
+        viewed = (await admin.get(f"/integrations/{plan['id']}")).json()
+        assert viewed["configuration"] == plan["configuration"]
+        assert (await admin.get("/exports/configuration")).status_code == 409
+        await confirm(admin, plan)
+        async def demo(tool, arguments):
+            response=await admin.post("/demo/call",json={"tool":tool,"arguments":arguments})
+            assert response.status_code == 200,response.text
+            return response.json()
+        products=(await demo("search_products",{"query":"пицца"}))["products"]
+        page=await admin.get(products[0]["url"])
+        assert page.status_code == 200 and "Пицца Маргарита" in page.text and "450.00 RUB" in page.text
+        order=await demo("prepare_order",{"items":ITEMS,"idempotency_key":"ui-prepare"})
+        assert order["total_minor"] == 57000
+        assert (await demo("get_order",{"order_id":order["id"]}))["reserved"] == ITEMS
+        assert (await demo("cancel_order",{"order_id":order["id"],"idempotency_key":"ui-cancel"}))["status"] == "cancelled"
+        exported=await admin.get("/exports/report")
+        assert "attachment" in exported.headers["content-disposition"]
+        report=exported.json()
+        assert all(c["transport"] == "demo_http" for c in report["tool_calls"])
+        assert not report["mcp_protocol"], "HTTP demo calls must not masquerade as MCP protocol calls"

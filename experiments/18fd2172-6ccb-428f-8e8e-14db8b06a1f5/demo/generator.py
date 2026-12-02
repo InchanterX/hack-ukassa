@@ -52,6 +52,7 @@ class FakeLLM:
 
 class LiveLLM:
     async def complete(self, spec, docs):
+        self.last_attempts = 0
         key = os.environ.get("LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY")
         if not key:
             raise InvalidPlan("live generation unavailable: backend model key is not configured")
@@ -62,6 +63,7 @@ class LiveLLM:
                         "normalized_inputs": TOOLS, "normalized_outputs": OUTPUTS, "plan_schema": Plan.model_json_schema()}, ensure_ascii=False)}],
                    "temperature": 0, "max_tokens": 8000, "response_format": {"type": "json_object"}}
         for attempt in range(2):
+            self.last_attempts += 1
             try:
                 async with httpx.AsyncClient(timeout=25, follow_redirects=False, trust_env=False) as client:
                     async with client.stream("POST", f"{base}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=payload) as response:
@@ -126,5 +128,6 @@ class Generator:
             except Exception:
                 record["errors"] = ["generation failed; provider details redacted"]
             record["duration_ms"] = round((time.monotonic() - start) * 1000)
+            record["http_attempts"] = getattr(self.live, "last_attempts", 0) if mode == "live" else 0
             self.cache[input_hash] = record
             return record
