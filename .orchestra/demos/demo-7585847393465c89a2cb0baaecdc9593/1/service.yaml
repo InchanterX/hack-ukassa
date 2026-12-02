@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-7585847393465c89a2cb0baaecdc9593
+  namespace: orchestra-demos
+  labels: &id001
+    orchestra.io/demo: demo-7585847393465c89a2cb0baaecdc9593
+spec:
+  type: ClusterIP
+  selector: *id001
+  ports:
+  - port: 80
+    targetPort: 8080
