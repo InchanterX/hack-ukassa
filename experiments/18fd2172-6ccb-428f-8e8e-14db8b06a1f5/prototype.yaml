@@ -7,7 +7,7 @@ method: >-
   then run its check.sh without external networking. Run real HTTP servers on
   temporary loopback ports and use a FastMCP HTTP client for tools/list and tools/call
   against both shop variants. Separately test rejected plans, model transport mocks,
-  missing-key failure, quotas, session isolation and store invariants. No live provider
+  missing-key failure, operator authorization, quotas, session isolation and store invariants. No live provider
   or publication is part of mandatory reproduction.
 hypothesis_outcome: inconclusive
 observations:
@@ -24,7 +24,9 @@ observations:
     observed: >-
       HTTP tests assert no active plan/tools before confirmation, reject mismatched
       hashes, preserve the active version after new generation/revision, and require
-      confirmation of a new immutable version before its tools become active.
+      confirmation of a new immutable version before its tools become active. Guest and
+      buyer requests cannot confirm, revise or replace the active plan; an authenticated
+      operator can.
   - criterion_id: C03
     assessment: supported
     observed: >-
@@ -36,11 +38,18 @@ observations:
     observed: >-
       Both APIs pass search/product/prepare/read/cancel with pizza and kvass totaling
       57000 kopecks, replay conflicts, reserve/release exactly once, synthetic payment
-      replay, changed prices and a concurrent race for one available unit.
+      replay, changed prices and a concurrent race for one available unit. Each POST must
+      bind the original idempotency_key to its actual nonce/request_key parameter; B
+      estimate writes also replay without creating another quote. Distinct operation
+      IDs create distinct orders, and same-key payload conflicts preserve stock.
   - criterion_id: C05
     assessment: supported
     observed: >-
-      Server-owned buyer sessions cannot read/cancel each other's orders. Invalid
+      Server-owned buyer sessions cannot read/cancel each other's orders. Guests/buyers
+      cannot acquire integrator rights, consume fake/live generation quota or mutate
+      integration versions. Backend INTEGRATOR_API_KEY authenticates operator login;
+      absent configuration fails closed. Tests reject literal replay keys, decoy GET
+      bindings and a bad later mutation even after a valid earlier write. Invalid
       operations/fields/types, ambiguous JSON/mappings, forward/cyclic/oversized steps,
       forbidden destinations/refs and executable extra fields are rejected. Injection
       tests use fake/mocked models, not a live adversarial-model evaluation.
@@ -59,16 +68,18 @@ observations:
       versions, errors, duration, available numeric usage and protocol/execution logs.
       Markdown distinguishes fixture tests, mocked provider calls, real MCP HTTP,
       unexecuted live generation, publication and browser inspection. The exact mandatory
-      Docker command passed locally: exit 0, 50 tests, two Authlib warnings (42.77s).
+      Docker command passed locally after both blocker fixes: exit 0, 66 tests, two
+      Authlib warnings (55.92s). All previous 50 tests are retained; 16 regressions added.
 problems:
   - Attempt 1 lacked a Docker daemon; the current check explicitly requires a working Docker daemon.
   - Attempts 2/3 failed on missing curl / unsupported BusyBox wget flags. Host bootstrap is replaced with an image containing all test dependencies.
+  - Attempt 4 review found public operator-role issuance and replay-key validation on unrelated steps; attempt 5 fixes both and adds targeted regressions.
   - No live-model inference or published-demo observation is available; the main generation hypothesis remains inconclusive.
   - FastMCP's locked dependencies emit two Authlib deprecation warnings during checks.
 limitations:
   - Fake plans are deliberately handwritten response fixtures, not a generator for unknown APIs.
-  - Only the experiment's two allowlisted loopback shop APIs and inline OpenAPI schemas are supported; all $ref values are rejected.
-  - The public synthetic integrator console is separated from buyer sessions but provides no production operator identity or entitlement system.
+  - Only the experiment's two allowlisted loopback shop APIs and inline OpenAPI schemas are supported; all $ref values are rejected. Replay-parameter semantics are trusted store safety policy, not inferred permissions; extending the allowlist requires explicit policy configuration.
+  - Integration control requires the separately configured backend INTEGRATOR_API_KEY. One shared operator credential is supported; individual operator identities and multi-integration isolation are outside scope. Without the key, health works but management stays unavailable.
   - State is in process memory and is lost on restart; reports and original plans can be exported.
   - Browser rendering, keyboard/zoom inspection, HTTP demo image build/run and publication were not verified in this attempt.
   - Checks require Docker CLI and a working daemon; cold builds need registry/PyPI access. No host Python, Node.js, curl or wget is required. Runtime tests use only container loopback with external networking disabled.
