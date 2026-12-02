@@ -1,0 +1,42 @@
+summary: "Неполный эксперимент: локальная проверка ограниченного формата плана; интеграция магазина и FastMCP не построена."
+method: "Запустить изолированные unit-тесты валидатора на вручную заданных синтетических операциях и недопустимых зависимостях."
+hypothesis_outcome: inconclusive
+observations:
+  - criterion_id: C01
+    assessment: not_measured
+    observed: "Двухшаговая фикстура не является генерацией по двум API и не выполняет HTTP."
+  - criterion_id: C02
+    assessment: not_measured
+    observed: "Версионирование и подтверждение не реализованы."
+  - criterion_id: C03
+    assessment: not_measured
+    observed: "FastMCP, MCP-клиент и HTTP-магазин не реализованы."
+  - criterion_id: C04
+    assessment: not_measured
+    observed: "Магазин и операции заказов не реализованы."
+  - criterion_id: C05
+    assessment: not_measured
+    observed: "Несколько недопустимых планов отклонены на фикстурах; изоляция сессий и полная проверка безопасности не исследованы."
+  - criterion_id: C06
+    assessment: not_measured
+    observed: "Опубликованного демо, LLM-генератора и скачивания отчёта нет."
+  - criterion_id: C07
+    assessment: supported
+    observed: "Отчёт явно отличает unit-тесты с фикстурами от отсутствующих fake LLM, живой генерации и других непроведённых проверок."
+problems:
+  - "Запрошенное end-to-end приложение и HTTP-демо не реализованы."
+limitations:
+  - "Валидатор является узким unit-прототипом и не подходит как граница безопасности для недоверенного OpenAPI."
+  - "Нет доказательств работы гипотезы с LLM или FastMCP."
+env:
+  kind: host
+commands:
+  - name: build-probe
+    cmd: docker build -t orchestra-plan-probe experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5/validator
+    timeout_s: 300
+  - name: test-probe
+    cmd: docker run --rm --network none orchestra-plan-probe
+    timeout_s: 60
+demo:
+  kind: not_applicable
+  reason: "HTTP-приложение не реализовано; исследовательский валидатор выполняется как завершающаяся команда."
