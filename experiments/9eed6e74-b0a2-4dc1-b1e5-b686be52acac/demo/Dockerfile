@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_LINK_MODE=copy UV_PYTHON_DOW
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
-COPY app.py bridge.py executor.py generator.py plan.py shop.py ./
+COPY app.py bridge.py diagnostics.py executor.py generator.py plan.py shop.py ./
 COPY fixtures ./fixtures
 COPY static ./static
 USER 10001:10001

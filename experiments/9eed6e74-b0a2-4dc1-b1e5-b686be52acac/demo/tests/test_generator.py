@@ -58,7 +58,15 @@ async def test_live_transport_mock_prompt_usage_and_redaction(monkeypatch, use_a
         assert request.headers["authorization"] == f"Bearer {sentinel}"
         body = json.loads(request.content)
         assert body["messages"][0]["role"] == "system" and body["messages"][0]["content"] == SYSTEM
-        assert json.loads(body["messages"][1]["content"])["untrusted_documentation"] == docs
+        contract = json.loads(body["messages"][1]["content"])
+        assert contract["untrusted_documentation"] == docs
+        names = {"search_products", "get_product", "prepare_order", "get_order", "cancel_order"}
+        assert set(contract["coverage_contract"]["canonical_tools"]) == names
+        assert contract["coverage_contract"]["no_unknown_names"] and contract["coverage_contract"]["no_duplicates_or_overlap"]
+        schema = contract["plan_schema"]
+        assert set(schema["properties"]["capabilities"]["propertyNames"]["enum"]) == names
+        assert set(schema["properties"]["unsupported"]["items"]["enum"]) == names
+        assert schema["properties"]["unsupported"]["uniqueItems"] is True
         assert sentinel not in body["messages"][1]["content"] and body["max_tokens"] == 8000
         if len(calls) == 1:
             return httpx.Response(503, text="temporary upstream failure")

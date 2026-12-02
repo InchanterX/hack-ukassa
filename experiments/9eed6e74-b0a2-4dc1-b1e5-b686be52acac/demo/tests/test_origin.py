@@ -56,7 +56,7 @@ def test_real_tls_reverse_proxy_buyer(tmp_path, configure_public_origin):
     cert, key = tmp_path / 'cert.pem', tmp_path / 'key.pem'
     subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
                     '-keyout', str(key), '-out', str(cert), '-days', '1',
-                    '-subj', '/CN=localhost'], check=True, stdout=subprocess.DEVNULL,
+                    '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'], check=True, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, timeout=20)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0)); sock.listen(128)
@@ -101,7 +101,7 @@ def test_real_tls_reverse_proxy_buyer(tmp_path, configure_public_origin):
                     except httpx.TransportError: pass
                     if proc.poll() is not None or time.monotonic() > deadline: raise AssertionError('backend did not start')
                     threading.Event().wait(.05)
-            with httpx.Client(verify=False, trust_env=False, timeout=5) as client:
+            with httpx.Client(verify=ssl.create_default_context(cafile=str(cert)), trust_env=False, timeout=5) as client:
                 path = public + '/sessions/buyer'
                 response = client.post(path, headers={'Origin': public}, json={})
                 if not configure_public_origin:

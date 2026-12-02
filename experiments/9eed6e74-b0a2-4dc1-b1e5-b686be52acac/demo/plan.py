@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from shop import obj, STR, INT, LINES, REPLAY_PARAMETERS
+from diagnostics import diagnostic_name
 
 TOOLS = {
     "search_products": obj({"query": STR}),
@@ -78,9 +79,12 @@ class Capability(Strict):
     conditions: list[Literal["server_session", "store_authoritative_price", "idempotency_key"]]
 
 
+ToolName = Literal["search_products", "get_product", "prepare_order", "get_order", "cancel_order"]
+
+
 class Plan(Strict):
-    capabilities: dict[str, Capability]
-    unsupported: list[str]
+    capabilities: dict[ToolName, Capability]
+    unsupported: list[ToolName] = Field(json_schema_extra={"uniqueItems": True})
     warnings: list[str]
 
 
@@ -158,11 +162,11 @@ def validate_plan(spec, raw, variant):
             names, items = set(raw["capabilities"]), raw["unsupported"]
             unsupported = set(items)
             missing = sorted(set(TOOLS) - names - unsupported)
-            overlap = sorted(names & unsupported & set(TOOLS))
-            duplicates = sorted({x for x in items if items.count(x) > 1} & set(TOOLS))
+            overlap = sorted(diagnostic_name(x) for x in names & unsupported)
+            duplicates = sorted(diagnostic_name(x) for x in set(items) if items.count(x) > 1)
             unknown = (names | unsupported) - set(TOOLS)
             if missing or overlap or duplicates or unknown:
-                raise InvalidPlan(f"coverage: missing={missing}; duplicates={duplicates}; overlap={overlap}; unknown_count={len(unknown)} (names redacted)")
+                raise InvalidPlan(f"coverage: missing={missing}; duplicates={duplicates}; overlap={overlap}; unknown={sorted(diagnostic_name(x) for x in unknown)}")
         plan = Plan.model_validate(raw)
         ops = operations(spec, variant)
         names, unsupported = set(plan.capabilities), set(plan.unsupported)
