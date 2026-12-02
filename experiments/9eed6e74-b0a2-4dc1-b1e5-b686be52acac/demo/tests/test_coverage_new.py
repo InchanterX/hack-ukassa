@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 import pytest
-from generator import Generator
+from generator import Generator, parse_json
 from plan import InvalidPlan, validate_plan
 from shop import specification
 
@@ -29,3 +29,8 @@ async def test_controlled_model_rejection_sanitized():
     assert record['plan'] is None and 'get_order' in record['errors'][0]
     assert 'rejected_candidate' in record and 'private-sentinel' not in json.dumps(record)
     assert gen.count == 1
+
+
+def test_duplicate_tool_json_key_diagnosed():
+    with pytest.raises(InvalidPlan, match="duplicate JSON key: get_order"):
+        parse_json('{"capabilities":{"get_order":{},"get_order":{}}}')

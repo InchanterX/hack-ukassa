@@ -29,7 +29,7 @@ def unique_object(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise InvalidPlan("duplicate or ambiguous JSON key")
+            raise InvalidPlan(f"duplicate JSON key: {key}" if key in TOOLS else "duplicate or ambiguous JSON key (name redacted)")
         result[key] = value
     return result
 
@@ -39,6 +39,8 @@ def parse_json(raw):
         raise InvalidPlan("model output limit exceeded")
     try:
         return json.loads(raw, object_pairs_hook=unique_object)
+    except InvalidPlan:
+        raise
     except (ValueError, TypeError):
         raise InvalidPlan("model returned invalid JSON") from None
 
@@ -66,7 +68,7 @@ def safe_candidate(value):
         return [safe_candidate(v) for v in value]
     if isinstance(value, str):
         return value if value in TOOLS else "[redacted]"
-    return value
+    return "[redacted]" if value is not None else None
 
 
 class FakeLLM:

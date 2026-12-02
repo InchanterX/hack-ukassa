@@ -282,7 +282,7 @@ def create_app():
         session = buyer(request)
         calls = [{k: v for k, v in call.items() if not k.startswith("_")}
                  for call in journal if call["_buyer_session"] == session]
-        return JSONResponse({"experiment": "18fd2172-6ccb-428f-8e8e-14db8b06a1f5", "hypothesis_outcome": "inconclusive",
+        return JSONResponse({"experiment": "9eed6e74-b0a2-4dc1-b1e5-b686be52acac", "hypothesis_outcome": "inconclusive",
             "versions": [snapshot(v) for v in versions.values()], "generations": [{k: v for k, v in r.items() if k != "plan"} for r in generator.cache.values()],
             "runtime_versions": {name: package_version(name) for name in ("fastmcp", "mcp", "fastapi", "httpx", "pydantic")},
             "tool_calls": calls, "mcp_protocol": list(mcp_events), "store_http_calls": shop.trace[-200:],
