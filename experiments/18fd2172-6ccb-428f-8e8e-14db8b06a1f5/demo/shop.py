@@ -139,7 +139,7 @@ class Shop:
                 return self.product_wire(p, variant)
             if operation == "calculate_estimate":
                 items = args["positions"]
-                total = self.total(items)
+                total = self.total(items, check_stock=False)
                 # Same basket reuses estimate, so a retried composite prepare retains its payload.
                 import hashlib, json, time
                 key = hashlib.sha256(json.dumps([session, items, total], sort_keys=True).encode()).hexdigest()
