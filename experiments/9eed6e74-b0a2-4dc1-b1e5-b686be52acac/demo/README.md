@@ -1,17 +1,23 @@
-# MCP demo: origin repair
+# Confirmed plan generation and MCP demo
 
-See the parent `PROTOTYPE.md` for reproduction, evidence and limitations. The
-Dockerfile serves the app on port 8080 as UID 10001. Configure `PUBLIC_ORIGIN`
-to the exact public HTTPS origin when behind a Gateway, and restrict direct
-backend access. Forwarded headers are not trusted. `INTEGRATOR_API_KEY` is a
-separate secret required for operator login; never commit its value. State is
-in-memory and requires a single worker.
+See `../PROTOTYPE.md` for method, evidence and final public B + Live procedure.
+The image serves HTTP on `0.0.0.0:8080` as UID 10001; `/health` returns 200.
+Use one worker; state is ephemeral. Public deployments require explicitly configured
+`PUBLIC_ORIGIN` and `INTEGRATOR_API_KEY`, plus a runtime model key for Live.
+Forwarded headers are not trusted. Do not copy deployment secrets into source.
 
-Optional local run, from this directory:
+Optional interactive local run from this directory, with environment variables
+already supplied by your runtime secret mechanism (`PUBLIC_ORIGIN` must be
+`http://localhost:8080` for this example):
 
 ```sh
-docker build -t origin-demo .
-docker run --rm -p 8080:8080 origin-demo
+docker build -t generation-demo .
+docker run --rm --init -p 127.0.0.1:8080:8080 --env PUBLIC_ORIGIN --env INTEGRATOR_API_KEY --env LLM_API_KEY --env DEEPSEEK_API_KEY generation-demo
 ```
 
-Stop the container after use. This local HTTP launch is not a public HTTPS test.
+Open `http://localhost:8080`; stop the container after use. This optional command
+runs until stopped and is not a mandatory check or evidence of public HTTPS.
+Fake needs no model key. Missing operator configuration deliberately disables login.
+The separate `mcp_scenario.py` terminates within 90 seconds and validates outgoing
+arguments against the endpoint's advertised schemas; run it only against a plan
+already reviewed and confirmed by the operator.
