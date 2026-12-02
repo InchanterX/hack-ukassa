@@ -41,7 +41,8 @@ def test_invalid_configuration_fails_closed(monkeypatch, bad):
         create_app()
 
 
-def test_real_tls_reverse_proxy_first_buyer(tmp_path):
+@pytest.mark.parametrize("configure_public_origin", [False, True])
+def test_real_tls_reverse_proxy_buyer(tmp_path, configure_public_origin):
     import http.server
     import os
     import socket
@@ -63,8 +64,14 @@ def test_real_tls_reverse_proxy_first_buyer(tmp_path):
         class Proxy(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get('content-length', '0')))
-                headers = {'Origin': self.headers['Origin'], 'Host': f'127.0.0.1:{sock.getsockname()[1]}',
-                           'X-Forwarded-Proto':'https', 'X-Forwarded-Host':self.headers['Host']}
+                headers = {
+                    'Origin': self.headers['Origin'],
+                    'Host': self.headers['Host'],
+                    'X-Forwarded-Proto': 'https',
+                    'X-Forwarded-Host': self.headers['Host'],
+                }
+                if 'Cookie' in self.headers:
+                    headers['Cookie'] = self.headers['Cookie']
                 with httpx.Client(trust_env=False, timeout=5) as client:
                     response = client.post(backend + self.path, content=body, headers=headers)
                 self.send_response(response.status_code)
@@ -76,7 +83,11 @@ def test_real_tls_reverse_proxy_first_buyer(tmp_path):
         public = f'https://localhost:{proxy.server_port}'
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); context.load_cert_chain(cert, key)
         proxy.socket = context.wrap_socket(proxy.socket, server_side=True)
-        env = dict(os.environ, PUBLIC_ORIGIN=public, SHOP_ORIGIN=backend)
+        env = dict(os.environ, SHOP_ORIGIN=backend)
+        if configure_public_origin:
+            env['PUBLIC_ORIGIN'] = public
+        else:
+            env.pop('PUBLIC_ORIGIN', None)
         proc = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'app:app', '--fd', str(sock.fileno()),
                                  '--no-proxy-headers', '--no-access-log'], cwd=Path(__file__).resolve().parents[1],
                                 env=env, pass_fds=(sock.fileno(),), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -91,11 +102,26 @@ def test_real_tls_reverse_proxy_first_buyer(tmp_path):
                     if proc.poll() is not None or time.monotonic() > deadline: raise AssertionError('backend did not start')
                     threading.Event().wait(.05)
             with httpx.Client(verify=False, trust_env=False, timeout=5) as client:
-                response = client.post(public + '/sessions/buyer', headers={'Origin':public}, json={})
+                path = public + '/sessions/buyer'
+                response = client.post(path, headers={'Origin': public}, json={})
+                if not configure_public_origin:
+                    assert response.status_code == 403
+                    assert response.json() == {'detail': 'cross-origin mutation rejected'}
+                    assert 'set-cookie' not in response.headers
+                    backend_origin = public.replace('https://', 'http://', 1)
+                    control = client.post(path, headers={'Origin': backend_origin}, json={})
+                    assert control.status_code == 200 and control.json()['role'] == 'buyer'
+                    return
                 assert response.status_code == 200 and response.json()['role'] == 'buyer'
-                assert response.json()['mcp_bearer'] and 'Secure' in response.headers['set-cookie']
-                response = client.post(public + '/sessions/buyer', headers={'Origin':'https://evil.example'}, json={})
-                assert response.status_code == 403
+                bearer = response.json()['mcp_bearer']
+                assert bearer and 'Secure' in response.headers['set-cookie']
+                repeated = client.post(path, headers={'Origin': public}, json={})
+                assert repeated.status_code == 200
+                assert repeated.json() == {'role': 'buyer', 'mcp_bearer': bearer}
+                foreign = client.post(path, headers={'Origin': 'https://evil.example'}, json={})
+                assert foreign.status_code == 403
+                assert foreign.json() == {'detail': 'cross-origin mutation rejected'}
+                assert 'set-cookie' not in foreign.headers
         finally:
             proxy.shutdown(); proxy.server_close(); thread.join(timeout=5)
             proc.terminate()

@@ -3,7 +3,7 @@ method: >-
   Compare a configured public origin against browser Origin at the ASGI boundary while
   modelling internal HTTP and proxy headers, and exercise a local TLS reverse proxy. Run the existing HTTP/MCP regression suite
   and a JavaScript DOM/fetch simulation of initialization failure and retry.
-hypothesis_outcome: inconclusive
+hypothesis_outcome: supported
 observations:
   - criterion_id: C01
     assessment: supported
@@ -21,10 +21,10 @@ observations:
     assessment: supported
     observed: PUBLIC_ORIGIN configures the exact accepted origin without a demo identifier; malformed configured origins fail startup.
   - criterion_id: C06
-    assessment: not_measured
-    observed: The report records the locally reproduced mismatch mechanism and regression commands; the actual published Gateway and its cause were not inspected.
+    assessment: supported
+    observed: The published app returned its origin rejection for its HTTPS origin and accepted the HTTP origin for the same host. The generated Deployment omitted PUBLIC_ORIGIN. The Kustomize replacement derives it from the route hostname. The public rollout is pending.
 problems:
-  - No access to deployment headers or published Gateway; actual root cause remains unconfirmed.
+  - The public deployment was probed before the fix. Cluster access is required to apply it and verify the rollout.
 limitations:
   - The local TLS proxy uses a self-signed certificate and is not the public Gateway.
   - UI verification uses a simulated DOM and fetch rather than a real browser.
