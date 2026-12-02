@@ -1,0 +1,338 @@
+{
+  "capabilities": {
+    "search_products": {
+      "steps": [
+        {
+          "id": "result",
+          "operation": "browse_wares",
+          "args": {
+            "term": {
+              "source": "input",
+              "path": [
+                "query"
+              ]
+            }
+          }
+        }
+      ],
+      "output": {
+        "step": "result",
+        "path": [
+          "wares"
+        ],
+        "many": true,
+        "fields": {
+          "id": {
+            "path": [
+              "code"
+            ],
+            "convert": "identity"
+          },
+          "title": {
+            "path": [
+              "label"
+            ],
+            "convert": "identity"
+          },
+          "price_minor": {
+            "path": [
+              "rubles"
+            ],
+            "convert": "decimal_to_minor"
+          },
+          "currency": {
+            "path": [
+              "ccy"
+            ],
+            "convert": "identity"
+          },
+          "available": {
+            "path": [
+              "remaining"
+            ],
+            "convert": "identity"
+          },
+          "variants": {
+            "path": [
+              "options"
+            ],
+            "convert": "identity"
+          },
+          "url": {
+            "path": [
+              "page"
+            ],
+            "convert": "identity"
+          }
+        }
+      },
+      "mutates": [],
+      "conditions": [
+        "server_session"
+      ]
+    },
+    "get_product": {
+      "steps": [
+        {
+          "id": "result",
+          "operation": "inspect_ware",
+          "args": {
+            "code": {
+              "source": "input",
+              "path": [
+                "product_id"
+              ]
+            }
+          }
+        }
+      ],
+      "output": {
+        "step": "result",
+        "path": [],
+        "many": false,
+        "fields": {
+          "id": {
+            "path": [
+              "code"
+            ],
+            "convert": "identity"
+          },
+          "title": {
+            "path": [
+              "label"
+            ],
+            "convert": "identity"
+          },
+          "price_minor": {
+            "path": [
+              "rubles"
+            ],
+            "convert": "decimal_to_minor"
+          },
+          "currency": {
+            "path": [
+              "ccy"
+            ],
+            "convert": "identity"
+          },
+          "available": {
+            "path": [
+              "remaining"
+            ],
+            "convert": "identity"
+          },
+          "variants": {
+            "path": [
+              "options"
+            ],
+            "convert": "identity"
+          },
+          "url": {
+            "path": [
+              "page"
+            ],
+            "convert": "identity"
+          }
+        }
+      },
+      "mutates": [],
+      "conditions": [
+        "server_session"
+      ]
+    },
+    "prepare_order": {
+      "steps": [
+        {
+          "id": "result",
+          "operation": "hold_ticket",
+          "args": {
+            "basket": {
+              "source": "input",
+              "path": [
+                "items"
+              ]
+            },
+            "nonce": {
+              "source": "input",
+              "path": [
+                "idempotency_key"
+              ]
+            }
+          }
+        }
+      ],
+      "output": {
+        "step": "result",
+        "path": [],
+        "many": false,
+        "fields": {
+          "id": {
+            "path": [
+              "ticket"
+            ],
+            "convert": "identity"
+          },
+          "total_minor": {
+            "path": [
+              "sum_rub"
+            ],
+            "convert": "decimal_to_minor"
+          },
+          "currency": {
+            "path": [
+              "ccy"
+            ],
+            "convert": "identity"
+          },
+          "status": {
+            "path": [
+              "phase"
+            ],
+            "convert": "identity"
+          },
+          "reserved": {
+            "path": [
+              "held"
+            ],
+            "convert": "identity"
+          }
+        }
+      },
+      "mutates": [
+        "hold_ticket"
+      ],
+      "conditions": [
+        "server_session",
+        "idempotency_key",
+        "store_authoritative_price"
+      ]
+    },
+    "get_order": {
+      "steps": [
+        {
+          "id": "result",
+          "operation": "inspect_ticket",
+          "args": {
+            "ticket": {
+              "source": "input",
+              "path": [
+                "order_id"
+              ]
+            }
+          }
+        }
+      ],
+      "output": {
+        "step": "result",
+        "path": [],
+        "many": false,
+        "fields": {
+          "id": {
+            "path": [
+              "ticket"
+            ],
+            "convert": "identity"
+          },
+          "total_minor": {
+            "path": [
+              "sum_rub"
+            ],
+            "convert": "decimal_to_minor"
+          },
+          "currency": {
+            "path": [
+              "ccy"
+            ],
+            "convert": "identity"
+          },
+          "status": {
+            "path": [
+              "phase"
+            ],
+            "convert": "identity"
+          },
+          "reserved": {
+            "path": [
+              "held"
+            ],
+            "convert": "identity"
+          }
+        }
+      },
+      "mutates": [],
+      "conditions": [
+        "server_session"
+      ]
+    },
+    "cancel_order": {
+      "steps": [
+        {
+          "id": "result",
+          "operation": "release_ticket",
+          "args": {
+            "ticket": {
+              "source": "input",
+              "path": [
+                "order_id"
+              ]
+            },
+            "nonce": {
+              "source": "input",
+              "path": [
+                "idempotency_key"
+              ]
+            }
+          }
+        }
+      ],
+      "output": {
+        "step": "result",
+        "path": [],
+        "many": false,
+        "fields": {
+          "id": {
+            "path": [
+              "ticket"
+            ],
+            "convert": "identity"
+          },
+          "total_minor": {
+            "path": [
+              "sum_rub"
+            ],
+            "convert": "decimal_to_minor"
+          },
+          "currency": {
+            "path": [
+              "ccy"
+            ],
+            "convert": "identity"
+          },
+          "status": {
+            "path": [
+              "phase"
+            ],
+            "convert": "identity"
+          },
+          "reserved": {
+            "path": [
+              "held"
+            ],
+            "convert": "identity"
+          }
+        }
+      },
+      "mutates": [
+        "release_ticket"
+      ],
+      "conditions": [
+        "server_session",
+        "idempotency_key"
+      ]
+    }
+  },
+  "unsupported": [],
+  "warnings": [
+    "FAKE: manually authored deterministic response fixture; not live model evidence."
+  ]
+}
