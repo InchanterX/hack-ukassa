@@ -337,17 +337,22 @@ async def test_failed_live_generation_preserves_confirmed_plan(server):
         report = (await admin.get('/exports/report')).json()
         assert any(r['errors'] for r in report['generations'])
 
-async def test_public_client_against_loopback(server, monkeypatch, capsys):
+async def test_public_client_stops_before_confirmation(server, monkeypatch, capsys):
+    # Full successful CLI lifecycle is covered below for both A and B. Here the
+    # same client must refuse to mutate an unconfirmed integration.
     from mcp_scenario import main
     async with http(server) as admin:
         await session(admin, True)
-        plan = await generate(admin, 'B')
-        await confirm(admin, plan)
-        monkeypatch.setenv('PUBLIC_ORIGIN', server)
-        await main()
-        assert 'MCP prepare/repeat/read/cancel/repeat: PASS' in capsys.readouterr().out
-        report = (await admin.get('/exports/report')).json()
-        assert any(e['method'] == 'tools/call' and e['tool'] == 'cancel_order' for e in report['mcp_protocol'])
+        plan = await generate(admin, "B")
+        assert not plan["confirmed"]
+        monkeypatch.setenv("PUBLIC_ORIGIN", server)
+        with pytest.raises(RuntimeError, match="Required tools not advertised"):
+            await main()
+        assert capsys.readouterr().out == ""
+        assert (await admin.get("/status")).json()["active_version"] is None
+        report = (await admin.get("/exports/report")).json()
+        assert report["mcp_protocol"] == [{"method": "tools/list", "tools": []}]
+        assert report["tool_calls"] == [] and report["store_http_calls"] == []
 
 
 @pytest.mark.parametrize("variant", ["A", "B"])
