@@ -58,7 +58,8 @@ observations:
       Markdown distinguishes fixture tests, mocked provider calls, real MCP HTTP,
       unexecuted live generation, publication and browser inspection.
 problems:
-  - Previous mandatory Docker commands failed because the check runner had no Docker daemon; checks now bootstrap standalone uv and Python.
+  - Previous mandatory Docker commands failed because the check runner had no Docker daemon; checks bootstrap standalone uv and Python.
+  - Attempt 2 failed before pytest because curl was missing; cold setup now supports standalone Node.js HTTPS, curl or wget.
   - No live-model inference or published-demo observation is available; the main generation hypothesis remains inconclusive.
   - FastMCP's locked dependencies emit two Authlib deprecation warnings during checks.
 limitations:
@@ -67,7 +68,7 @@ limitations:
   - The public synthetic integrator console is separated from buyer sessions but provides no production operator identity or entitlement system.
   - State is in process memory and is lost on restart; reports and original plans can be exported.
   - Browser rendering, keyboard/zoom inspection, Docker image build/run and publication were not verified in this attempt.
-  - Cold checks require Linux x86_64/aarch64, curl, tar and network access to pinned uv/Python/dependency artifacts; no system Python or Docker is required.
+  - Cold checks require Linux x86_64/aarch64, POSIX shell utilities, tar/gzip, one of Node.js >=16/curl/wget and network access to pinned uv/Python/dependency artifacts; no system Python or Docker is required.
 env:
   kind: host
 commands:
