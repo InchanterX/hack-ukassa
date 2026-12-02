@@ -36,8 +36,8 @@ commands:
     cmd: docker build --file experiments/a55b24c6-d3c8-4267-8632-a1417dce171b/demo/Dockerfile.check --tag origin-repair-check experiments/a55b24c6-d3c8-4267-8632-a1417dce171b && docker run --rm --init --network none origin-repair-check
     timeout_s: 600
   - name: ui-initialization
-    cmd: node experiments/a55b24c6-d3c8-4267-8632-a1417dce171b/demo/tests/ui.cjs experiments/a55b24c6-d3c8-4267-8632-a1417dce171b/demo
-    timeout_s: 30
+    cmd: docker build --file experiments/a55b24c6-d3c8-4267-8632-a1417dce171b/demo/Dockerfile.ui --tag origin-repair-ui-check experiments/a55b24c6-d3c8-4267-8632-a1417dce171b && docker run --rm --init --network none origin-repair-ui-check
+    timeout_s: 600
 demo:
   kind: http
   dockerfile: experiments/a55b24c6-d3c8-4267-8632-a1417dce171b/demo/Dockerfile
