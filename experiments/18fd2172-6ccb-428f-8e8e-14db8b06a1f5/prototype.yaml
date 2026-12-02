@@ -49,15 +49,17 @@ observations:
     observed: >-
       Local HTTP tests cover downloadable configuration/reports, live-provider mocks
       and the asserted missing-key failure. The UI offers an explicit live-generation
-      action and a UID-10001 Dockerfile is supplied. The separate test image is built/run by the mandatory command. No HTTP demo
-      image publication or live generation with a real server key was performed.
+      action and a UID-10001 Dockerfile is supplied. The separate test image was built
+      and run locally. No HTTP demo publication or live generation with a real server
+      key was performed.
   - criterion_id: C07
     assessment: supported
     observed: >-
       Reports expose generator mode, model, input/OpenAPI/configuration hashes,
       versions, errors, duration, available numeric usage and protocol/execution logs.
       Markdown distinguishes fixture tests, mocked provider calls, real MCP HTTP,
-      unexecuted live generation, publication and browser inspection.
+      unexecuted live generation, publication and browser inspection. The exact mandatory
+      Docker command passed locally: exit 0, 50 tests, two Authlib warnings (42.77s).
 problems:
   - Attempt 1 lacked a Docker daemon; the current check explicitly requires a working Docker daemon.
   - Attempts 2/3 failed on missing curl / unsupported BusyBox wget flags. Host bootstrap is replaced with an image containing all test dependencies.

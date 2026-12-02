@@ -7,17 +7,20 @@
 Из корня репозитория:
 
 ```sh
-sh experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5/demo/check.sh
+docker build --file experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5/demo/Dockerfile.check --tag confirmed-shop-experiment-check experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5 && docker run --rm --init --network none confirmed-shop-experiment-check
 ```
 
-Скрипт устанавливает standalone uv 0.9.13, Python 3.12.12 и все зависимости по `uv.lock`; системный Python и Docker не нужны. Холодная установка требует сети, стандартных POSIX-утилит, tar/gzip, Linux x86_64/aarch64 и **одного** загрузчика: Node.js ≥16 (стандартная HTTPS-библиотека, без npm), curl или wget. Node.js выбирается первым; curl не обязателен. Без всех трёх загрузчиков скрипт явно отказывает. Загрузка через Node ограничена 120 секундами, пятью перенаправлениями и 64 MiB. Реальных ключей не использует. Серверы тестов останавливаются автоматически.
+Это точная команда `reproduce-http-mcp-experiment` из manifest. Внешнему runner нужны только Docker CLI и работающий daemon, при холодной сборке — сеть. Не нужны host Python, Node.js, curl или wget. `Dockerfile.check` содержит Python 3.12.12, uv 0.9.13 и все тестовые/HTTP/MCP-зависимости из `uv.lock`; установка выполняется при сборке через `uv sync --frozen`. `check.sh` запускает установленный Python внутри образа, без bootstrap и загрузок. Ошибки сборки и pytest не подавляются.
+
+Проверка идёт как UID 10001, без внешней сети, volumes и ключей. Реальные HTTP/MCP-серверы используют loopback внутри контейнера и останавливаются автоматически. Образ проверки отличается от публикуемого HTTP-образа `Dockerfile`: обязательная команда заканчивается, не оставляя сервер. Результат см. в [PROTOTYPE.md](../PROTOTYPE.md).
 
 ## Необязательный локальный запуск
 
-После проверок (из корня):
+Для необязательного host-запуска с отдельно установленным uv 0.9.13 и Python 3.12.12 (из корня):
 
 ```sh
 DEMO=experiments/18fd2172-6ccb-428f-8e8e-14db8b06a1f5/demo
+uv sync --project "$DEMO" --python 3.12.12 --frozen
 "$DEMO/.venv/bin/uvicorn" --app-dir "$DEMO" app:app --host 0.0.0.0 --port 8080 --no-access-log
 ```
 
