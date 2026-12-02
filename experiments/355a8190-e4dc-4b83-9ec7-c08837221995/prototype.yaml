@@ -1,0 +1,43 @@
+summary: Проверка готового исправления origin для buyer-сессии за TLS Gateway.
+method: Локальный TLS reverse proxy и ASGI проверки с контролируемой конфигурацией, прежние HTTP/MCP и UI регрессии в контейнерах без ключа.
+hypothesis_outcome: supported
+observations:
+  - criterion_id: C01
+    assessment: supported
+    observed: Локальный TLS proxy с PUBLIC_ORIGIN создает buyer и повторно выдает тот же bearer; без настройки ожидается 403.
+  - criterion_id: C02
+    assessment: supported
+    observed: Чужой Origin и поддельные Forwarded заголовки отклоняются на ASGI границе.
+  - criterion_id: C03
+    assessment: supported
+    observed: Buyer не может генерировать, подтверждать или изменять интеграцию; отдельные HTTP/MCP проверки покрывают полномочия.
+  - criterion_id: C04
+    assessment: supported
+    observed: Python регрессии и Node DOM/fetch симуляция проверяют HTTP, MCP, идемпотентность и инициализацию UI.
+  - criterion_id: C05
+    assessment: supported
+    observed: Dockerfile запускает изолированное исправленное приложение без зашитого публичного домена.
+  - criterion_id: C06
+    assessment: supported
+    observed: Отчет отличает локальную проверку от непроверенной публикации.
+problems:
+  - Существующая публикация закреплена на старом образе; обновление и проверка публичного адреса вне данного эксперимента.
+limitations:
+  - Локальный самоподписанный TLS proxy не является публичным Gateway.
+  - UI проверяется симуляцией DOM и fetch, а не реальным браузером.
+  - Живой LLM и реальный ключ не используются.
+env:
+  kind: host
+commands:
+  - name: python-regressions
+    cmd: docker build --file experiments/355a8190-e4dc-4b83-9ec7-c08837221995/demo/Dockerfile.check --tag origin-repair-check experiments/355a8190-e4dc-4b83-9ec7-c08837221995 && docker run --rm --init --network none origin-repair-check
+    timeout_s: 600
+  - name: ui-initialization
+    cmd: docker build --file experiments/355a8190-e4dc-4b83-9ec7-c08837221995/demo/Dockerfile.ui --tag origin-repair-ui-check experiments/355a8190-e4dc-4b83-9ec7-c08837221995 && docker run --rm --init --network none origin-repair-ui-check
+    timeout_s: 600
+demo:
+  kind: http
+  dockerfile: experiments/355a8190-e4dc-4b83-9ec7-c08837221995/demo/Dockerfile
+  context: experiments/355a8190-e4dc-4b83-9ec7-c08837221995/demo
+  port: 8080
+  health_path: /health
