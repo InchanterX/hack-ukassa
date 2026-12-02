@@ -11,9 +11,20 @@ if [ ! -x "$CACHE/uv" ]; then
   esac
   mkdir -p "$CACHE"
   TMP=$(mktemp -d)
-  trap 'rm -rf "$TMP"' EXIT HUP INT TERM
-  curl --fail --location --silent --show-error --connect-timeout 15 --max-time 120 \
-    "https://github.com/astral-sh/uv/releases/download/0.9.13/uv-$PLATFORM.tar.gz" -o "$TMP/uv.tar.gz"
+  trap 'rm -rf "$TMP"' 0
+  trap 'exit 1' HUP INT TERM
+  URL="https://github.com/astral-sh/uv/releases/download/0.9.13/uv-$PLATFORM.tar.gz"
+  if command -v node >/dev/null 2>&1; then
+    node "$ROOT/download.cjs" "$URL" "$TMP/uv.tar.gz"
+  elif command -v curl >/dev/null 2>&1; then
+    curl --fail --location --silent --show-error --connect-timeout 15 --max-time 120 \
+      "$URL" -o "$TMP/uv.tar.gz"
+  elif command -v wget >/dev/null 2>&1; then
+    wget --timeout=30 --tries=2 --max-redirect=5 -q -O "$TMP/uv.tar.gz" "$URL"
+  else
+    echo 'Cold bootstrap needs Node.js >=16, curl, or wget (not Python or Docker).' >&2
+    exit 1
+  fi
   tar -xzf "$TMP/uv.tar.gz" -C "$TMP"
   cp "$TMP/uv-$PLATFORM/uv" "$CACHE/uv"
 fi
