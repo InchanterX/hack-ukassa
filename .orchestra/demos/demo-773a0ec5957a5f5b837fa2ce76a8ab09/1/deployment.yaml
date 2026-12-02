@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-773a0ec5957a5f5b837fa2ce76a8ab09
+  namespace: orchestra-demos
+  labels: &id001
+    orchestra.io/demo: demo-773a0ec5957a5f5b837fa2ce76a8ab09
+spec:
+  replicas: 1
+  selector:
+    matchLabels: *id001
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      serviceAccountName: demo
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+      - name: harbor-pull
+      containers:
+      - name: demo
+        image: registry.faberge-eggs.ru/hackathons/ukassa/demo-773a0ec5957a5f5b837fa2ce76a8ab09@sha256:69869feb6eb5cecba67b068d8f153184e5e5b210878de7e1da6ed895ba5dd9f1
+        ports:
+        - containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        env:
+        - name: LLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: mcp-generator
+              key: api-key
+              optional: false
