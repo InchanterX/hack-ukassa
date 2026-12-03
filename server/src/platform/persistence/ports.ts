@@ -29,6 +29,10 @@ export interface Attempt {
 export interface IntentInput {
   id: string; versionId?: string; reservationVersionId?: string; integrationVersionId: string;
   tool: string; operationKey: string; argsFingerprint: string;
+  /** Mutating cancel affects the entire logical order, regardless of original
+   * version/reservation bindings. Other mutations affect those targets, or the
+   * whole order when versionId is absent. Unresolved effects survive edits/timeouts.
+   */
   scope: 'prepare' | 'reprepare' | 'cancel' | 'payment'; mutates: boolean; revision: string;
 }
 export interface Intent {

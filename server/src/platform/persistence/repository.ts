@@ -114,8 +114,11 @@ export class PostgresPersistence implements PersistencePort {
       const consent = await client.query('SELECT 1 FROM consents WHERE logical_order_id=$1 AND order_version_id=$2 AND fingerprint=$3', [orderId, input.versionId, input.fingerprint]);
       if (!consent.rowCount) throw new DomainError('confirmation_required');
       await barrier(client, orderId);
+      // Cancel affects the whole logical order. Its original version bindings
+      // identify the request; an edit cannot narrow an unresolved cancellation.
       const pending = await client.query(`SELECT 1 FROM operation_intents WHERE logical_order_id=$1 AND mutates
-        AND status IN ('prepared','processing','unknown') AND (order_version_id IS NULL OR order_version_id=$2 OR reservation_version_id=$2)`, [orderId, input.versionId]);
+        AND status IN ('prepared','processing','unknown')
+        AND (scope='cancel' OR order_version_id IS NULL OR order_version_id=$2 OR reservation_version_id=$2)`, [orderId, input.versionId]);
       if (pending.rowCount) throw new DomainError('state_conflict');
       const reserve = await client.query(`SELECT 1 FROM reservations WHERE logical_order_id=$1 AND order_version_id=$2 AND status='active'
         AND expires_at>clock_timestamp()+($3::bigint*interval '1 millisecond') FOR UPDATE`, [orderId, input.versionId, input.minimumReserveMs]);

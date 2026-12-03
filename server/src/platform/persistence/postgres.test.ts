@@ -322,6 +322,55 @@ describe('PostgreSQL durable state contracts', () => {
     expect((await repo.beginAttempt(owner,'order',attemptInput)).inserted).toBe(true);
   });
 
+  it.each(['prepared','processing','unknown'] as const)('keeps an order-wide %s cancel A barrier across edit B and pool restart until verified resolution', async status => {
+    await prepared();
+    const { intent: started } = await repo.prepareIntent(owner,'order',{
+      ...intent('cancel-A'), tool:'cancel_order', scope:'cancel',
+    });
+    let token = {id:started.id,revision:started.revision,fence:started.fence};
+    if (status !== 'prepared') {
+      const claimed = await repo.fenceIntent(worker,'order',token);
+      token = {...token,fence:claimed.fence};
+      if (status === 'unknown') await repo.finishIntent(worker,'order',token,'unknown',{reason:'timeout after cancel send'});
+    }
+    await repo.saveVersion(owner,'order','2',version('B'));
+    await repo.confirmVersion(owner,'order','3','B','fingerprint/B');
+    await prepared('independent','C');
+    await pool.end();
+    pool = new pg.Pool({connectionString,options:`-c search_path=${schema} -c statement_timeout=8000`});
+    repo = new PostgresPersistence(pool);
+    const persisted = await repo.readIntent(worker,'order',started.id);
+    expect(persisted.intent).toMatchObject({scope:'cancel',mutates:true,order_version_id:'A',reservation_version_id:'A',
+      status,revision:token.revision,fence:token.fence,operation_key:'intent-key/cancel-A'});
+    const before = await repo.readOrder(owner,'order');
+    const versions = (await pool.query('SELECT * FROM order_versions ORDER BY id')).rows;
+    const reservations = (await pool.query('SELECT * FROM reservations ORDER BY order_version_id')).rows;
+    const consents = (await pool.query('SELECT * FROM consents ORDER BY order_version_id')).rows;
+    await expect(repo.beginAttempt(owner,'order',begin('attempt-B','B','3'))).rejects.toMatchObject({code:'state_conflict'});
+    expect((await repo.beginAttempt(owner,'independent',begin('attempt-C','C'))).inserted).toBe(true);
+    // A late cancellation response cannot be applied as a current-version result.
+    const result = {external_order_id:version('A').externalOrderId,canceled:true,reservation_status:'released'};
+    await expect(repo.finishIntent(worker,'order',token,'completed',result)).rejects.toMatchObject({code:'stale_version'});
+    await expect(repo.beginAttempt(owner,'order',begin('attempt-B','B','3'))).rejects.toMatchObject({code:'state_conflict'});
+    expect((await repo.readIntent(worker,'order',started.id)).intent.status).toBe(status);
+    const recovered = {id:persisted.intent.id,revision:persisted.intent.revision,fence:persisted.intent.fence};
+    const terminal = status === 'unknown' ? 'failed' as const : 'completed' as const;
+    const resolution = terminal === 'completed' ? result : {external_order_id:version('A').externalOrderId,verified_final_failure:true};
+    const closed = await repo.reconcileIntent(worker,'order',recovered,{
+      status:terminal,evidenceRef:'verified/cancel-A/server-read',result:resolution,
+    });
+    expect(closed).toMatchObject({status:terminal,revision:token.revision,fence:(BigInt(token.fence)+1n).toString(),
+      result:{evidence_ref:'verified/cancel-A/server-read',result:resolution}});
+    expect(await repo.readOrder(owner,'order')).toEqual(before);
+    expect((await pool.query('SELECT * FROM order_versions ORDER BY id')).rows).toEqual(versions);
+    expect((await pool.query('SELECT * FROM reservations ORDER BY order_version_id')).rows).toEqual(reservations);
+    expect((await pool.query('SELECT * FROM consents ORDER BY order_version_id')).rows).toEqual(consents);
+    expect((await pool.query('SELECT logical_order_id FROM payment_attempts')).rows).toEqual([{logical_order_id:'independent'}]);
+    expect((await pool.query('SELECT count(*) FROM outbox')).rows[0].count).toBe('0');
+    // A fresh checked snapshot can now begin; recovery itself authorized no send.
+    expect((await repo.beginAttempt(owner,'order',begin('attempt-B','B','3'))).attempt).toMatchObject({status:'created',order_version_id:'B'});
+  });
+
   it('scopes verified intent recovery and fences competing reconcilers and obsolete tokens', async () => {
     await prepared(); await prepared('other-order','X');
     const { intent: started } = await repo.prepareIntent(owner,'order',intent('original'));
