@@ -9,7 +9,8 @@ import type { IntentStep, IntentToken, OrderContext, PersistencePort } from '../
 import { ExecutorError } from './errors.js';
 import { BoundedHttp, type NetworkPolicy } from './transport.js';
 import { Budget, compile, evaluate, parseOpenApi, validateInput, validateOutput, type RuntimeLimits } from './runtime.js';
-import type { GuardedIntent, OrdersPolicy, PolicyRequest } from './policy.js';
+import type { GuardedIntent, OrdersPolicy, PolicyRequest, CartOrigin } from './policy.js';
+import { executionFingerprint } from './policy.js';
 import type { Pool } from 'pg';
 import { PostgresPersistence } from '../../platform/persistence/repository.js';
 import { PostgresOrdersPolicy } from './orders-policy.js';
@@ -93,7 +94,7 @@ export class Executor {
       if (step.idempotency?.step_suffix) throw new ExecutorError('invalid_plan');
     }
   }
-  async execute(operation: OperationName, suppliedInput: unknown, principal: OrderContext, signal?: AbortSignal): Promise<unknown> {
+  async execute(operation: OperationName, suppliedInput: unknown, principal: OrderContext, signal?: AbortSignal, suppliedCart?: CartOrigin): Promise<unknown> {
     if (!principal || principal.storeId !== this.config.storeId || !['owner', 'financial-worker'].includes(principal.kind) || principal.kind === 'owner' && !principal.principalId) throw new ExecutorError('state_conflict');
     if (operation === 'deliver_event' && principal.kind !== 'financial-worker') throw new ExecutorError('state_conflict');
     principal = structuredClone(principal);
@@ -110,12 +111,13 @@ export class Executor {
       // Snapshot before awaits so callers cannot change arguments after fingerprinting.
       budget.check(suppliedInput);
       const input = budget.json(canonicalPlan(suppliedInput)) as any;
+      const cart = suppliedCart && structuredClone(suppliedCart);
       validateInput(operation, input);
       const mutates = plan.steps.some(s => this.operations.get(s.operation_id)!.method !== 'get');
       // The normalized action owns its state policy even if a reviewed store
       // happens to expose it through GET. HTTP method cannot bypass orders guards.
       const guarded = mutates || ['prepare_order', 'cancel_order', 'deliver_event'].includes(operation);
-      request = { operation, input, principal: structuredClone(principal), argsFingerprint: digest(input), storeId: this.config.storeId, integrationVersionId: this.config.integrationVersionId };
+      request = { operation, input, ...(cart ? { cart } : {}), principal: structuredClone(principal), argsFingerprint: executionFingerprint(input, cart), storeId: this.config.storeId, integrationVersionId: this.config.integrationVersionId };
       let context: Readonly<Record<string, unknown>> = { store_id: this.config.storeId };
       if (guarded) {
         if (!this.orders) throw new ExecutorError('dependency_unavailable');
@@ -253,5 +255,7 @@ export function createPostgresExecutor(raw: string | Uint8Array, validation: Val
   return new Executor(raw, validation, config, new PostgresPersistence(pool), new PostgresOrdersPolicy(pool));
 }
 
-// Transport routes belong to their authenticated adapters; none bypass policy here.
-export default { name: 'executor', async register() {} };
+export { createExecutorModule } from './entrypoints.js';
+export type { ExecutorBindings, BoundStoreTools, StoreTools, BuyerTool } from './service.js';
+import { createExecutorModule } from './entrypoints.js';
+export default createExecutorModule();
