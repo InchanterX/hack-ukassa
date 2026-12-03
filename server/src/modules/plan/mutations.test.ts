@@ -51,3 +51,48 @@ it('suspends capabilities if a dependency is disabled', () => {
   expect(report.valid).toBe(false);
   expect(report.capabilities.prepare_order?.enabled).toBe(false);
 });
+it('enforces a root conditional request schema before HTTP', () => {
+  const f = compositeFixture();
+  const quote = f.api.paths['/estimate'].post.responses['200'].content['application/json'].schema;
+  quote.properties.estimate_id.enum = ['needs_reason'];
+  const body = f.api.paths['/reserve'].post.requestBody.content['application/json'].schema;
+  body.properties.reason = { type: 'string', minLength: 1 };
+  body.if = { properties: { estimate_id: { const: 'needs_reason' } } };
+  body.then = { required: ['reason'] };
+  f.refresh(); const http = vi.fn();
+  expect(() => withValidatedPlan(JSON.stringify(f.plan), f.context, http)).toThrow(InvalidPlan);
+  expect(http).not.toHaveBeenCalled();
+});
+it('does not weaken intersected string constraints', () => {
+  const f = compositeFixture();
+  const body = f.api.paths['/reserve'].post.requestBody.content['application/json'].schema;
+  body.properties.estimate_id.minLength = 1;
+  body.properties.estimate_id.allOf = [{ minLength: 10 }, { minLength: 1 }];
+  f.refresh(); const http = vi.fn();
+  expect(() => withValidatedPlan(JSON.stringify(f.plan), f.context, http)).toThrow(InvalidPlan);
+  expect(http).not.toHaveBeenCalled();
+});
+it('cannot pass unknown optional field types through an open response object', () => {
+  const f = compositeFixture();
+  const quote = f.api.paths['/estimate'].post.responses['200'].content['application/json'].schema;
+  quote.additionalProperties = true;
+  const body = f.api.paths['/reserve'].post.requestBody.content['application/json'].schema;
+  body.properties.payload = { type: 'object', additionalProperties: true, properties: { count: { type: 'integer' } } };
+  f.plan.operations.prepare_order.steps[1].request.body.fields.payload = { source: 'step', step_id: 'quote', path: '' };
+  f.refresh(); const http = vi.fn();
+  expect(() => withValidatedPlan(JSON.stringify(f.plan), f.context, http)).toThrow(InvalidPlan);
+  expect(http).not.toHaveBeenCalled();
+});
+it('rejects overlapping oneOf request alternatives before HTTP', () => {
+  const f = compositeFixture();
+  f.api.paths['/reserve'].post.requestBody.content['application/json'].schema.properties.estimate_id = { oneOf: [ { type: 'string', minLength: 1 }, { type: 'string', minLength: 1 } ] };
+  f.refresh(); const http = vi.fn();
+  expect(() => withValidatedPlan(JSON.stringify(f.plan), f.context, http)).toThrow(InvalidPlan);
+  expect(http).not.toHaveBeenCalled();
+});
+it('accepts provably exclusive typed oneOf request alternatives', () => {
+  const f = compositeFixture();
+  f.api.paths['/reserve'].post.requestBody.content['application/json'].schema.properties.estimate_id = { oneOf: [ { type: 'string', minLength: 1 }, { type: 'integer' } ] };
+  f.refresh();
+  expect(validatePlan(JSON.stringify(f.plan), f.context).diagnostics).toEqual([]);
+});
