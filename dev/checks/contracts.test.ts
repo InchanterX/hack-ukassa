@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import ts from 'typescript';
 
+// A full consumer typecheck includes TypeScript's standard libraries and can
+// exceed Vitest's five-second default on the pinned container under CPU load.
 it('exports every JSON schema definition and checks consumer payloads', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'ukassa-contracts-'));
   try {
@@ -57,4 +59,4 @@ const invalidTransform: Plan.TransformExpr = { source: 'transform', kind: 'eval'
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, 30_000);
