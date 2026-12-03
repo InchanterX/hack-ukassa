@@ -147,9 +147,9 @@ it('probe fetch records response loss, blocks hidden SDK replay and never forwar
 async function structuralBundle(change = (_files: any) => {}) {
   const time = '2026-12-03T21:00:10Z';
   const args = { key: 'key-1', correlation: 'attempt-1', money: { minor: '120000', currency: 'RUB' } };
-  const result = { id: 'payment-1', correlation: 'attempt-1', money: args.money, status: 'pending', expiresAt: '2026-12-03T23:00:00Z' };
+  const result = { content: [], structuredContent: { id: 'payment-1', correlation: 'attempt-1', money: args.money, status: 'pending', expiresAt: '2026-12-03T23:00:00Z' } };
   const trace: any[] = [
-    { id: 'list', time, layer: 'sdk', method: 'tools/list', outcome: 'result', result: { tools: ['create_payment', 'read_payment', 'read_refunds'].map(name => ({ name, inputSchema: { type: 'object' } })) } },
+    { id: 'list', time, layer: 'sdk', method: 'tools/list', params: {}, outcome: 'result', result: { tools: ['create_payment', 'read_payment', 'read_refunds'].map(name => ({ name, inputSchema: { type: 'object' } })) } },
     { id: 'list-http', time, layer: 'http', callId: 'list', method: 'POST', outcome: 'send', rpc: { method: 'tools/list' } },
     { id: 'lost', time, layer: 'sdk', method: 'tools/call', params: { name: 'create_payment', arguments: args }, outcome: 'unknown' },
     { id: 'lost-http', time, layer: 'http', callId: 'lost', method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: { name: 'create_payment', arguments: args } } },
@@ -166,6 +166,11 @@ async function structuralBundle(change = (_files: any) => {}) {
       genuine: 'wakeup', fake: 'rejected', mismatched: 'rejected', reservationExpiresAt: '2026-12-03T22:00:00Z',
     } },
   ];
+  for (const event of [...trace]) {
+    if (event.layer === 'http') trace.splice(trace.indexOf(event) + 1, 0, {
+      id: event.id + '-response', time, layer: 'http', callId: event.callId, method: 'POST', outcome: 'response', status: 200,
+    });
+  }
   const ref = (role, eventId, pointer) => {
     const event = trace.find(item => item.id === eventId);
     const value = pointer.slice(1).split('/').reduce((value, key) => value[key], event);
@@ -173,21 +178,21 @@ async function structuralBundle(change = (_files: any) => {}) {
   };
   const observed = refs => ({ outcome: 'observed', explanation: 'Synthetic unit test of structural checks only', refs });
   const proof = (role, field = role) => ref(role, 'independent-proof', '/result/' + field);
-  const raw = (role, field) => ref(role, 'repeat', '/result/' + field);
+  const raw = (role, field) => ref(role, 'repeat', '/result/structuredContent/' + field);
   const observations = {
     correlation: observed([ref('key', 'repeat', '/params/arguments/key'), ref('correlation', 'repeat', '/params/arguments/correlation'), raw('providerPaymentId', 'id'), raw('money', 'money'), raw('status', 'status')]),
     idempotency: observed([ref('originalKey', 'lost', '/params/arguments/key'), ref('repeatedKey', 'repeat', '/params/arguments/key'), raw('originalProviderId', 'id'), raw('repeatedProviderId', 'id'), proof('effectsBefore', 'before'), proof('effectsAfter', 'after')]),
     'changed-args': observed([ref('originalArgs', 'repeat', '/params/arguments'), ref('changedArgs', 'changed', '/params/arguments'), ref('originalKey', 'repeat', '/params/arguments/key'), ref('changedKey', 'changed', '/params/arguments/key'), ref('outcome', 'changed', '/outcome'), ref('networkRequests', 'changed', '/networkRequests')]),
-    'lost-response': observed([ref('lostOutcome', 'lost', '/outcome'), ref('recoveredKey', 'repeat', '/params/arguments/key'), ref('recoveredCorrelation', 'read', '/result/correlation'), ref('recoveredProviderId', 'read', '/result/id'), proof('effectsBefore', 'before'), proof('effectsAfter', 'after')]),
+    'lost-response': observed([ref('lostOutcome', 'lost', '/outcome'), ref('recoveredKey', 'repeat', '/params/arguments/key'), ref('recoveredCorrelation', 'read', '/result/structuredContent/correlation'), ref('recoveredProviderId', 'read', '/result/structuredContent/id'), proof('effectsBefore', 'before'), proof('effectsAfter', 'after')]),
     'retry-boundaries': observed([proof('proxyPolicyRef')]),
-    status: observed([ref('providerPaymentId', 'read', '/result/id'), ref('correlation', 'read', '/result/correlation'), ref('money', 'read', '/result/money'), ref('status', 'read', '/result/status'), proof('authentication')]),
+    status: observed([ref('providerPaymentId', 'read', '/result/structuredContent/id'), ref('correlation', 'read', '/result/structuredContent/correlation'), ref('money', 'read', '/result/structuredContent/money'), ref('status', 'read', '/result/structuredContent/status'), proof('authentication')]),
     refunds: observed(['partialRefundId', 'fullRefundId', 'partialMoney', 'fullMoney', 'status', 'completeness', 'pagination', 'missedNotificationRecovery', 'authentication'].map(name => proof(name))),
     'callback-authenticity': observed([proof('genuineOutcome', 'genuine'), proof('fakeOutcome', 'fake'), proof('mismatchedOutcome', 'mismatched'), proof('authentication')]),
-    'payment-expiry': observed([ref('paymentExpiresAt', 'read', '/result/expiresAt'), proof('reservationExpiresAt')]),
+    'payment-expiry': observed([ref('paymentExpiresAt', 'read', '/result/structuredContent/expiresAt'), proof('reservationExpiresAt')]),
   };
   const mapping = Object.fromEntries(['create', 'reconcile', 'refunds', 'verifyNotification'].map(method => [method, {
     tool: method === 'create' ? 'create_payment' : method === 'refunds' ? 'read_refunds' : 'read_payment',
-    authenticationEvidence: 'test-auth-observation', fields: { providerPaymentId: { eventId: 'read', pointer: '/result/id' } },
+    authenticationEvidence: 'test-auth-observation', fields: { providerPaymentId: { eventId: 'read', pointer: '/result/structuredContent/id' } },
   }]));
   const files = { 'trace.json': trace, 'observations.json': observations, 'mapping.json': mapping };
   change(files);
@@ -200,6 +205,40 @@ it('structurally complete supplied observations still cannot enable checkout or 
   const result = await structuralBundle();
   expect(result).toMatchObject({ status: 'complete_for_mapping_review', checkout: false, problems: [] });
   expect(result.remaining.join(' ')).toContain('T03 remains open');
+});
+function paginate(files: any) {
+  const trace = files['trace.json'];
+  const first = trace.find(event => event.id === 'list');
+  const tools = first.result.tools.splice(1);
+  first.result.nextCursor = 'page-two';
+  trace.splice(trace.findIndex(event => event.id === 'lost'), 0,
+    { id: 'list-two-send', time: first.time, layer: 'http', callId: 'list-two', method: 'POST', outcome: 'send', rpc: { method: 'tools/list', params: { cursor: 'page-two' } } },
+    { id: 'list-two-response', time: first.time, layer: 'http', callId: 'list-two', method: 'POST', outcome: 'response', status: 200 },
+    { id: 'list-two', time: first.time, layer: 'sdk', method: 'tools/list', params: { cursor: 'page-two' }, outcome: 'result', result: { tools } },
+  );
+}
+it('accepts a connected cursor chain with correlated HTTP discovery and terminal page', async () => {
+  expect(await structuralBundle(paginate)).toMatchObject({ status: 'complete_for_mapping_review', checkout: false, problems: [] });
+});
+it.each([
+  ['missing first page', files => { files['trace.json'].find(event => event.id === 'list').params = { cursor: 'unseen-page' }; }, 'disconnected tools/list pagination'],
+  ['missing continuation', files => { files['trace.json'].find(event => event.id === 'list').result.nextCursor = 'missing-page'; }, 'incomplete tools/list pagination'],
+  ['skipped cursor', files => { paginate(files); files['trace.json'].find(event => event.id === 'list-two').params.cursor = 'skipped-page'; }, 'disconnected tools/list pagination'],
+  ['cursor cycle', files => { paginate(files); files['trace.json'].find(event => event.id === 'list-two').result.nextCursor = 'page-two'; }, 'invalid/repeated tools/list cursor'],
+  ['empty cursor', files => { files['trace.json'].find(event => event.id === 'list').result.nextCursor = ''; }, 'invalid/repeated tools/list cursor'],
+  ['unrelated terminal page', files => { paginate(files); delete files['trace.json'].find(event => event.id === 'list').result.nextCursor; }, 'disconnected tools/list pagination'],
+  ['duplicated schema', files => { const tools = files['trace.json'].find(event => event.id === 'list').result.tools; tools.push(tools[0]); }, 'invalid/duplicate tools/list schema'],
+  ['call before discovery finishes', files => { paginate(files); const trace = files['trace.json']; const page = trace.splice(trace.findIndex(event => event.id === 'list-two'), 1)[0]; trace.push(page); }, 'call preceded complete tools/list discovery'],
+  ['uncorrelated wire cursor', files => { paginate(files); files['trace.json'].find(event => event.id === 'list-two-send').rpc.params.cursor = 'other-page'; }, 'missing correlated SDK/HTTP list trace'],
+  ['unsuccessful discovery response', files => { files['trace.json'].find(event => event.id === 'list-http-response').status = 401; }, 'missing successful tools/list HTTP response'],
+  ['missing tool result envelope', files => { delete files['trace.json'].find(event => event.id === 'repeat').result.content; }, 'missing successful tools/call create_payment'],
+  ['unsuccessful create response', files => { files['trace.json'].find(event => event.id === 'repeat-http-response').status = 503; }, 'missing successful tools/call HTTP response'],
+  ['failed recovery tool', files => { files['trace.json'].find(event => event.id === 'read').result.isError = true; }, 'recovery must use a noncreating authenticated read'],
+  ['unrelated response loss', files => { files['trace.json'].find(event => event.id === 'fault').callId = 'unrelated-call'; }, 'missing correlated injected response-loss boundary'],
+])('rejects %s despite intact bundle hashes', async (_label, change, expected) => {
+  const result = await structuralBundle(change);
+  expect(result).toMatchObject({ status: 'incomplete', checkout: false });
+  expect(result.problems).toContain(expected);
 });
 it.each([
   ['second effect', files => { files['trace.json'].find(event => event.id === 'independent-proof').result.after = 2; files['observations.json'].idempotency.refs.find(ref => ref.role === 'effectsAfter').value = 2; files['observations.json']['lost-response'].refs.find(ref => ref.role === 'effectsAfter').value = 2; }, 'missing single-effect proof: idempotency'],

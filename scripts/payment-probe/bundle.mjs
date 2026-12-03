@@ -74,17 +74,45 @@ export async function inspectBundle(directory, receipt) {
   }
   const lists = trace.filter(event => event.layer === 'sdk' && event.method === 'tools/list' && event.outcome === 'result' && Array.isArray(event.result?.tools));
   require(lists.length > 0, 'missing real MCP tools/list result');
-  require(lists.some(event => !event.result.nextCursor), 'incomplete tools/list pagination');
-  for (const list of lists) require(trace.some(event => event.layer === 'http' && event.callId === list.id && event.rpc?.method === 'tools/list'), 'missing correlated SDK/HTTP list trace');
+  // A terminal page alone does not establish a complete listing. Require one
+  // chain starting without a cursor, consuming each returned cursor exactly once.
+  let expectedCursor;
+  let terminal = false;
+  const cursors = new Set();
+  const toolNames = new Set();
+  const successfulResponse = callId => trace.some(event => event.layer === 'http' && event.callId === callId && event.method === 'POST' && event.outcome === 'response' && Number.isInteger(event.status) && event.status >= 200 && event.status < 300);
+  for (const list of lists) {
+    require(!terminal && list.params && typeof list.params === 'object' && !Array.isArray(list.params) && list.params.cursor === expectedCursor, 'disconnected tools/list pagination');
+    const next = list.result.nextCursor;
+    if (next === undefined) terminal = true;
+    else {
+      require(text(next) && !cursors.has(next), 'invalid/repeated tools/list cursor');
+      cursors.add(next);
+    }
+    expectedCursor = next;
+    for (const tool of list.result.tools) {
+      require(text(tool?.name) && !toolNames.has(tool?.name) && tool?.inputSchema?.type === 'object', 'invalid/duplicate tools/list schema');
+      toolNames.add(tool?.name);
+    }
+    require(trace.some(event => event.layer === 'http' && event.callId === list.id && event.method === 'POST' && event.outcome === 'send' && event.rpc?.method === 'tools/list' && isDeepStrictEqual(event.rpc.params ?? {}, list.params)), 'missing correlated SDK/HTTP list trace');
+    require(successfulResponse(list.id), 'missing successful tools/list HTTP response');
+  }
+  require(lists.length > 0 && terminal && expectedCursor === undefined, 'incomplete tools/list pagination');
   require(lists.some(event => event.result.tools.some(tool => tool.name === 'create_payment' && tool.inputSchema?.type === 'object')), 'create_payment absent from observed schema');
   const calls = trace.filter(event => event.layer === 'sdk' && event.method === 'tools/call');
-  require(calls.some(event => event.params?.name === 'create_payment' && event.outcome === 'result' && !event.result?.isError), 'missing successful tools/call create_payment');
+  const successfulToolResult = event => event.outcome === 'result' && Array.isArray(event.result?.content) && !event.result.isError;
+  require(calls.some(event => event.params?.name === 'create_payment' && successfulToolResult(event)), 'missing successful tools/call create_payment');
   for (const call of calls) {
     require(lists.some(list => Date.parse(list.time) <= Date.parse(call.time) && list.result.tools.some(tool => tool.name === call.params?.name)), 'call tool missing from prior observed tools/list');
+    require(lists.length > 0 && lists.every(list => trace.indexOf(list) < trace.indexOf(call) && Date.parse(list.time) <= Date.parse(call.time)), 'call preceded complete tools/list discovery');
     if (call.outcome === 'local_conflict') {
       require(call.networkRequests === 0 && !trace.some(event => event.layer === 'http' && event.callId === call.id), 'changed args reached network');
     } else {
-      require(trace.some(event => event.layer === 'http' && event.callId === call.id && event.method === 'POST' && event.rpc?.method === 'tools/call' && isDeepStrictEqual(event.rpc?.params, call.params)), 'missing correlated SDK/HTTP call trace');
+      require(trace.some(event => event.layer === 'http' && event.callId === call.id && event.method === 'POST' && event.outcome === 'send' && event.rpc?.method === 'tools/call' && isDeepStrictEqual(event.rpc?.params, call.params)), 'missing correlated SDK/HTTP call trace');
+      if (call.outcome === 'result') {
+        require(Array.isArray(call.result?.content), 'missing MCP tool result envelope');
+        require(successfulResponse(call.id), 'missing successful tools/call HTTP response');
+      }
     }
   }
   const lookup = ref => {
@@ -137,10 +165,12 @@ export async function inspectBundle(directory, receipt) {
   require(lost.lostOutcome === 'unknown' && lost.recoveredKey === c.key && lost.recoveredCorrelation === c.correlation && lost.recoveredProviderId === c.providerPaymentId, 'lost-response recovery identity mismatch');
   const recoveredRef = observations?.['lost-response']?.refs?.find(ref => ref.role === 'recoveredProviderId');
   const recoveredCall = trace.find(event => event.id === recoveredRef?.eventId);
-  require(recoveredCall?.layer === 'sdk' && recoveredCall.method === 'tools/call' && recoveredCall.outcome === 'result' && recoveredCall.params?.name !== 'create_payment', 'recovery must use a noncreating authenticated read');
+  require(recoveredCall?.layer === 'sdk' && recoveredCall.method === 'tools/call' && successfulToolResult(recoveredCall) && recoveredCall.params?.name !== 'create_payment', 'recovery must use a noncreating authenticated read');
   const changed = roles['changed-args'];
   require(changed.originalArgs !== undefined && changed.changedArgs !== undefined && !isDeepStrictEqual(changed.originalArgs, changed.changedArgs) && changed.originalKey === c.key && changed.changedKey === c.key && changed.outcome === 'local_conflict' && changed.networkRequests === 0, 'changed arguments did not fail before network');
-  require(trace.some(event => event.layer === 'fault' && event.method === 'drop-response' && event.outcome === 'response_discarded'), 'missing actual injected response-loss boundary');
+  const lossRef = observations?.['lost-response']?.refs?.find(ref => ref.role === 'lostOutcome');
+  const lostCall = calls.find(event => event.id === lossRef?.eventId);
+  require(lostCall?.params?.name === 'create_payment' && lostCall.outcome === 'unknown' && lossRef?.pointer === '/outcome' && trace.some(event => event.layer === 'fault' && event.callId === lostCall.id && event.method === 'drop-response' && event.outcome === 'response_discarded'), 'missing correlated injected response-loss boundary');
   for (const call of calls) {
     require(trace.filter(event => event.layer === 'http' && event.callId === call.id && event.outcome === 'send' && event.rpc?.method === 'tools/call').length <= 1, 'implicit tool-call replay observed');
   }
