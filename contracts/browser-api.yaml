@@ -1216,6 +1216,23 @@ components:
           $ref: ./integration-plan.schema.json
       required:
       - action
+      allOf:
+      - if:
+          properties:
+            action:
+              const: edit
+        then:
+          required:
+          - base_version_id
+          - plan
+      - if:
+          properties:
+            action:
+              const: generate
+        then:
+          not:
+            required:
+            - plan
     Activation:
       type: object
       additionalProperties: false
@@ -1298,9 +1315,10 @@ components:
       - state
       - openapi_hash
       - plan_digest
-      - plan
       - capabilities
       - diagnostics
+      description: Candidate may omit plan when schema-invalid; diagnostics remain protected and editable
+        via a new candidate. Only validated plan can activate.
     IntegrationList:
       type: object
       additionalProperties: false

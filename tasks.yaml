@@ -1,0 +1,887 @@
+version: 1
+project_id: ukassa
+shared_files:
+- SPEC.md
+- contracts/**
+- requirements.yaml
+- DECISIONS.md
+- package.json
+- package-lock.json
+- tsconfig.json
+- .npmrc
+- server/package.json
+- server/tsconfig.json
+- server/src/app.ts
+- server/src/config.ts
+- server/src/contracts/**
+- web/package.json
+- web/tsconfig.json
+- web/vite.config.ts
+- web/src/main.tsx
+- web/src/client/**
+- dev/fixtures/package.json
+- dev/fixtures/tsconfig.json
+defaults:
+  check_env:
+    kind: host
+  checks:
+  - name: validate
+    cmd: sh scripts/checks/run.sh validate
+    timeout_s: 900
+  - name: component
+    cmd: sh scripts/checks/run.sh component
+    timeout_s: 1200
+  e2e:
+    name: e2e
+    cmd: docker compose -p ukassa-check --profile check run --build --rm e2e
+    timeout_s: 1800
+tasks:
+- id: T01
+  title: 'S4: locked workspace, typed module seams and application scaffold'
+  stage: S4
+  tier: T2
+  depends_on: []
+  owned_files:
+  - package.json
+  - package-lock.json
+  - tsconfig.json
+  - .npmrc
+  - .gitignore
+  - server/**
+  - web/**
+  - dev/fixtures/package.json
+  - dev/fixtures/tsconfig.json
+  - compose.yaml
+  - dev/checks/**
+  - scripts/checks/**
+  acceptance_criteria:
+  - Созданы npm workspaces server/web/dev/fixtures с единым package-lock.json; Node24/Fastify/React/Vite/MCP SDK/PG/Redis/Argon2id/schema/canonical
+    JSON/test/build dependencies закреплены совместимыми версиями. npm ci и build проходят в контейнере.
+  - Scaffold генерирует общие TS/wire types из contracts и typed ports для всех модулей SPEC Architecture. app/config
+    заранее регистрируют плагины, health/runtime и UI entrypoints; feature-задачи меняют только свои каталоги без
+    root manifest/lockfile/app.ts правок.
+  - Нереализованные capabilities возвращают явный unavailable, не fake success. Есть test harness и минимальные
+    осмысленные проверки валидации wire schemas/ошибок и запуска scaffolding; tests/e2e не создаются.
+  - SQL migration discovery по упорядоченным именам, test discovery co-located module specs и web component specs
+    не требуют правки общих registry позже; shared contracts и клиент API доступны consumers без дублирования.
+  - Root workspace scripts validate/component/build заданы заранее; log redaction seam и default config не включают
+    credentials в web bundle. Только эта задача владеет общими manifests/lockfile; дальнейшее изменение dependency
+    surface требует отдельного задания Conductor.
+  - До первой default check-команды доступны scripts/checks/run.sh validate|component, минимальный compose checks
+    service и dev/checks harness с pinned tool images. T02 расширяет их последовательно, поэтому T01 проверяется
+    без зависимости на ещё не созданные T02-файлы.
+  estimate_min: 120
+  context_refs:
+  - SPEC.md#Basis
+  - SPEC.md#Architecture
+  - SPEC.md#Contracts
+  - SPEC.md#Verification
+  - contracts/README.md
+  - contracts/browser-api.yaml
+  - contracts/store-tools.schema.json
+  - contracts/integration-plan.schema.json
+  - contracts/state.md
+  - contracts/deployment.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T02
+  title: 'S4: scaffold every image, Helm artifact and reproducible Compose interface'
+  stage: S4
+  tier: T2
+  depends_on:
+  - T01
+  owned_files:
+  - Dockerfile
+  - .dockerignore
+  - dev/fixtures/Dockerfile
+  - compose.yaml
+  - dev/proxy/**
+  - dev/checks/**
+  - charts/ukassa/**
+  - deploy/**
+  - scripts/checks/**
+  - scripts/render-deploy.sh
+  - docs/operations.md
+  acceptance_criteria:
+  - 'Создан scaffold обоих Dockerfile: production multi-stage non-root 8080 с migrate command и один test-only fixtures
+    image для четырёх ролей; третий Dockerfile не нужен. Build entrypoints используют workspace lockfile, без secrets.'
+  - Compose объявляет app/migrations/PG17/Redis7.4/stores A+B/model stub/payment MCP stub/Caddy/checks/e2e. Health/completion
+    dependencies, synthetic data, isolated ukassa-check network/volumes, local CA и origin https://app.ukassa.test:8443
+    заданы явно.
+  - Helm scaffold содержит Chart/values/schema/templates для app/Service/Ingress/ConfigMap, migration initContainer,
+    PG StatefulSet/PVC/Service и Redis Deployment/Service; values описывают modes, config, existingSecret refs,
+    ports/probes/resources/storage, retention и external DB/Redis.
+  - Scaffold присутствует для deploy/images.yaml, chart-generated deploy/base и demo overlay, scripts/render-deploy.sh
+    и names/keys-only deploy/secrets.yaml. Каждый Dockerfile/image/manifest имеет дальнейшую S5 проверку T22/T23;
+    secrets values/data/stringData отсутствуют.
+  - App8080/Service80→8080/HTTPS443, PG5432/Redis6379 internal, PG PVC10Gi Retain/keep, probe thresholds/resources
+    из deployment.md и advisory-locked migration lifecycle заданы; unsupported mode enum отвергается schema.
+  - scripts/checks/run.sh validate|component реально запускает pinned container checks с host только Docker/Compose.
+    Базовые validate/component проходят для scaffold, новые module tests обнаруживаются автоматически; packaging
+    dispatcher готов для T22.
+  - E2e runner использует готовый pinned Playwright image, ожидает TLS/CA/health, монтирует будущие tests/e2e и
+    возвращает nonzero при отсутствии каталога/тестов/lockfile. Реальные tests/e2e здесь не пишутся и не запускаются.
+  estimate_min: 150
+  context_refs:
+  - SPEC.md#Architecture
+  - SPEC.md#Packaging
+  - SPEC.md#Verification
+  - SPEC.md#Configuration
+  - contracts/deployment.md
+  - contracts/README.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T03
+  title: 'S5: prove the real payment MCP contract and bind the provider adapter'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T02
+  owned_files:
+  - server/src/modules/payment-provider/**
+  - scripts/payment-probe/**
+  - docs/contracts/payment-observed.md
+  - docs/evidence/payment/**
+  acceptance_criteria:
+  - До checkout выполнены реальные tools/list и tools/call create_payment тестового MCP ЮKassa; redacted schema/input/result/profile/transport+SDK
+    versions сохранены без tokens/cookies. Прямой API и fixture не используются как замена.
+  - Наблюдаемыми повтором/потерей ответа доказаны correlation, idempotency, transport retry boundaries и recovery
+    без второго платежа; тот же key с иными args отклоняется. Проверены authenticated status, refund discovery,
+    callback verification и отдельный payment expiry.
+  - payment-observed.md связывает реальные поля/tools с внутренними capabilities/create/reconcile/refunds/verifyNotification;
+    adapter не предполагает metadata/header/signature прямого API. Fake/mismatched notifications не дают verified
+    snapshot.
+  - Provider adapter проверяет IDs/Money/currency/correlation и HTTPS payment URL; secrets не логируются, create
+    retries только по доказанному safe contract. Компонентные проверки неизвестного исхода/неполной выборки не объявляют
+    failed_to_create.
+  - Нет доступа или гарантий — записан конкретный blocker и необходимое изменение MCP, задача остаётся blocked/not_verified
+    и не принимается успешной prerequisite T16. Независимые задачи продолжаются без нового approval gate или смены
+    платёжного пути.
+  estimate_min: 180
+  context_refs:
+  - SPEC.md#Financial invariants
+  - SPEC.md#Limits and evidence gaps
+  - SPEC.md#Contracts
+  - contracts/payment-mcp.md
+  - contracts/state.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T04
+  title: 'S5: durable SQL schema, exact money and financial constraints'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T02
+  owned_files:
+  - server/src/platform/persistence/**
+  - server/src/domain/**
+  - server/db/migrations/**
+  acceptance_criteria:
+  - Миграции создают все группы таблиц state.md для sessions/history/cart/results/integration/orders/consents/reservations/steps/attempts/refunds/outbox/reconcile/agent
+    usage; store/owner FK и financial non-cascade retention соблюдены.
+  - Money decimal strings → BIGINT minor units конвертируются точно, JSON minor strings; unknown currency/precision/overflow/mixed
+    currency отвергаются, external IDs не преобразуются. Проверены суммы и валюта строк/итога.
+  - Partial unique attempt index на order_version для created/pending/unknown/succeeded, unique provider IDs/refund
+    IDs/event IDs/operation scope+key и immutable fingerprint защищают concurrency в реальном PostgreSQL.
+  - Repository transaction/row-lock/SKIP LOCKED/fencing primitives и owner-scoped queries доступны typed ports;
+    network calls не удерживают SQL locks. Все state enums отдельны и migrations сериализуются advisory lock с ожиданием
+    DB.
+  - Повтор миграции безопасен; clean install и upgrade на реальном PG сохраняют данные. Concurrent inserts/refund
+    sum cap/rollback success+outbox и FK cleanup проверены осмысленными DB component checks.
+  estimate_min: 180
+  context_refs:
+  - SPEC.md#Architecture
+  - SPEC.md#Financial invariants
+  - SPEC.md#Configuration
+  - contracts/state.md
+  - contracts/store-tools.schema.json
+  - contracts/README.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T05
+  title: 'S5: guest/operator sessions, ownership, Origin and fail-closed limits'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T04
+  owned_files:
+  - server/src/modules/sessions/**
+  - server/src/modules/operator/**
+  - server/src/platform/security/**
+  acceptance_criteria:
+  - POST session и отдельный local operator login выдают разные __Host- Secure/HttpOnly/SameSite=Lax cookies. Argon2id
+    hash оператора только Secret, ограничение login попыток; guest/подставной operator ID не получает operator role,
+    SSO отсутствует.
+  - Каждая cookie mutation включая session/login/MCP token issuance проверяет exact PUBLIC_ORIGIN; foreign/missing
+    Origin и forged Forwarded/X-Forwarded-* дают отказ. IDs/cookies не попадают в URL/JSON/logs.
+  - Owner/store policy применяется к conversation/result/cart/order/attempt/refund и machine MCP. Machine bearer
+    отдельный hashed owner-bound credential со сроком не дольше guest session; произвольный principal передать нельзя.
+  - GET state восстанавливает историю/корзину/актуальные состояния для active session; expired/new guest не читает
+    старые IDs. Session86400s/dialogue30d независимы, cleanup не удаляет finance/jobs, financial retention0 без
+    автоочистки.
+  - Redis rate limiter и login limit распределённые, fail-closed при outage; cache keys store/integration/principal
+    scoped. Durable finance/reconcile/outbox не зависят от guest/Redis. Component проверки двух principals/replicas/expiry/Origin/cleanup
+    проходят.
+  estimate_min: 180
+  context_refs:
+  - SPEC.md#Security
+  - SPEC.md#Configuration
+  - SPEC.md#Architecture
+  - contracts/browser-api.yaml
+  - contracts/state.md
+  - contracts/ui-agent.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T06
+  title: 'S5: strict declarative plan validation and experiment audit'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T02
+  owned_files:
+  - server/src/modules/plan/**
+  - docs/evidence/experiment/**
+  acceptance_criteria:
+  - 'Проверен experiment commit fa0422e3278e9a02dc1fe5ec4b44b4127f707c52: DSL/executor/tests/dependencies и ограничения
+    описаны; старые Python/in-memory/Live inconclusive результаты не считаются текущим pass. Недоступные материалы
+    отмечены явно.'
+  - JSON Schema + semantic validator проверяют OpenAPI operation/method/path/required fields/types/output, unique
+    steps и только backward refs, finite expressions/depth/bytes/time/step limits. Не допускается код/eval/shell/SQL.
+  - Каждый mutating step требует существующее и доказанное idempotency binding из original operation_key; отсутствующий/ложный
+    binding, неподдержанный purpose или неизвестное поле отвергаются до эффекта с field/step diagnostic.
+  - OpenAPI SHA256 исходных bytes, docs checksum и RFC8785 canonical plan SHA256 воспроизводимы; capabilities согласованы
+    с операциями/dependency graph. Сценарии bad route/type/reference/cycle/binding/limit проверяются без HTTP side
+    effect.
+  estimate_min: 150
+  context_refs:
+  - SPEC.md#Contracts
+  - SPEC.md#Security
+  - SPEC.md#Limits and evidence gaps
+  - contracts/integration-plan.schema.json
+  - contracts/integration.md
+  - contracts/store-tools.schema.json
+  - requirements.yaml
+  - DECISIONS.md
+- id: T07
+  title: 'S5: configurable model client and durable execution budgets'
+  stage: S5
+  tier: T2
+  depends_on:
+  - T05
+  owned_files:
+  - server/src/modules/model/**
+  - docs/evidence/model/**
+  acceptance_criteria:
+  - OpenAI-compatible HTTP endpoint/model/Secret ref configurable, baseline deepseek-chat; structured output/tool
+    calling поддержаны без SDK предположений о конкретном endpoint. Secrets/cookies не входят в model messages.
+  - Общие серверные counters/deadlines применяют input/context/steps/time/session tokens/estimated USD limits из
+    ui-agent.md; PG budget reservation между replicas исключает обход. Tariff задаётся config, Redis rate limit
+    fail-closed.
+  - Cancellation/limit прекращают новые tool effects и возвращают понятную reason, уже созданные durable intents
+    не теряются. Tool failure не превращается в успех.
+  - Отдельно сохранены redacted Live compatibility для generation и dialogue, synthetic data only. Fixture checks
+    помечены fixture; отсутствие endpoint/access остаётся not_verified и не закрывает Live AC.
+  estimate_min: 120
+  context_refs:
+  - SPEC.md#Configuration
+  - SPEC.md#Security
+  - SPEC.md#Verification
+  - contracts/ui-agent.md
+  - contracts/integration.md
+  - contracts/state.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T08
+  title: 'S5: bounded HTTP execution and durable multi-step idempotency'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T04
+  - T05
+  - T06
+  owned_files:
+  - server/src/modules/executor/**
+  acceptance_criteria:
+  - Executor исполняет только validated OpenAPI operation bindings к configured allowlist, server auth inject; model
+    не задаёт Authorization/Cookie/Host/URL. Sources/OpenAPI/docs/$ref и destinations проверены по DNS/IP/redirect/size/time
+    limits.
+  - Metadata запрещены, private/internal адрес требует explicit operator allow. URL substitution/DNS rebinding/redirect
+    не обходят policy и не уносят auth. Негативные проверки показывают ноль запрещённых сетевых эффектов.
+  - Operation intent/fingerprint и step results сохраняются до/после effects в PG; original key присутствует в каждом
+    mutating step. Same key+same args воспроизводит результат, different args конфликтует до сети.
+  - B calculate_estimate → allocate_estimate передаёт estimate key и исходные idempotency bindings обоих POST; lost
+    reply/crash шага восстанавливается только по доказанному safe store replay, не blind retry. Exact Money/IDs/output
+    validation соблюдены.
+  estimate_min: 180
+  context_refs:
+  - SPEC.md#Security
+  - SPEC.md#Contracts
+  - SPEC.md#Financial invariants
+  - contracts/integration.md
+  - contracts/integration-plan.schema.json
+  - contracts/store-mcp.md
+  - contracts/state.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T09
+  title: 'S5: Live candidates, protected reports, exact activation and capability drift'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T07
+  - T08
+  owned_files:
+  - server/src/modules/integration/**
+  - docs/evidence/integration/**
+  acceptance_criteria:
+  - Operator routes sources/generate/edit/report/reject/activate требуют operator session и Origin на mutations.
+    Live generation A/B использует разные OpenAPI/docs и configured model, возвращает data DSL, не фиксированный
+    fixture plan.
+  - Edit/generate создают candidate со spec checksum/API version/canonical digest и понятным field/route/step/warnings/unsupported
+    report; active не меняется до explicit activation.
+  - Activation exact version ID+OpenAPI hash+plan digest и актуальная validation/source revision проверены transactionally;
+    stale/mismatch отказ, reject сохраняет прежний active. Старые orders сохраняют version reference.
+  - Spec checksum/response drift приостанавливает только affected capability и transitive dependencies; checkout-only
+    fault оставляет здоровые search/chat. Новая версия требует повторной валидации/подтверждения.
+  - Redacted Live A/B generation/activation tuple и отказ кандидата записаны отдельно от fixture checks. Missing
+    model/access не объявляется pass; компонентные проверки guest/stale/reject/drift проходят.
+  estimate_min: 150
+  context_refs:
+  - SPEC.md#Security
+  - SPEC.md#Contracts
+  - SPEC.md#Verification
+  - contracts/integration.md
+  - contracts/browser-api.yaml
+  - contracts/integration-plan.schema.json
+  - requirements.yaml
+  - DECISIONS.md
+- id: T10
+  title: 'S5: five normalized store tools over standard authenticated HTTP MCP'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T09
+  owned_files:
+  - server/src/modules/store/**
+  - server/src/modules/mcp/**
+  acceptance_criteria:
+  - Стандартный MCP HTTP SDK на /mcp поддерживает initialize/tools/list/tools/call ровно search_products/get_product/prepare_order/get_order/cancel_order,
+    типизированные input/output, tool isError. Проверено штатным MCP-клиентом с отдельным machine bearer.
+  - Search query/limit/supported filters/cursor возвращает owner-scoped expiring result_id; detail актуален с вариантами/составом/характеристиками.
+    Owner подмена всех IDs отклоняется, snapshot сохраняется отдельно, full catalogue не импортируется.
+  - Prepare отправляет local ID/original key/items/variants/quantity/fulfillment/requested TTL и возвращает store-confirmed
+    immutable lines/total/currency/external ID/reservation/expires_at. Get_order возвращает current состав/сумму/резерв/store
+    version; cancel подтверждает unpaid освобождение.
+  - HTTP traces показывают A single prepare и B calculate/allocate с estimate key и original binding на обоих POST;
+    identical replay без нового reserve, changed args конфликт. Повтор cancel/event единожды меняет stock, backend
+    event/history capabilities не становятся buyer tools.
+  - Неизвестный состав не заменяется названием, exact money/ID сохранены, malformed/unknown currency response приостанавливает
+    affected capability. Нормализованные результаты проходят schema и meaningful component/protocol checks.
+  estimate_min: 180
+  context_refs:
+  - SPEC.md#Contracts
+  - SPEC.md#Security
+  - SPEC.md#Architecture
+  - contracts/store-mcp.md
+  - contracts/store-tools.schema.json
+  - contracts/browser-api.yaml
+  - contracts/state.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T11
+  title: 'S5: operator login, candidate review, activation and payment review UI'
+  stage: S5
+  tier: T2
+  depends_on:
+  - T09
+  - T05
+  owned_files:
+  - web/src/operator/**
+  acceptance_criteria:
+  - Отдельный operator login и session UX используют защищённые API; guest не видит report/config controls и не
+    получает operator cookie rights.
+  - Интегратор настраивает allowlisted sources, запускает generate, видит candidate version/field-route-step mappings/warnings/unsupported
+    health, редактирует/отклоняет и явно активирует точный version/hash/digest.
+  - Conflict/stale/reject показываются корректно без подмены active; checkout-only suspension оставляет здоровые
+    capabilities видимыми. API errors не раскрывают credentials.
+  - Requires_review оплаченные случаи доступны сотруднику без автоматического refund action; SSO и unsupported mode
+    selectors отсутствуют. Component UI проверки login/tuple/reject/error/review проходят.
+  estimate_min: 120
+  context_refs:
+  - SPEC.md#Product
+  - SPEC.md#Security
+  - SPEC.md#Contracts
+  - contracts/browser-api.yaml
+  - contracts/integration.md
+  - contracts/ui-agent.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T12
+  title: 'S5: verified carts, immutable order versions, consent and reserve guards'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T10
+  - T05
+  - T04
+  owned_files:
+  - server/src/modules/orders/**
+  acceptance_criteria:
+  - Owner cart/chat edits вызывают prepare с stable key и выбранным fulfillment; PG snapshot содержит lines/quantity/prices/currency/total/external
+    order/reservation/integration version. Карточка использует saved data, не модельный текст.
+  - Пицца проверяется get_product ingredients, ровно два кваса и pickup store total≤120000 RUB minor; неизвестный
+    состав/overbudget/unavailable plan/reserve исключают checkout с конкретной причиной.
+  - Confirm/decline текущей версии сохраняют отдельное owner consent; «купи» только prepare, неоднозначное сообщение
+    требует уточнения. Изменение создаёт новую версию и отменяет consent; старая кнопка конфликтует, decline не
+    создаёт payment.
+  - 'Перед payment доступен revalidation guard: owner/current consent/get_order composition/Money/store version/reserve
+    expiry; changed price до/после consent или expiry требует нового prepare/confirmation. Reservation request default7200,
+    provider payment expiry отдельно.'
+  - Order/reservation state transitions и cancellation port соблюдают state.md, unknown не освобождает reserve.
+    Component checks exact budget/mushrooms/versions/stale/decline/drift/ownership проходят, не требуют реального
+    provider checkout.
+  estimate_min: 180
+  context_refs:
+  - SPEC.md#Product
+  - SPEC.md#Financial invariants
+  - SPEC.md#Configuration
+  - contracts/state.md
+  - contracts/browser-api.yaml
+  - contracts/store-mcp.md
+  - contracts/ui-agent.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T13
+  title: 'S5: bounded shopping dialogue with grounded tool outcomes'
+  stage: S5
+  tier: T2
+  depends_on:
+  - T07
+  - T10
+  - T12
+  owned_files:
+  - server/src/modules/agent/**
+  acceptance_criteria:
+  - Chat run сохраняет owner conversation/messages, использует normalized tool results/result IDs и server policy,
+    не раскрывает model cookie/secrets и не принимает от неё права/сумму/financial status.
+  - Исходная русская фраза приводит к проверенному составу пиццы без грибов, ровно двум квасам, pickup и подтверждённому
+    budget; задаются только обязательные уточнения. Unknown ingredients/no suitable basket объясняются без оплаты.
+  - «Купи» только prepare; однозначное отдельное согласие связывается с текущей картой через orders policy. Ambiguous
+    answer/stale/decline не создают payment. Успех сообщается только после tool success.
+  - Все input/context/steps/deadline/tokens/cost/rate limits применены сервером, exceeded limit останавливает новые
+    действия с понятной reason; component checks tool failure/injection/limit/budget flow проходят. Live dialogue
+    evidence отделено от stub.
+  estimate_min: 150
+  context_refs:
+  - SPEC.md#Product
+  - SPEC.md#Configuration
+  - SPEC.md#Security
+  - contracts/ui-agent.md
+  - contracts/browser-api.yaml
+  - contracts/store-mcp.md
+  - contracts/state.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T14
+  title: 'S5: responsive widget, conditional product views and server-owned checkout states'
+  stage: S5
+  tier: T2
+  depends_on:
+  - T12
+  - T13
+  owned_files:
+  - web/src/widget/**
+  acceptance_criteria:
+  - Светлый adaptive widget с CSS variables accent/bg/border/text/status/radius; header «Ассистент»/локальный логотип
+    ЮKassa/cart/checkout, empty controls disabled. Narrow layout и internal cards/comparison scrolling без overflow.
+  - Composer закреплён снизу, до трёх строк растёт, далее scroll. Cart lines/quantity редактируются чатом; close
+    возвращает в прежний dialogue/history/scroll.
+  - Карточки показывают price/link и только доступные description/image/discount, placeholder без image. Comparison
+    только comparable API characteristics; price chart только flag true + verified history operation/dates/Money/currency.
+    Все варианты с/без данных и flag off покрыты component checks.
+  - Saved version card имеет confirm/decline, stale/ambiguous/changed version не оплачиваются; provider link «Оплатить
+    в ЮKassa» только после server consent+verified link. Link reopening не вызывает create.
+  - Waiting/success/canceled/unknown различаются text/icon; exact unknown и paid_pending_business тексты из ui-agent.md,
+    review и external refund Money/status видимы. Reload/polling GET state авторитетны, redirect только refresh.
+    Unsafe external text/links/images не исполняются.
+  - 'UI работает при checkout capability unverified: показывает конкретную недоступность, не имитирует платёж. Browser
+    e2e остаются следующему блоку, здесь проверяются компоненты/контракты.'
+  estimate_min: 180
+  context_refs:
+  - SPEC.md#Product
+  - SPEC.md#Contracts
+  - SPEC.md#Verification
+  - contracts/ui-agent.md
+  - contracts/browser-api.yaml
+  - contracts/store-tools.schema.json
+  - requirements.yaml
+  - DECISIONS.md
+- id: T15
+  title: 'S5: durable outbox, fenced leases and idempotent store acknowledgment'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T04
+  - T08
+  - T12
+  owned_files:
+  - server/src/modules/outbox/**
+  acceptance_criteria:
+  - PG outbox сохраняет stable event_id/immutable payload/hash, status pending/processing/needs_retry/delivered,
+    attempts/next_at/lease token и ack. Worker replicas claim через SKIP LOCKED, I/O вне transaction.
+  - Expired processing возвращается в работу, stale lease ack отвергается; bounded backoff+jitter без удаления незавершённых
+    jobs. Закрытый chat/expired session/Redis loss не прекращают delivery.
+  - Payment/refund event содержит local/external order/payment/refund IDs/Money/provider time при наличии. Повтор
+    использует тот же event_id+payload, lost store reply не создаёт второй business effect.
+  - Только matching processed/already_processed ставит delivered; payment ack завершает существующий reserve и paid_confirmed,
+    не списывает stock повторно. Temporary outage сохраняет paid_pending_business, явный late cannot_fulfill сохраняет
+    review incident.
+  - DB+HTTP component checks concurrency/claim crash/fenced ack/retry/dedup/atomic enqueue работают на реальном
+    PG и синтетическом store; provider dependency не блокирует реализацию outbox.
+  estimate_min: 150
+  context_refs:
+  - SPEC.md#Financial invariants
+  - SPEC.md#Architecture
+  - SPEC.md#Verification
+  - contracts/state.md
+  - contracts/store-mcp.md
+  - contracts/payment-mcp.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T16
+  title: 'S5: consent-gated MCP payment creation and verified atomic settlement'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T03
+  - T12
+  - T15
+  owned_files:
+  - server/src/modules/payments/**
+  acceptance_criteria:
+  - Реализация checkout начинается только после успешного T03 actual MCP prerequisite. Backend повторно проверяет
+    owner/current consent/get_order composition/Money/store version/active reserve; stale/expired требует новой
+    карточки/consent.
+  - Attempt/key/correlation committed в PG до create_payment; unique/row locks дают максимум один created/pending/unknown/succeeded
+    attempt на version при tabs/replicas/restart. Повтор возвращает существующую link/state, succeeded запрещает
+    новое списание.
+  - Настоящий tools/call create_payment после отдельного consent использует exact saved Money; сохраняет provider
+    ID/correlation/validated HTTPS URL. Lost response/crash становится unknown с durable job, retries только доказанно
+    safe, timeout не failed_to_create.
+  - Notification path применяет actual verification contract/при необходимости authenticated status read; чужой
+    ID/correlation/Money/currency/status/fake callback и frontend/redirect/model/user не дают succeeded.
+  - Verified succeeded+paid_pending_business+outbox фиксируются атомарно под lock даже при store outage. Provider
+    terminal retry policy требует доказанного исхода и полной повторной проверки. Meaningful PG race/rollback/unknown/mismatch
+    component checks и redacted actual MCP trace сохранены.
+  estimate_min: 180
+  context_refs:
+  - SPEC.md#Financial invariants
+  - SPEC.md#Security
+  - SPEC.md#Limits and evidence gaps
+  - contracts/payment-mcp.md
+  - contracts/state.md
+  - contracts/browser-api.yaml
+  - requirements.yaml
+  - DECISIONS.md
+- id: T17
+  title: 'S5: payment reconciliation, safe cancellation and late-paid review'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T16
+  - T15
+  owned_files:
+  - server/src/modules/reconciliation/**
+  acceptance_criteria:
+  - Durable PG jobs сверяют created/pending/unknown и missed notifications authenticated provider adapter; recovery
+    ищет прежний результат по verified correlation без второго create. Неполная выборка/равная сумма не доказательство
+    исхода.
+  - Expired session/closed tab/Redis outage не останавливают reconcile. Replica claim/lease/retry/backoff восстановимы
+    после crash, job не исчезает до достоверного результата.
+  - Cancel сначала сверяет unknown; только достоверно unpaid outcome + store cancel ack освобождает reserve, UI
+    не заявляет неподтверждённую отмену. Достоверный terminal result и revalidation обязательны для нового attempt.
+  - Поздняя оплата после expiry/cancel сохраняется; explicit business cannot_fulfill даёт requires_review с фактом
+    оплаты и operator case, без автоматического refund. Temporary store outage остаётся pending delivery.
+  - Component checks crash до/после send, unknown→verified result, cancel races, expiry/late payment и lease recovery
+    доказывают отсутствие второго списания/ложного unpaid статуса.
+  estimate_min: 150
+  context_refs:
+  - SPEC.md#Financial invariants
+  - SPEC.md#Product
+  - SPEC.md#Verification
+  - contracts/payment-mcp.md
+  - contracts/state.md
+  - contracts/browser-api.yaml
+  - contracts/ui-agent.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T18
+  title: 'S5: external refunds, deduplication, sum guards and refund events'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T16
+  - T17
+  - T15
+  owned_files:
+  - server/src/modules/refunds/**
+  acceptance_criteria:
+  - Внешние full/partial refunds обнаруживаются через verified provider notification/status scan включая missed
+    callback; provider refund ID/payment/order/Money/status/time сохранены без изменения IDs.
+  - pending/succeeded/canceled отдельны; unique refund ID и payment row lock дедуплицируют parallel updates, canceled/pending
+    не увеличивают successful sum, sum succeeded≤captured enforced в transaction.
+  - Currency/correlation/payment ownership проверены; successful refund+stable immutable event атомарны, worker
+    доставляет магазину и повторяет тот же event_id. Stock partial refund регулирует магазин, backend не списывает/возвращает
+    stock сам.
+  - Owner API показывает актуальную сумму/статус, чужой refund ID отклоняется. Покупательский refund-create tool/endpoint
+    отсутствует. Component проверки duplicate IDs/concurrent partial sums/missing notification/store outage проходят,
+    Live evidence отдельно от fixtures.
+  estimate_min: 150
+  context_refs:
+  - SPEC.md#Financial invariants
+  - SPEC.md#Product
+  - SPEC.md#Verification
+  - contracts/payment-mcp.md
+  - contracts/state.md
+  - contracts/store-mcp.md
+  - contracts/browser-api.yaml
+  - requirements.yaml
+  - DECISIONS.md
+- id: T19
+  title: 'S5: deterministic A/B, model and payment fault fixtures'
+  stage: S5
+  tier: T2
+  depends_on:
+  - T02
+  owned_files:
+  - dev/fixtures/src/**
+  - dev/fixtures/data/**
+  - dev/fixtures/openapi/**
+  acceptance_criteria:
+  - Один fixtures image запускает четыре роли store-a/store-b/model/payment-mcp с health/seed/reset/time/fault APIs
+    и только synthetic data. Разные A/B OpenAPI/docs полно описывают их operationId/идемпотентность и доступные
+    поля.
+  - A prepare одношаговый, B calculate_estimate POST→allocate_estimate POST с estimate key и исходной идемпотентностью
+    обоих. Same key+args повтор без нового эффекта, changed args conflict; cancel/event dedup возвращают consistent
+    ack/stock counters.
+  - Есть pizzas с проверенным/неизвестным составом/грибами, два кваса, pickup/budget positive+negative; media/characteristics/history
+    present+absent и flag-off configurations.
+  - Fault controls воспроизводят price до/после consent, reservation expiry, provider response loss после эффекта,
+    callbacks missed/forged, store ack loss/outage/late cannot_fulfill, refunds full/partial/duplicate. Traces/counts
+    дают наблюдаемое отсутствие дублей.
+  - Model/payment stubs явно fixture-only, реализуют synthetic internal profile и не приписывают реальному MCP неподтверждённую
+    schema. Все роли build/run/health проверяются T22/T23; fixtures contract checks проходят.
+  estimate_min: 150
+  context_refs:
+  - SPEC.md#Architecture
+  - SPEC.md#Verification
+  - SPEC.md#Product
+  - contracts/store-mcp.md
+  - contracts/store-tools.schema.json
+  - contracts/integration.md
+  - contracts/payment-mcp.md
+  - contracts/ui-agent.md
+  - contracts/deployment.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T20
+  title: 'S5: health, safe stdout correlation and graceful worker lifecycle'
+  stage: S5
+  tier: T2
+  depends_on:
+  - T05
+  - T04
+  - T15
+  owned_files:
+  - server/src/platform/runtime/**
+  acceptance_criteria:
+  - App слушает8080; /health/live проверяет процесс, /health/ready только PG/schema/local modules/Redis limiter.
+    Probes не вызывают model/store/payment; DB/Redis outage снимает ready без liveness cascade.
+  - Structured stdout связывает request/order/attempt/event/integration version для HTTP/MCP/reconcile/outbox. Redaction
+    исключает credentials/cookies/tokens/session identifiers/dialogue text; protected operator report отдельно.
+  - SIGTERM прекращает новые requests/claims, завершает безопасные операции в configured grace, оставшиеся intents/leases
+    восстанавливаются/fenced. Финансовое состояние не зависит от памяти процесса.
+  - Component проверки health dependency failure/recovery, shutdown during claim и log redaction с credential/dialogue
+    canaries проходят. Loki collection/search не заявляется без внешней Loki, отдельная Loki не устанавливается.
+  estimate_min: 120
+  context_refs:
+  - SPEC.md#Security
+  - SPEC.md#Packaging
+  - SPEC.md#Verification
+  - contracts/deployment.md
+  - contracts/state.md
+  - contracts/README.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T21
+  title: 'S5: component-level failure matrix on real PostgreSQL and fixture HTTP/MCP'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T18
+  - T19
+  - T13
+  - T14
+  - T20
+  - T11
+  owned_files:
+  - tests/component/**
+  - scripts/scenarios/**
+  - docs/evidence/component/**
+  acceptance_criteria:
+  - 'Component/DB/protocol сценарии (не tests/e2e) проверяют весь R17–R29 failure matrix: two tabs/replicas, insert-before-I/O,
+    lost response/unknown, price до/после consent, stale/decline, expiry, provider mismatch/forged callback, store
+    outage/ack loss/lease fencing.'
+  - Process остановлен до/после внешней операции; PG перезапущен с тем же check volume/PVC, Redis flush/outage не
+    меняет attempts/financial IDs/history и не открывает limiter обход. Expired session/dialogue cleanup не останавливают
+    background delivery/reconcile.
+  - Late payment сохраняется/review при cannot_fulfill, external full/partial refunds/missed notifications/duplicates/concurrent
+    cap сверены. DB rows + HTTP/MCP provider/store effect counters показывают одну активную попытку, отсутствие
+    второго списания/stock change, successful refunds≤capture.
+  - Стандартный MCP-клиент подтверждает пять tools, A/B original keys и estimate chaining; foreign entity IDs/Origin/forwarded/guest
+    operator denial проверены. Reload state и conditional widget component variants проверены без подмены backend
+    authority.
+  - Команды scenarios задокументированы и запускаются pinned Compose checks, deterministic reset. Evidence обозначает
+    fixture sources; не выдаёт их за Live-модель/реальную ЮKassa/публичный HTTPS, tests/e2e не создаются и не запускаются.
+  estimate_min: 180
+  context_refs:
+  - SPEC.md#Verification
+  - SPEC.md#Financial invariants
+  - SPEC.md#Security
+  - contracts/state.md
+  - contracts/payment-mcp.md
+  - contracts/store-mcp.md
+  - contracts/browser-api.yaml
+  - contracts/ui-agent.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T22
+  title: 'S5: implement and validate independent packaging, inventories and check services'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T02
+  - T19
+  - T20
+  owned_files:
+  - Dockerfile
+  - .dockerignore
+  - dev/fixtures/Dockerfile
+  - compose.yaml
+  - dev/proxy/**
+  - dev/checks/**
+  - charts/ukassa/**
+  - deploy/**
+  - scripts/checks/**
+  - scripts/render-deploy.sh
+  - docs/operations.md
+  acceptance_criteria:
+  - 'Каждый S4 artifact T02 завершён: production и fixtures Dockerfiles build/run; app UI/API/MCP/migrate non-root8080,
+    fixtures health всех четырёх roles, no secrets. Эта независимая упаковка не ждёт payment checkout; временная
+    unavailable capability явно отмечена.'
+  - Compose clean config/build/up ожидает health/completion/migrations и trusted CA, synthetic isolated volumes;
+    TLS verification включена в Node/browser. Runner missing tests/lockfile/empty suite ошибочен; настоящий tests/e2e
+    оставлен следующему блоку.
+  - Helm values/schema/templates завершены для config/Secret refs/modes/images/ports/probes/resources/internal+external
+    DB/Redis, advisory migration init, PG PVC10Gi Retain/keep. Lint/template проходят A/B и все internal/external
+    combinations, invalid mode enum отказ с диагностикой.
+  - deploy/images.yaml учитывает каждый FROM/image app/fixtures/Node build+runtime/PG/Redis/Caddy/Playwright/check
+    tools с реальными immutable versions/digests; каждый image build или role-run проверен. deploy/secrets.yaml
+    только configurable names/keys, refs совпадают, secret values отсутствуют.
+  - Chart-generated base и demo overlay kustomize/schema проходят, double render zero diff; demo host/TLS/PUBLIC_ORIGIN/resources/storage/test
+    MCP profile согласованы, production без fixtures. scripts/checks/run.sh packaging выполняет реальные проверки.
+  - Operations описывают Docker/Compose prerequisites, install/upgrade/secrets/retention/recovery/external DB+Redis
+    и cleanup только ukassa-check. Предварительные app digests отмечены; после всех модулей T23 повторно собирает
+    и синхронизирует окончательные digest/inventories/manifests.
+  estimate_min: 180
+  context_refs:
+  - SPEC.md#Packaging
+  - SPEC.md#Verification
+  - SPEC.md#Configuration
+  - contracts/deployment.md
+  - contracts/state.md
+  - contracts/README.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T23
+  title: 'S5: validate final application images and synchronize all deployment derivatives'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T22
+  - T21
+  owned_files:
+  - Dockerfile
+  - .dockerignore
+  - dev/fixtures/Dockerfile
+  - compose.yaml
+  - dev/proxy/**
+  - dev/checks/**
+  - charts/ukassa/**
+  - deploy/**
+  - scripts/checks/**
+  - scripts/render-deploy.sh
+  - docs/operations.md
+  - docs/evidence/packaging/**
+  acceptance_criteria:
+  - После всех feature-модулей повторно чисто собраны оба Dockerfile, запущены UI/API/MCP/migrations и каждая fixtures
+    role; UID/ports/graceful lifecycle/no-secret checks подтверждены на final source revision.
+  - Реальные final app/fixtures digests и pinned upstream refs согласованы в deploy/images.yaml, Compose/chart/base/demo;
+    каждый FROM/image присутствует, latest/floating/fictional digest отсутствуют. A/B используют один app digest/chart.
+  - Helm lint/template internal/external DB+Redis и invalid modes, kustomize base/demo, strict Kubernetes schema,
+    double render drift, Secret names/keys refs и no-values audit проходят повторно на final artifacts.
+  - PG StatefulSet PVC retention/external workload omission, app8080→Service80→HTTPS443, PG5432/Redis6379 internal,
+    configurable probes/resources/init advisory migration и docs/values/schema согласованы. Compose clean build/health/TLS/check
+    runner interface nonzero on missing tests подтверждены.
+  - Packaging evidence содержит команды/versions/digests/результаты; registry push и cluster bootstrap не выполняются.
+    Tests/e2e не создаются/не запускаются, фактический e2e exit code подтвердит отдельный интеграционный блок.
+  estimate_min: 150
+  context_refs:
+  - SPEC.md#Packaging
+  - SPEC.md#Verification
+  - SPEC.md#Limits and evidence gaps
+  - contracts/deployment.md
+  - contracts/state.md
+  - contracts/payment-mcp.md
+  - requirements.yaml
+  - DECISIONS.md
+- id: T24
+  title: 'S5: verify external integration and persistence evidence across all requirements'
+  stage: S5
+  tier: T3
+  depends_on:
+  - T23
+  owned_files:
+  - docs/evidence/release.md
+  - docs/evidence/live/**
+  - docs/evidence/recovery/**
+  acceptance_criteria:
+  - Отчёт для каждого R01–R36 и всех шести исходных групп содержит pass/fail/blocked/not_verified, command/environment/app
+    digest/plan tuple и redacted HTTP/MCP/DB/UI artifact refs. Исторический requirements round и текущая спецификация
+    не объявляются runtime pass.
+  - При предоставленном кластере/registry images/Secret проверены Helm install/upgrade/smoke с одним final app digest/chart
+    для A/B, PG на прежнем PVC и concurrent migrations, probes outage/recovery и retention. Только разрешённое приложение,
+    без cluster bootstrap, secret issuance или registry push.
+  - 'Публичный HTTPS URL проверен с TLS verification: реальная guest session/Secure+HttpOnly+SameSite cookie, origin/forwarded
+    denial и operator separation, помимо readiness. Local CA check не подменяет публичное доказательство.'
+  - Live model generation+dialogue A/B, activated tuples, штатные MCP list/call, original keys двух POST B, настоящий
+    test payment create после consent с exact correlation/Money/status и единственный business event ack собраны
+    из реальных traces; fixtures помечены отдельно.
+  - Process restart/PG тот же PVC/Redis loss, lost provider/store replies, unknown/cancel/late review, внешние full+partial
+    refunds/missed callback и отсутствие financial/stock дублей сверены с durable DB и effect counters. Browser
+    e2e evidence явно ожидает отдельный интеграционный блок.
+  - Stdout correlation/redaction проверены; при существующей Loki подтверждены collection/search, без Loki collection
+    неприменим, stdout проверяем. Missing access/cluster/experiment/contract не называется pass, отмечено blocker/not_verified
+    и оставшаяся граница доказательства.
+  estimate_min: 180
+  context_refs:
+  - SPEC.md#Verification
+  - SPEC.md#Product
+  - SPEC.md#Limits and evidence gaps
+  - contracts/deployment.md
+  - contracts/payment-mcp.md
+  - contracts/integration.md
+  - contracts/state.md
+  - contracts/ui-agent.md
+  - requirements.yaml
+  - DECISIONS.md

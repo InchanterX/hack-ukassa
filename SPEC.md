@@ -81,7 +81,9 @@ persistence-задаче. Публичные TS-типы генерируютс�
 плагины всех перечисленных модулей; feature-задача заменяет заглушку внутри
 своего каталога, не правит app.ts, root manifests или соседние модули.
 Заглушки возвращают явный unavailable, не ложный успех. Только T01 обновляет
-общие manifests/lockfile и dependency surface, T02/T22 — упаковку последовательно.
+общие manifests/lockfile и dependency surface. Начальный check bootstrap T01
+последовательно расширяется T02/T22/T23; остальные packaging paths создаёт T02
+и дорабатывают T22/T23 без параллельного ownership.
 
 ## Contracts
 
@@ -181,18 +183,19 @@ Secret refs и модель/магазин/MCP/лимиты документир
 
 ## Packaging
 
-S4 T01/T02 создают рабочую структуру, build/check interface и scaffold каждого
-обязательного артефакта. S5 T22 завершает и проверяет каждый из них после
-feature implementation; T23 проверяет внешние и восстановительные границы
-как часть реализации и оформляет evidence. Ни T22, ни T23 не являются стадией
-release, не публикуют image и не создают кластер.
+S4 T01 предоставляет проверяемый workspace и минимальный Compose check bootstrap;
+T02 расширяет его до scaffold каждого обязательного артефакта. S5 T22 независимо
+завершает упаковку, T23 после всех feature-модулей повторно собирает final images
+и синхронизирует digests/inventories/manifests. T24 проверяет внешние и
+восстановительные границы как часть реализации и оформляет evidence. Все эти
+задачи относятся к S4/S5, не публикуют image и не создают кластер.
 
 Полный список Dockerfile: `Dockerfile` (production), `dev/fixtures/Dockerfile`
 (test-only роли). Runner — готовый pinned Playwright image, третьего Dockerfile
 нет. Обязательны compose.yaml, dev/proxy/Caddyfile, charts/ukassa/**,
 deploy/images.yaml, deploy/base/**, deploy/overlays/demo/**,
 deploy/secrets.yaml и scripts/render-deploy.sh. На каждый из них есть S4/S5
-работа в T02/T22, включая build/run всех ролей, immutable inventory,
+работа в T02/T22/T23, включая build/run всех ролей, immutable inventory,
 Helm/kustomize/schema/drift, names/keys-only Secret inventory.
 
 App 8080, Service 80→8080, ingress HTTPS 443; PostgreSQL 5432 и Redis 6379

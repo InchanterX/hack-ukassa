@@ -2,9 +2,11 @@
 
 ## Artifact responsibilities
 
-S4 T02 создаёт каждый scaffold ниже, S5 T22 завершает и проверяет каждый.
-T01 предоставляет locked workspace/types/build/module seams, T21 health/runtime,
-T23 external/recovery evidence. Это S4/S5 задачи, не planning/release stages.
+S4 T01 создаёт минимальный Compose check bootstrap и locked workspace/types/
+build/module seams. T02 расширяет check bootstrap и создаёт каждый scaffold ниже,
+S5 T22 завершает независимую упаковку, T23 после feature-модулей пересобирает
+final images и проверяет каждый artifact повторно. T20 — health/runtime,
+T24 — external/recovery evidence. Это S4/S5 задачи, не planning/release stages.
 Все упомянутые deployment файлы — будущие артефакты, сейчас не реализуются.
 
 | Артефакт | S4 scaffold | S5 implementation и observable check |
@@ -82,7 +84,7 @@ Tasks defaults.check_env.kind=host запускает **только Docker Engi
 и POSIX scripts. Это управляющий слой; все компиляции/component/SQL/schema/render
 checks выполняются pinned Compose `checks` service или pinned tool containers,
 без host Node/Python/DB/browser. Не нужен Docker socket внутри browser runner.
-Scaffold T02 предоставляет команды defaults:
+Scaffold T01 предоставляет минимальные команды defaults/checks service; T02 расширяет их:
 
 - `sh scripts/checks/run.sh validate`: schema/type/build проверки реально
   присутствующих модулей (scaffold заглушки явно unavailable, не fake results).
@@ -115,7 +117,7 @@ Health/completion + CA readiness обязательны. Synthetic seed/reset/ti
 Runner pinned Playwright image, package version совпадает lockfile; mounts
 созданные следующим блоком tests/e2e, ставит deps по lockfile в контейнере,
 возвращает test exit code. Missing directory/empty suite/missing lockfile —
-понятная nonzero error. Последующий блок пишет/запускает e2e; T02/T22 проверяют
+понятная nonzero error. Последующий блок пишет/запускает e2e; T02/T22/T23 проверяют
 окружение/runner contract, не создают фальшивый e2e. A/B меняют config/activated
 plan, не app digest. Browser artifacts/redacted logs вне production data.
 
@@ -133,7 +135,7 @@ store ack, DB counters/stock counts/lease recovery, stdout redaction обяза�
 При Loki проверить collection/search; если Loki нет, applicability отмечена,
 stdout всё равно проверяется. Отдельный Loki не разворачивается.
 
-T23 с provided environment проверяет install/upgrade и публичную guest session
+T24 с provided environment проверяет install/upgrade и публичную guest session
 через TLS (cookie/Origin/forwarded), оба stores одним chart/image, restart process
 и PG на том же PVC, Redis flush, unknown/lost replies, late paid/requires_review,
 partial/full external refunds и missed notifications. Если внешние зависимости
