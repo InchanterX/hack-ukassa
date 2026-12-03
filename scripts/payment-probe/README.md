@@ -116,6 +116,14 @@ normalized record replaces the original SDK envelope.
 Effect counts are independently observed counts for the same attempt/key before
 the original create and after repetition/recovery; their difference must be one.
 Read traces must show correlation and exact Money, not an amount-based search.
+Status `providerPaymentId`, `correlation`, `money` and `status` roles must each
+reference a returned field in the same successful MCP call to the mapped
+`reconcile` tool. Recovery `recoveredProviderId` and `recoveredCorrelation`
+must likewise come from one successful call to that tool. References must be
+unique per role. Matching request arguments, detached operator summaries,
+create results or fields split across reads cannot replace those returned
+records. The read's authentication still requires underlying source evidence
+and review; these source checks alone do not authenticate a provider.
 Refund evidence must include external partial/full results, pagination exhaustion
 and recovery after a missed callback. Each refund's ID, payment ID, Money and
 status must reference the result of a successful actual MCP call to the mapped

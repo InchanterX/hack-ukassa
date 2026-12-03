@@ -166,6 +166,19 @@ export async function inspectBundle(directory, receipt) {
   const c = roles.correlation;
   const i = roles.idempotency;
   const lost = roles['lost-response'];
+  const mapping = files['mapping.json'];
+  // Identity and financial values must belong to one successful result of the
+  // mapped read. Equal values in a request, summary or unrelated call are not
+  // authenticated evidence. Authentication itself still needs source review.
+  const mappedRead = (property, names, tool, problem) => {
+    const refs = observations?.[property]?.refs ?? [];
+    const matches = names.map(name => refs.filter(ref => ref.role === name));
+    const call = trace.find(event => event.id === matches[0]?.[0]?.eventId);
+    require(matches.every(items => items.length === 1 && items[0].eventId === call?.id &&
+      typeof items[0].pointer === 'string' && items[0].pointer.startsWith('/result/')) &&
+      call?.layer === 'sdk' && call.method === 'tools/call' && successfulToolResult(call) &&
+      call.params?.name === tool && call.params?.name !== 'create_payment', problem);
+  };
   const validMoney = value => value && typeof value.minor === 'string' && /^[1-9][0-9]{0,18}$/.test(value.minor) && BigInt(value.minor) <= 9223372036854775807n && typeof value.currency === 'string' && /^[A-Z]{3}$/.test(value.currency);
   require(text(c.key) && text(c.correlation) && text(c.providerPaymentId) && validMoney(c.money) && text(c.status), 'missing exact correlated identity/Money/status');
   require(i.originalKey === c.key && i.repeatedKey === c.key && i.originalProviderId === c.providerPaymentId && i.repeatedProviderId === c.providerPaymentId, 'repeat create identity mismatch');
@@ -173,9 +186,8 @@ export async function inspectBundle(directory, receipt) {
     require(Number.isSafeInteger(observation.effectsBefore) && Number.isSafeInteger(observation.effectsAfter) && observation.effectsBefore >= 0 && observation.effectsAfter - observation.effectsBefore === 1, 'missing single-effect proof: ' + name);
   }
   require(lost.lostOutcome === 'unknown' && lost.recoveredKey === c.key && lost.recoveredCorrelation === c.correlation && lost.recoveredProviderId === c.providerPaymentId, 'lost-response recovery identity mismatch');
-  const recoveredRef = observations?.['lost-response']?.refs?.find(ref => ref.role === 'recoveredProviderId');
-  const recoveredCall = trace.find(event => event.id === recoveredRef?.eventId);
-  require(recoveredCall?.layer === 'sdk' && recoveredCall.method === 'tools/call' && successfulToolResult(recoveredCall) && recoveredCall.params?.name !== 'create_payment', 'recovery must use a noncreating authenticated read');
+  mappedRead('lost-response', ['recoveredProviderId', 'recoveredCorrelation'], mapping?.reconcile?.tool,
+    'recovery must use a successful mapped MCP read with returned identity/correlation');
   const changed = roles['changed-args'];
   require(changed.originalArgs !== undefined && changed.changedArgs !== undefined && !isDeepStrictEqual(changed.originalArgs, changed.changedArgs) && changed.originalKey === c.key && changed.changedKey === c.key && changed.outcome === 'local_conflict' && changed.networkRequests === 0, 'changed arguments did not fail before network');
   const lossRef = observations?.['lost-response']?.refs?.find(ref => ref.role === 'lostOutcome');
@@ -187,7 +199,8 @@ export async function inspectBundle(directory, receipt) {
   require(roles['retry-boundaries'].proxyPolicyRef === manifest.transport?.proxyPolicyRef, 'proxy retry policy mismatch');
   const status = roles.status;
   require(status.providerPaymentId === c.providerPaymentId && status.correlation === c.correlation && status.money?.minor === c.money?.minor && status.money?.currency === c.money?.currency && text(status.status) && text(status.authentication), 'authenticated status correlation/Money missing');
-  const mapping = files['mapping.json'];
+  mappedRead('status', ['providerPaymentId', 'correlation', 'money', 'status'], mapping?.reconcile?.tool,
+    'status requires a successful mapped MCP read with returned identity/correlation/Money/status');
   const refund = roles.refunds;
   require(text(refund.partialRefundId) && text(refund.fullRefundId) && refund.partialRefundId !== refund.fullRefundId && validMoney(refund.partialMoney) && validMoney(refund.fullMoney) && refund.partialMoney.currency === c.money?.currency && refund.fullMoney.currency === c.money?.currency && refund.completeness === true && text(refund.pagination) && text(refund.missedNotificationRecovery) && text(refund.authentication), 'incomplete authenticated refund scan');
   require(refund.partialPaymentId === c.providerPaymentId && refund.fullPaymentId === c.providerPaymentId && text(refund.partialStatus) && text(refund.fullStatus), 'refund payment linkage/status missing');
@@ -195,13 +208,9 @@ export async function inspectBundle(directory, receipt) {
   // but cannot substitute for the actual MCP refund read and its linked records.
   // Both refunds may occur in one result or in separate pages of the mapped tool.
   for (const prefix of ['partial', 'full']) {
-    const refs = observations?.refunds?.refs ?? [];
     const recordRoles = [prefix + 'RefundId', prefix + 'PaymentId', prefix + 'Money', prefix + 'Status'];
-    const recordRefs = recordRoles.map(role => refs.filter(ref => ref.role === role));
-    const recordCall = trace.find(event => event.id === recordRefs[0][0]?.eventId);
-    require(recordRefs.every(matches => matches.length === 1 && matches[0].eventId === recordCall?.id && typeof matches[0].pointer === 'string' && matches[0].pointer.startsWith('/result/')) &&
-      recordCall?.layer === 'sdk' && recordCall.method === 'tools/call' && successfulToolResult(recordCall) &&
-      recordCall.params?.name === mapping?.refunds?.tool && recordCall.params?.name !== 'create_payment', 'refund records require a successful mapped MCP read: ' + prefix);
+    mappedRead('refunds', recordRoles, mapping?.refunds?.tool,
+      'refund records require a successful mapped MCP read: ' + prefix);
   }
   const callback = roles['callback-authenticity'];
   require(['verified', 'wakeup'].includes(callback.genuineOutcome) && ['rejected', 'wakeup'].includes(callback.fakeOutcome) && ['rejected', 'wakeup'].includes(callback.mismatchedOutcome) && text(callback.authentication), 'unsafe/unproven notification verification');

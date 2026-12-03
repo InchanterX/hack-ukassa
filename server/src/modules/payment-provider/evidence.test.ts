@@ -217,6 +217,68 @@ it('structurally complete supplied observations still cannot enable checkout or 
   expect(result).toMatchObject({ status: 'complete_for_mapping_review', checkout: false, problems: [] });
   expect(result.remaining.join(' ')).toContain('T03 remains open');
 });
+it('resolves status and recovery identity from the original MCP text JSON', async () => {
+  const result = await structuralBundle(files => {
+    const read = files['trace.json'].find(event => event.id === 'read');
+    read.result = { content: [{ type: 'text', text: JSON.stringify(read.result.structuredContent) }] };
+    const refs = [
+      ...Object.values(files['observations.json']).flatMap((observation: any) => observation.refs),
+      ...Object.values(files['mapping.json']).flatMap((mapping: any) => Object.values(mapping.fields)),
+    ] as any[];
+    for (const ref of refs.filter(ref => ref.eventId === 'read')) {
+      ref.jsonPointer = ref.pointer.slice('/result/structuredContent'.length);
+      ref.pointer = '/result/content/0/text';
+    }
+  });
+  expect(result).toMatchObject({ status: 'complete_for_mapping_review', checkout: false, problems: [] });
+});
+const statusSourceProblem = 'status requires a successful mapped MCP read with returned identity/correlation/Money/status';
+const recoverySourceProblem = 'recovery must use a successful mapped MCP read with returned identity/correlation';
+it.each([
+  ['detached status summary', files => { files['trace.json'].find(event => event.id === 'read').layer = 'operator-summary'; }, statusSourceProblem],
+  ['errored status result', files => { files['trace.json'].find(event => event.id === 'read').result.isError = true; }, statusSourceProblem],
+  ['wrong mapped status tool', files => { files['mapping.json'].reconcile.tool = 'read_refunds'; }, statusSourceProblem],
+  ['wrong mapped recovery tool', files => { files['mapping.json'].reconcile.tool = 'read_refunds'; }, recoverySourceProblem],
+  ['status from create instead of read', files => {
+    for (const ref of files['observations.json'].status.refs.filter(ref => ref.eventId === 'read')) ref.eventId = 'repeat';
+  }, statusSourceProblem],
+  ['status copied into request', files => {
+    const read = files['trace.json'].find(event => event.id === 'read');
+    read.params.arguments = { status: 'pending' };
+    files['trace.json'].find(event => event.id === 'read-http').rpc.params = structuredClone(read.params);
+    files['observations.json'].status.refs.find(ref => ref.role === 'status').pointer = '/params/arguments/status';
+  }, statusSourceProblem],
+  ['recovery correlation copied into request', files => {
+    const read = files['trace.json'].find(event => event.id === 'read');
+    read.params.arguments = { correlation: 'attempt-1' };
+    files['trace.json'].find(event => event.id === 'read-http').rpc.params = structuredClone(read.params);
+    files['observations.json']['lost-response'].refs.find(ref => ref.role === 'recoveredCorrelation').pointer = '/params/arguments/correlation';
+  }, recoverySourceProblem],
+  ['duplicated status identity', files => {
+    const refs = files['observations.json'].status.refs;
+    refs.push({ ...refs.find(ref => ref.role === 'providerPaymentId') });
+  }, statusSourceProblem],
+  ['duplicated recovered correlation', files => {
+    const refs = files['observations.json']['lost-response'].refs;
+    refs.push({ ...refs.find(ref => ref.role === 'recoveredCorrelation') });
+  }, recoverySourceProblem],
+  ['status from a different successful read', files => splitReadReference(files, 'status', 'status'), statusSourceProblem],
+  ['recovered correlation from a different successful read', files => splitReadReference(files, 'lost-response', 'recoveredCorrelation'), recoverySourceProblem],
+])('rejects %s despite matching values, recomputed hashes and receipt', async (_label, change, expected) => {
+  const result = await structuralBundle(change);
+  expect(result).toMatchObject({ status: 'incomplete', checkout: false });
+  expect(result.problems).toContain(expected);
+});
+function splitReadReference(files: any, property: string, role: string) {
+  const trace = files['trace.json'];
+  const read = structuredClone(trace.find(event => event.id === 'read'));
+  read.id = 'other-read';
+  trace.push(read,
+    { id: 'other-read-http', time: read.time, layer: 'http', callId: read.id, method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: read.params } },
+    { id: 'other-read-response', time: read.time, layer: 'http', callId: read.id, method: 'POST', outcome: 'response', status: 200 },
+  );
+  files['observations.json'][property].refs.find(ref => ref.role === role).eventId = read.id;
+}
 it('accepts linked refund records read on separate pages of the mapped MCP tool', async () => {
   const result = await structuralBundle(files => {
     const trace = files['trace.json'];
@@ -318,7 +380,7 @@ it.each([
   ['unsuccessful discovery response', files => { files['trace.json'].find(event => event.id === 'list-http-response').status = 401; }, 'missing successful tools/list HTTP response'],
   ['missing tool result envelope', files => { delete files['trace.json'].find(event => event.id === 'repeat').result.content; }, 'missing successful tools/call create_payment'],
   ['unsuccessful create response', files => { files['trace.json'].find(event => event.id === 'repeat-http-response').status = 503; }, 'missing successful tools/call HTTP response'],
-  ['failed recovery tool', files => { files['trace.json'].find(event => event.id === 'read').result.isError = true; }, 'recovery must use a noncreating authenticated read'],
+  ['failed recovery tool', files => { files['trace.json'].find(event => event.id === 'read').result.isError = true; }, recoverySourceProblem],
   ['unrelated response loss', files => { files['trace.json'].find(event => event.id === 'fault').callId = 'unrelated-call'; }, 'missing correlated injected response-loss boundary'],
 ])('rejects %s despite intact bundle hashes', async (_label, change, expected) => {
   const result = await structuralBundle(change);
