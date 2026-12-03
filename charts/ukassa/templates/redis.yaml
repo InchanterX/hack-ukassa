@@ -31,13 +31,13 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ .Values.redis.secret }}, key: password}}
           ports: [{containerPort: {{ .Values.ports.redis }}}]
           startupProbe:
-            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p {{ .Values.ports.redis }} ping']}
+            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p {{ .Values.ports.redis }} ping | grep -qx PONG']}
             {{- toYaml .Values.probes.startup | nindent 12 }}
           readinessProbe:
-            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p {{ .Values.ports.redis }} ping']}
+            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p {{ .Values.ports.redis }} ping | grep -qx PONG']}
             {{- toYaml .Values.probes.readiness | nindent 12 }}
           livenessProbe:
-            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p {{ .Values.ports.redis }} ping']}
+            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p {{ .Values.ports.redis }} ping | grep -qx PONG']}
             {{- toYaml .Values.probes.liveness | nindent 12 }}
           resources: {{- toYaml .Values.resources.redis | nindent 12 }}
 {{- end }}

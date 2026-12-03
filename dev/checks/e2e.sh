@@ -15,7 +15,7 @@ if ! command -v certutil >/dev/null 2>&1; then
   apt-get install -y --no-install-recommends libnss3-tools
 fi
 mkdir -p "$HOME/.pki/nssdb"
-certutil -d "sql:$HOME/.pki/nssdb" -N --empty-password
+[ -f "$HOME/.pki/nssdb/cert9.db" ] || certutil -d "sql:$HOME/.pki/nssdb" -N --empty-password
 certutil -d "sql:$HOME/.pki/nssdb" -A -t 'C,,' -n ukassa-local -i /ca/root.crt
 node --input-type=module -e "import {waitForHTTPS} from './dev/checks/wait-https.mjs'; await waitForHTTPS('https://app.ukassa.test:8443/health/ready');"
 exec npx --no-install playwright test tests/e2e

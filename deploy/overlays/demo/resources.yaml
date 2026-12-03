@@ -166,17 +166,17 @@ spec:
               valueFrom: {secretKeyRef: {name: ukassa-redis, key: password}}
           ports: [{containerPort: 6379}]
           startupProbe:
-            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 6379 ping']}
+            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 6379 ping | grep -qx PONG']}
             failureThreshold: 60
             periodSeconds: 2
             timeoutSeconds: 2
           readinessProbe:
-            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 6379 ping']}
+            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 6379 ping | grep -qx PONG']}
             failureThreshold: 3
             periodSeconds: 5
             timeoutSeconds: 2
           livenessProbe:
-            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 6379 ping']}
+            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 6379 ping | grep -qx PONG']}
             failureThreshold: 3
             periodSeconds: 10
             timeoutSeconds: 2

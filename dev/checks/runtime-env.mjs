@@ -1,22 +1,8 @@
 // Assemble connection URLs at runtime: Secret passwords are never URL-interpolated.
 import pg from 'pg';
+import { configureConnectionURLs } from './connection-env.mjs';
 const env = process.env;
-if (!env.DATABASE_URL && env.PGHOST) {
-  const url = new URL('postgresql://localhost');
-  url.hostname = env.PGHOST;
-  url.port = env.PGPORT ?? '5432';
-  url.username = env.PGUSER ?? 'ukassa';
-  url.password = env.PGPASSWORD ?? '';
-  url.pathname = `/${encodeURIComponent(env.PGDATABASE ?? 'ukassa')}`;
-  env.DATABASE_URL = url.href;
-}
-if (!env.REDIS_URL && env.REDIS_HOST) {
-  const url = new URL('redis://localhost');
-  url.hostname = env.REDIS_HOST;
-  url.port = env.REDIS_PORT ?? '6379';
-  url.password = env.REDIS_PASSWORD ?? '';
-  env.REDIS_URL = url.href;
-}
+configureConnectionURLs(env);
 const mode = process.argv[2] ?? 'app';
 if (!['app', 'migrate'].includes(mode)) throw new Error('Usage: runtime-env.mjs app|migrate');
 if (mode === 'migrate') {

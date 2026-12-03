@@ -11,7 +11,7 @@ COPY --from=build --chown=node:node /workspace/server/dist ./server/dist
 COPY --from=build --chown=node:node /workspace/server/db ./server/db
 COPY --from=build --chown=node:node /workspace/server/package.json ./server/package.json
 COPY --from=build --chown=node:node /workspace/web/dist ./web/dist
-COPY --from=build --chown=node:node /workspace/dev/checks/runtime-env.mjs ./dev/checks/runtime-env.mjs
+COPY --from=build --chown=node:node /workspace/dev/checks/runtime-env.mjs /workspace/dev/checks/connection-env.mjs ./dev/checks/
 USER node
 EXPOSE 8080
 # Same image: node dev/checks/runtime-env.mjs migrate

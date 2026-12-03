@@ -137,7 +137,8 @@ only names/keys, never Secret objects or values:
 | `tlsSecret` | Ingress TLS / `tls.crt`, `tls.key` |
 
 Passwords are assembled into connection URLs by the image's runtime bootstrap
-using URL encoding. Internal Redis quotes/escapes its stdin configuration;
+using URL encoding. PostgreSQL database names containing `?`, `#`, CR or LF
+are rejected because the pg URL parser cannot preserve them. Internal Redis quotes/escapes its stdin configuration;
 password CR/LF is rejected rather than interpreted as config. Passwords never
 appear as literal manifest values or Redis CLI arguments. Migrations receive
 only PostgreSQL credentials; app receives the six relevant existing Secrets.
