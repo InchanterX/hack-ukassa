@@ -53,3 +53,16 @@ The init container runs the app image's advisory-locked ordered SQL migrations;
 failed migrations prevent app startup. Back up the DB before upgrade, retain the
 claim and verify restoration separately. Install/upgrade, concurrent migration,
 TLS and recovery have not been exercised here.
+
+## S5 verification ownership
+
+| Artifacts | T22 packaging | T23 integrated local evidence |
+| --- | --- | --- |
+| Dockerfile and app image | clean build, dependencies, inventory, secret/layer scan | runtime UI/API, migration, non-root, shutdown |
+| dev/fixtures/Dockerfile and fixture image | clean build, inventory, secret scan | four roles, deterministic seed/reset and faults |
+| Compose, Caddy, checks and e2e runner images | config, image inventory, dependency and TLS/CA contract | health, clean startup/cleanup, trust and missing-suite failure |
+| Helm chart and generated base/demo manifests | lint, schema/enums, external combinations, drift, secret refs, every image | install/upgrade, PVC, probes, migration concurrency and recovery |
+| image and secret inventories | verify all references and names/keys, real immutable digests, no secret values | compare built images and rendered deployment refs |
+
+Unverified scaffolds are not passes. T22/T23 must address uncovered config,
+resource limits and fixture interfaces before claiming the corresponding checks.
