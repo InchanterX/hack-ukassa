@@ -22,7 +22,7 @@ goals:
 constraints:
   - >-
     Основание — замороженный запрос с шестью обязательными корректировками,
-    checkout 62bf2dabba6fee9fa7da1a7c2cae55ed7d4545f9 и prior_decisions Q1–Q4.
+    checkout a150d05960fbec6a28531445b19ea9df2d4c3f4b и prior_decisions Q1–Q4.
     Полный объём первого выпуска заменяет более узкие ограничения discovery;
     ID R01–R36 сохраняются.
   - >-
@@ -81,8 +81,10 @@ constraints:
     PUBLIC_ORIGIN — единственный настроенный источник доверенного origin;
     пользовательские forwarded-заголовки не изменяют проверки мутаций.
   - >-
-    S1–S5 описывают реализацию, S4 — упаковку, S5 — локальные проверки и
-    подготовку поздних сценариев. Отдельный integration-блок пишет и запускает
+    S1–S3 описывают логические области подготовки и функциональности, а не
+    дополнительные стадии task DAG. Исполнительские стадии — S4 scaffold
+    и S5 implementation, включая упаковку, локальные проверки и подготовку
+    поздних сценариев. Отдельный integration-блок пишет и запускает
     tests/e2e. Финальные build/push и registry OCI digests принадлежат pipeline
     build; deployment — deploy. Публичная приёмка обязательна после deployment,
     но published image, rollout и public HTTPS не являются условиями завершения
@@ -497,7 +499,7 @@ requirements:
         succeeded сохраняет барьер, включая возврат; самостоятельная новая покупка требует
         нового logical order ID и отдельного согласия.
       - >-
-        Edit/reprepare/begin/settlement сериализуют финансовые решения одним logical-order
+        Edit/reprepare/confirm/begin/settlement сериализуют финансовые решения одним logical-order
         guard. Правки/кандидат B не сбрасывают attempt, key, paid_version или барьер;
         reprepare не изменяет и не освобождает резерв A при неопределённом/успешном
         платеже. При таком конфликте операция отклоняется до изменяющего HTTP-вызова.
