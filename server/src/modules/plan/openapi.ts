@@ -19,6 +19,7 @@ function deref(value: any, document: any): any {
 }
 export function indexOpenApi(document: any, tick: Tick): Map<string, HttpOperation> {
   if (!/^3\.1\./.test(document.openapi) || !document.paths || typeof document.paths !== 'object') throw new ProofError('OpenAPI 3.1 paths required');
+  if (document.jsonSchemaDialect !== undefined && !['https://json-schema.org/draft/2020-12/schema', 'https://spec.openapis.org/oas/3.1/dialect/base'].includes(document.jsonSchemaDialect)) throw new ProofError('Unsupported OpenAPI schema dialect');
   const found = new Map<string, HttpOperation>();
   for (const [path, methods] of Object.entries(document.paths)) {
     tick();

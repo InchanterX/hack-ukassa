@@ -119,7 +119,9 @@ intersections and unprovable union/condition correlations also reject. Types
 must be declared or proven from finite scalars; properties alone cannot
 establish an object type. Object/array literal expressions are instead proved
 structurally, without claiming support for composite finite-domain equality.
-This subset deliberately avoids a general JSON Schema evaluator.
+Schemas with $id resources or unsupported schema/OpenAPI dialects also refuse;
+local refs cannot silently change resolution scope. This subset deliberately
+avoids a general JSON Schema evaluator.
 
 Default validation limits: 256 KiB plan, 2 MiB per source, depth 32, 2000 expression
 nodes, 12 steps per normalized operation, 1000 ms, 128 response combinations.

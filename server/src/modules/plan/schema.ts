@@ -29,6 +29,8 @@ function resolveSchema(schema: any, document: any, tick: Tick, trail: string[] =
   tick();
   if (!schema || typeof schema !== 'object' || Array.isArray(schema)) throw new ProofError('Unprovable schema');
   for (const k of Object.keys(schema)) if (!allowed.has(k)) throw new ProofError('Unsupported schema keyword');
+  if (schema.$id !== undefined) throw new ProofError('Schema resource identifiers are unsupported');
+  if (schema.$schema !== undefined && schema.$schema !== 'https://json-schema.org/draft/2020-12/schema') throw new ProofError('Unsupported schema dialect');
   if (schema.oneOf && schema.anyOf) throw new ProofError('Conjoined unions are unsupported');
   if (schema.$ref !== undefined) {
     if (typeof schema.$ref !== 'string' || !schema.$ref.startsWith('#/')) throw new ProofError('Only local schema references are supported');
