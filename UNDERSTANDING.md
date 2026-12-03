@@ -195,7 +195,7 @@ MCP ЮKassa и выполнить `tools/call create_payment` в тестово�
 | `dev/fixtures/Dockerfile` (единственный дополнительный Dockerfile) | Общий test-only образ с ролями store A, store B, model stub и payment MCP stub; синтетические данные и управляемые сбои. | Сборка и healthcheck каждой роли, A с одним prepare и B с двумя шагами; симуляторы явно не считаются Live-доказательством. |
 | `compose.yaml`, `dev/proxy/Caddyfile` | App, migrations, PostgreSQL, Redis, обе fixtures, stubs, HTTPS proxy и сервис `e2e` из готового Playwright image; изолированная сеть и health dependencies. | Чистый подъём без Kubernetes, реальный TLS внутри окружения, детерминированные seed/reset, exit code команды проверки. |
 | `charts/ukassa/Chart.yaml`, `values.yaml`, `values.schema.json`, `templates/**` | Документированные connection/model/origin/modes/retention/limits/features, secret refs, app Service/Deployment, ingress, PostgreSQL StatefulSet/PVC/Service, Redis Deployment/Service, миграционный initContainer. | `helm lint`, рендер A/B и external DB/Redis, отказ неподдерживаемых режимов, ресурсы/probes, install/upgrade без потери данных. |
-| `deploy/images.yaml` | Inventory всех образов: app, fixtures, PostgreSQL, Redis, Caddy, Playwright runner; immutable version/digest, роль и окружение. Собранные app/fixtures фиксируются digest релиза. | Каждая image из Dockerfile/compose/Helm/base/demo отражена в inventory; отсутствуют `latest` и несовпадающие версии. |
+| `deploy/images.yaml` | Inventory всех образов: app, fixtures, их Node build/runtime bases, PostgreSQL, Redis, Caddy, Playwright runner; immutable version/digest, роль и окружение. Собранные app/fixtures фиксируются digest релиза. | Каждая image из Dockerfile/compose/Helm/base/demo отражена в inventory; отсутствуют `latest` и несовпадающие версии. |
 | `deploy/base/**` | Генерируемые из chart базовые манифесты и `kustomization.yaml`: app, Service, ingress, ConfigMap, PostgreSQL с PVC, Redis и ссылки на Secret. Это производный артефакт, не второй источник шаблонов. | Повторный рендер не даёт дрейфа; `kubectl kustomize deploy/base` и валидация Kubernetes-схем проходят. |
 | `deploy/overlays/demo/**` | `kustomization.yaml` и demo patches для namespace, публичного HTTPS host/origin, image digest, storage и resource limits; тестовый профиль ЮKassa. | `kubectl kustomize deploy/overlays/demo`, совпадение host/TLS/PUBLIC_ORIGIN, порты/probes/PVC и secret refs; smoke на предоставленном кластере. |
 | `deploy/secrets.yaml` | Только inventory `name`/`keys` для секретов магазина, модели, платёжного MCP, оператора, PostgreSQL, Redis и TLS; без `data`, `stringData`, значений или credential-shaped примеров. | Ссылки chart/base/demo соответствуют inventory; нет значений секретов; реальные Secret создаёт оператор. |
@@ -209,7 +209,7 @@ Helm остаётся основным путём поставки. Base/demo в
 
 App слушает `0.0.0.0:8080`, Service 80 → 8080, ingress HTTPS 443 → Service.
 `GET /health/live` проверяет процесс без внешних API. Startup probe даёт время
-на миграции; readiness `/health/ready` проверяет схему/доступ PostgreSQL,
+на запуск модулей после миграций; readiness `/health/ready` проверяет схему/доступ PostgreSQL,
 готовность локальных модулей и Redis limiter без вызова модели, магазина
 или создания платежа. Начальные настройки: liveness period 10s/failure 3,
 readiness period 5s/failure 3, startup period 2s/failure 60; настраиваются values.
