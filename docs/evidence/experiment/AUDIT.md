@@ -48,8 +48,9 @@ UI simulation is not rendered browser/accessibility verification.
 Historical `PROTOTYPE.md` records 89 Python tests passing (three dependency API
 warnings) and a UI simulation pass in its previous runs. **Those suites were not
 executed in this task and are not current passes.** The original TypeScript suite
-was written after initial implementation; its current execution and attempt 2
-regressions written before the corrective guard are recorded in `CURRENT_CHECKS.md`.
+was written after initial implementation; its current execution, attempt 2
+conditional-proof regressions and attempt 3 default-response regressions written
+before their fixes are recorded in `CURRENT_CHECKS.md`.
 No historical RED or new historical rerun is claimed.
 
 `E/demo/pyproject.toml` pins Python `>=3.12,<3.13` and direct dependencies
