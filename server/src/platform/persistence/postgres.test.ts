@@ -371,6 +371,89 @@ describe('PostgreSQL durable state contracts', () => {
     expect((await repo.beginAttempt(owner,'order',begin('attempt-B','B','3'))).attempt).toMatchObject({status:'created',order_version_id:'B'});
   });
 
+  it('rechecks all current guards after verified closure of an old cancel intent', async () => {
+    await prepared();
+    const {intent: started} = await repo.prepareIntent(owner,'order',{...intent('cancel-A'),tool:'cancel_order',scope:'cancel'});
+    await repo.saveVersion(owner,'order','2',version('B'));
+    await repo.reconcileIntent(worker,'order',{id:started.id,revision:started.revision,fence:started.fence},
+      {status:'completed',evidenceRef:'verified/cancel-A',result:{canceled:true,reservation_status:'released'}});
+    const input = begin('attempt-B','B','3');
+    await expect(repo.beginAttempt({...owner,principalId:'other'},'order',input)).rejects.toMatchObject({code:'not_found'});
+    await expect(repo.beginAttempt(owner,'order',input)).rejects.toMatchObject({code:'confirmation_required'});
+    await repo.confirmVersion(owner,'order','3','B','fingerprint/B');
+    await expect(repo.beginAttempt(owner,'order',{...input,revision:'2'})).rejects.toMatchObject({code:'stale_version'});
+    await expect(repo.beginAttempt(owner,'order',begin('attempt-A','A','3'))).rejects.toMatchObject({code:'stale_version'});
+    await expect(repo.beginAttempt(owner,'order',{...input,fingerprint:'old snapshot'})).rejects.toMatchObject({code:'stale_version'});
+    await expect(repo.beginAttempt(owner,'order',{...input,total:money('999')})).rejects.toMatchObject({code:'stale_version'});
+    await pool.query("UPDATE reservations SET expires_at='2000-01-01' WHERE order_version_id='B'");
+    await expect(repo.beginAttempt(owner,'order',input)).rejects.toMatchObject({code:'reservation_invalid'});
+    await pool.query("UPDATE reservations SET expires_at='2100-01-01' WHERE order_version_id='B'");
+    const {intent: next} = await repo.prepareIntent(owner,'order',{
+      ...intent('reprepare-B','3'),versionId:'B',reservationVersionId:'B',
+    });
+    await expect(repo.beginAttempt(owner,'order',{...input,revision:'4'})).rejects.toMatchObject({code:'state_conflict'});
+    expect((await pool.query('SELECT count(*) FROM payment_attempts')).rows[0].count).toBe('0');
+    expect((await pool.query('SELECT count(*) FROM reconciliation_jobs')).rows[0].count).toBe('0');
+    await repo.finishIntent(worker,'order',{id:next.id,revision:next.revision,fence:next.fence},'completed',{});
+    expect((await repo.beginAttempt(owner,'order',{...input,revision:'4'})).inserted).toBe(true);
+    await expect(repo.beginAttempt(owner,'order',begin('second-B','B','4'))).rejects.toMatchObject({code:'state_conflict'});
+    expect((await pool.query('SELECT id,order_version_id FROM payment_attempts')).rows).toEqual([{id:'attempt-B',order_version_id:'B'}]);
+  });
+
+  it.each(['cancel','payment'] as const)('serializes competing cancel/payment replicas when %s obtains the logical-order lock first', async first => {
+    await prepared(); await prepared('independent','C');
+    const cancelPool = new pg.Pool({connectionString,options:`-c search_path=${schema} -c statement_timeout=8000`,max:1});
+    const paymentPool = new pg.Pool({connectionString,options:`-c search_path=${schema} -c statement_timeout=8000`,max:1});
+    const gate = await pool.connect();
+    try {
+      const cancelPid = (await cancelPool.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      const paymentPid = (await paymentPool.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      const cancel = () => new PostgresPersistence(cancelPool).prepareIntent(owner,'order',{
+        ...intent('cancel-A'),tool:'cancel_order',scope:'cancel',
+      }).then(() => 'committed', (error: {code: string}) => error.code);
+      const payment = () => new PostgresPersistence(paymentPool).beginAttempt(owner,'order',begin('attempt-A'))
+        .then(() => 'committed', (error: {code: string}) => error.code);
+      const waiting = async (pid: number) => {
+        await expect.poll(async () => (await admin.query('SELECT wait_event_type FROM pg_stat_activity WHERE pid=$1',[pid])).rows[0]?.wait_event_type,
+          {timeout:5000}).toBe('Lock');
+      };
+      await gate.query('BEGIN');
+      await gate.query("SELECT id FROM logical_orders WHERE id='order' FOR UPDATE");
+      const firstResult = first === 'cancel' ? cancel() : payment();
+      await waiting(first === 'cancel' ? cancelPid : paymentPid);
+      const secondResult = first === 'cancel' ? payment() : cancel();
+      await waiting(first === 'cancel' ? paymentPid : cancelPid);
+      // A locked order and two waiting replicas cannot block an independent order.
+      expect((await repo.beginAttempt(owner,'independent',begin('attempt-C','C'))).inserted).toBe(true);
+      await gate.query('COMMIT');
+      expect(await firstResult).toBe('committed');
+      expect(await secondResult).toBe(first === 'cancel' ? 'stale_version' : 'state_conflict');
+      if (first === 'cancel') {
+        await expect(repo.beginAttempt(owner,'order',begin('attempt-A','A','2'))).rejects.toMatchObject({code:'state_conflict'});
+        expect((await pool.query("SELECT scope,status FROM operation_intents WHERE logical_order_id='order'")).rows).toEqual([{scope:'cancel',status:'prepared'}]);
+        expect((await pool.query("SELECT count(*) FROM payment_attempts WHERE logical_order_id='order'")).rows[0].count).toBe('0');
+      } else {
+        expect((await pool.query("SELECT count(*) FROM operation_intents WHERE logical_order_id='order'")).rows[0].count).toBe('0');
+        expect((await pool.query("SELECT id,status FROM payment_attempts WHERE logical_order_id='order'")).rows).toEqual([{id:'attempt-A',status:'created'}]);
+        expect((await repo.readOrder(owner,'order')).revision).toBe('1');
+      }
+    } finally {
+      await gate.query('ROLLBACK'); gate.release();
+      await Promise.all([cancelPool.end(),paymentPool.end()]);
+    }
+  });
+
+  it.each([
+    {scope:'reprepare',mutates:true}, {scope:'cancel',mutates:false},
+  ] as const)('does not make a $scope intent with mutates=$mutates an unrelated-version barrier', async effect => {
+    await prepared();
+    await repo.prepareIntent(owner,'order',{...intent('version-A'),...effect});
+    await repo.saveVersion(owner,'order','2',version('B'));
+    await repo.confirmVersion(owner,'order','3','B','fingerprint/B');
+    expect((await repo.beginAttempt(owner,'order',begin('attempt-B','B','3'))).inserted).toBe(true);
+    expect((await repo.readIntent(worker,'order','version-A')).intent.status).toBe('prepared');
+  });
+
   it('scopes verified intent recovery and fences competing reconcilers and obsolete tokens', async () => {
     await prepared(); await prepared('other-order','X');
     const { intent: started } = await repo.prepareIntent(owner,'order',intent('original'));
