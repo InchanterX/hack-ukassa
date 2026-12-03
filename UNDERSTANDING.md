@@ -229,7 +229,7 @@ MCP ЮKassa и выполнить `tools/call create_payment` в тестово�
 | `Dockerfile` (единственный production Dockerfile) | Multi-stage UI/backend build, один non-root runtime, порт 8080, миграционная команда тем же образом; без секретов в слоях. | Чистая сборка по lockfile, запуск UI/API/MCP и миграций, завершение worker с возвратом lease, отсутствие секретов. |
 | `dev/fixtures/Dockerfile` (единственный дополнительный Dockerfile) | Общий test-only образ с ролями store A, store B, model stub и payment MCP stub; синтетические данные и управляемые сбои. | Сборка и healthcheck каждой роли, A с одним prepare и B с двумя шагами; симуляторы явно не считаются Live-доказательством. |
 | `compose.yaml`, `dev/proxy/Caddyfile` | App, migrations, PostgreSQL, Redis, обе fixtures, stubs, HTTPS proxy и сервис `e2e` из готового Playwright image; изолированная сеть и health dependencies. | Чистый подъём без Kubernetes, реальный TLS внутри окружения, детерминированные seed/reset, exit code команды проверки. |
-| `charts/ukassa/Chart.yaml`, `values.yaml`, `values.schema.json`, `templates/**` | Документированные connection/model/origin/modes/retention/limits/features, secret refs, app Service/Deployment, ingress, PostgreSQL StatefulSet/PVC/Service, Redis Deployment/Service, миграционный initContainer. | `helm lint`, рендер A/B и external DB/Redis, отказ неподдерживаемых режимов, ресурсы/probes, install/upgrade без потери данных. |
+| `charts/ukassa/Chart.yaml`, `values.yaml`, `values.schema.json`, `templates/**` | Документированные connection/model/origin/modes/retention/limits/features, secret refs, app Service/Deployment, ingress, PostgreSQL StatefulSet/PVC/Service, Redis Deployment/Service, миграционный initContainer; probes приложения и обеих внутренних зависимостей. | `helm lint`, рендер A/B и external DB/Redis, отказ неподдерживаемых режимов, ресурсы/probes, install/upgrade без потери данных. |
 | `deploy/images.yaml` | Inventory всех образов: app, fixtures, их Node build/runtime bases, PostgreSQL, Redis, Caddy, Playwright runner; immutable version/digest, роль и окружение. Собранные app/fixtures фиксируются digest релиза. | Каждая image из Dockerfile/compose/Helm/base/demo отражена в inventory; отсутствуют `latest` и несовпадающие версии. |
 | `deploy/base/**` | Генерируемые из chart базовые манифесты и `kustomization.yaml`: app, Service, ingress, ConfigMap, PostgreSQL с PVC, Redis и ссылки на Secret. Это производный артефакт, не второй источник шаблонов. | Повторный рендер не даёт дрейфа; `kubectl kustomize deploy/base` и валидация Kubernetes-схем проходят. |
 | `deploy/overlays/demo/**` | `kustomization.yaml` и demo patches для namespace, публичного HTTPS host/origin, image digest, storage и resource limits; тестовый профиль ЮKassa. | `kubectl kustomize deploy/overlays/demo`, совпадение host/TLS/PUBLIC_ORIGIN, порты/probes/PVC и secret refs; smoke на предоставленном кластере. |
@@ -243,11 +243,13 @@ Helm остаётся основным путём поставки. Base/demo в
 ### Ресурсы и эксплуатационные договорённости
 
 App слушает `0.0.0.0:8080`, Service 80 → 8080, ingress HTTPS 443 → Service.
-`GET /health/live` проверяет процесс без внешних API. Startup probe даёт время
+`GET /health/live` проверяет процесс без внешних API. Startup probe на этом же endpoint даёт время
 на запуск модулей после миграций; readiness `/health/ready` проверяет схему/доступ PostgreSQL,
 готовность локальных модулей и Redis limiter без вызова модели, магазина
 или создания платежа. Начальные настройки: liveness period 10s/failure 3,
-readiness period 5s/failure 3, startup period 2s/failure 60; настраиваются values.
+readiness period 5s/failure 3, startup period 2s/failure 60, timeout 2s;
+все параметры настраиваются values. Неготовность зависимости снимает readiness,
+а не вызывает перезапуски приложения через liveness.
 Миграции выполняются initContainer тем же app image с advisory lock и ожиданием
 БД. Чистая установка не зависит от pre-install hook, которому ещё недоступна БД.
 
@@ -257,6 +259,13 @@ readiness period 5s/failure 3, startup period 2s/failure 60; настраива�
 состояние денег там не хранится. Обе зависимости допускают внешние адреса,
 тогда внутренние workloads/PVC не создаются. App/fixtures используют 8080,
 порты зависимостей доступны только во внутренней сети/ClusterIP.
+У внутренних PostgreSQL и Redis есть startup/readiness/liveness probes:
+для PostgreSQL — `pg_isready` с настроенными user/database, для Redis —
+аутентифицированный `PING` с паролем из Secret без его вывода в логи.
+Начальные startup period 2s/failure 60, readiness period 5s/failure 3,
+liveness period 10s/failure 3, timeout 2s; values позволяют их менять.
+S5 проверяет, что недоступная БД или Redis снимают readiness, а восстановление
+возвращает готовность и сохраняет финансовые записи на том же PVC.
 Requests/limits задаются для всех workloads, для demo app исходно 250m/256Mi
 и 1000m/1Gi. Остальные значения фиксируются в values при упаковке.
 

@@ -657,8 +657,15 @@ requirements:
         443 направляет на app Service; PostgreSQL 5432 и Redis 6379 не публикуются наружу.
       - >-
         Startup/liveness/readiness настроены и имеют документированные пороги;
-        /health/live проверяет процесс, /health/ready — PostgreSQL/schema,
-        локальные модули и Redis limiter без платёжных или модельных вызовов.
+        startup и liveness используют /health/live для проверки процесса,
+        /health/ready — PostgreSQL/schema, локальные модули и Redis limiter
+        без платёжных или модельных вызовов. Недоступная зависимость снимает
+        readiness без каскадных рестартов приложения через liveness.
+      - >-
+        Внутренние PostgreSQL/Redis имеют настраиваемые startup/readiness/liveness
+        probes: pg_isready и аутентифицированный Redis PING без раскрытия пароля.
+        Пороги определены в UNDERSTANDING.md и values; S5 проверяет снятие
+        readiness при сбое и восстановление после него.
       - >-
         Demo PostgreSQL StatefulSet использует настраиваемый PVC default 10 GiB
         с сохранением при upgrade/uninstall; Redis может потерять кеш. При внешних
