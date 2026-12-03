@@ -114,8 +114,13 @@ it('rejects escaped duplicate keys while accepting inert braces/quotes inside st
 });
 it('supports source YAML through the existing optional decoder and preserves original-byte checksum', async () => {
   const { stringify } = await import('yaml');
-  const f = fixture(); f.context.openapi = stringify(f.api); f.plan.openapi_sha256 = sha256(f.context.openapi);
+  const f = fixture(); f.context.openapi = stringify(f.api, { aliasDuplicateObjects: false }); f.plan.openapi_sha256 = sha256(f.context.openapi);
   const report = validatePlan(JSON.stringify(f.plan), f.context);
   expect(report.diagnostics).toEqual([]);
   expect(report.openapi_sha256).toBe(sha256(f.context.openapi));
+});
+
+it('rejects source YAML aliases before HTTP rather than expanding aliases without a byte bound', () => {
+  const f = fixture(); f.context.openapi = 'openapi: 3.1.0\npaths: &paths {}\ncopy: *paths\n'; f.plan.openapi_sha256 = sha256(f.context.openapi);
+  rejected(f);
 });
