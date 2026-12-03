@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { canonicalPlan, sha256, withValidatedPlan } from '../plan/index.js';
+import { pointer, resolve } from '../plan/schema.js';
+import type { ValidateFunction } from 'ajv';
 import { forbiddenHeader, indexOpenApi, type HttpOperation } from '../plan/openapi.js';
 import type { Plan, OperationName, ValidationContext } from '../plan/types.js';
 import type { Step } from '../../generated/integration-plan.js';
@@ -41,10 +43,30 @@ export class Executor {
   private readonly plan: Readonly<Plan>;
   private readonly operations: Map<string, HttpOperation>;
   private readonly http: BoundedHttp;
+  private readonly responses = new Map<string, Map<string, ValidateFunction>>();
   constructor(raw: string | Uint8Array, validation: ValidationContext, config: ExecutorConfig, private readonly persistence: PersistencePort, private readonly orders?: OrdersPolicy) {
     this.config = structuredClone(config);
     this.plan = withValidatedPlan(raw, validation, plan => plan);
-    this.operations = indexOpenApi(parseOpenApi(validation.openapi), () => undefined);
+    const document = parseOpenApi(validation.openapi);
+    this.operations = indexOpenApi(document, () => undefined);
+    const deref = (value: any): any => {
+      const seen = new Set<string>();
+      while (value?.$ref) {
+        if (seen.has(value.$ref) || !value.$ref.startsWith('#/')) throw new ExecutorError('invalid_plan');
+        seen.add(value.$ref); value = pointer(document, value.$ref.slice(1));
+      }
+      return value;
+    };
+    for (const http of this.operations.values()) {
+      const rawOperation = deref(document.paths[http.path][http.method]);
+      const responses = new Map<string, ValidateFunction>();
+      for (const [status, response] of Object.entries(rawOperation.responses)) {
+        if (!/^2[0-9X]{2}$/.test(status) && status !== 'default') continue;
+        const schema = deref(response)?.content?.['application/json']?.schema;
+        if (schema) responses.set(status, compile(resolve(schema, document, () => undefined)));
+      }
+      this.responses.set(http.id, responses);
+    }
     this.http = new BoundedHttp(this.config.destinations);
     const base = new URL(config.serverUrl);
     if (!config.storeId || !config.integrationVersionId || base.username || base.password || base.search || base.hash || !['https:', 'http:'].includes(base.protocol)) throw new ExecutorError('invalid_request');
@@ -53,7 +75,12 @@ export class Executor {
     for (const [k, v] of Object.entries(config.authHeaders ?? {})) {
       if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(k) || /[\r\n\u0000]/.test(v) || /^(host|connection|content-length|transfer-encoding|forwarded|x-forwarded-.*)$/i.test(k)) throw new ExecutorError('invalid_request');
     }
+    const securityFields = Object.values(document.components?.securitySchemes ?? {}).map(deref).filter((scheme: any) => scheme?.type === 'apiKey');
     for (const operation of Object.values(this.plan.operations)) for (const step of operation?.steps ?? []) {
+      for (const scheme of securityFields) {
+        const mapping = scheme.in === 'header' ? step.request.headers : scheme.in === 'query' ? step.request.query : undefined;
+        if (Object.keys(mapping ?? {}).some(k => scheme.in === 'header' ? k.toLowerCase() === scheme.name.toLowerCase() : k === scheme.name) || step.idempotency && step.idempotency.location === (scheme.in === 'header' ? 'header' : 'query') && step.idempotency.field.toLowerCase() === scheme.name.toLowerCase()) throw new ExecutorError('invalid_plan');
+      }
       for (const k of Object.keys(step.request.headers ?? {})) if (headerNames.includes(k.toLowerCase())) throw new ExecutorError('invalid_plan');
       // Suffix semantics are not yet proven by the shared validator. Send the original key exactly.
       if (step.idempotency?.step_suffix) throw new ExecutorError('invalid_plan');
@@ -73,6 +100,7 @@ export class Executor {
     let guard: GuardedIntent | undefined, token: IntentToken | undefined, request: PolicyRequest | undefined;
     try {
       // Snapshot before awaits so callers cannot change arguments after fingerprinting.
+      budget.check(suppliedInput);
       const input = budget.json(canonicalPlan(suppliedInput)) as any;
       validateInput(operation, input);
       const mutates = plan.steps.some(s => this.operations.get(s.operation_id)!.method !== 'get');
@@ -89,7 +117,7 @@ export class Executor {
         }
         if (guard.intent.status === 'failed') throw new ExecutorError('state_conflict');
         // An in-flight duplicate/crash may only recover via proven store replay.
-        if (['processing', 'unknown'].includes(guard.intent.status) && plan.steps.some(s => this.operations.get(s.operation_id)!.method !== 'get' && !this.proven(s))) throw new ExecutorError('operation_unknown');
+        if (['processing', 'unknown'].includes(guard.intent.status) && plan.steps.some(s => this.operations.get(s.operation_id)!.method !== 'get' && guard!.steps.find(saved => saved.stepId === s.id)?.status !== 'completed' && !this.proven(s))) throw new ExecutorError('operation_unknown');
         const claimed = await this.persistence.fenceIntent(principal, guard.intent.logical_order_id, tokenOf(guard.intent));
         token = tokenOf(claimed);
         guard = { ...guard, intent: claimed };
@@ -120,7 +148,7 @@ export class Executor {
         const response = await this.http.request(mapped.url, http.method.toUpperCase(), { ...mapped.headers, ...this.config.authHeaders }, mapped.body, controller.signal);
         if (response.contentType !== 'application/json') throw new ExecutorError('upstream_invalid');
         const value = budget.json(new TextDecoder('utf-8', { fatal: true }).decode(response.body));
-        this.checkResponse(http, value, budget);
+        this.checkResponse(http, value, budget, response.status);
         if (guard) {
           // Late/stale responses cannot become reusable step results or mutate orders.
           await this.persistence.saveStep(principal, guard.intent.logical_order_id, token!, { ...saved!, status: 'completed', result: value });
@@ -155,9 +183,11 @@ export class Executor {
     const proof = this.config.replay?.[step.operation_id];
     return !!proof?.evidence.trim() && proof.originalKey === true && proof.sameResult === true && proof.concurrentSafe === true;
   }
-  private checkResponse(http: HttpOperation, value: unknown, budget: Budget): void {
+  private checkResponse(http: HttpOperation, value: unknown, budget: Budget, status?: number): void {
     budget.check(value);
-    if (!http.responses.some(schema => compile(schema)(value))) throw new ExecutorError('upstream_invalid');
+    const responses = this.responses.get(http.id)!;
+    const schema = status === undefined ? undefined : responses.get(String(status)) ?? responses.get('2XX') ?? responses.get('default');
+    if (status !== undefined ? !schema || !schema(value) : !http.responses.some(schema => compile(schema)(value))) throw new ExecutorError('upstream_invalid');
   }
   private mapRequest(step: Step, http: HttpOperation, input: unknown, context: Readonly<Record<string, unknown>>, results: Map<string, unknown>, budget: Budget) {
     const run = (expr: Parameters<typeof evaluate>[0]) => evaluate(expr, input, context, results, budget);
