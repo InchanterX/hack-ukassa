@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { chown, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createConnection, createServer, type AddressInfo, type Socket } from 'node:net';
+import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { PostgresPersistence } from './repository.js';
@@ -8,8 +13,64 @@ import { transaction, withLogicalOrder } from './transaction.js';
 import { retryDelayMs } from './jobs.js';
 import type { AttemptInput, IntentInput, OwnerContext, ServiceContext, VersionInput } from './ports.js';
 
-// Real PostgreSQL is mandatory. The normal check runner joins this compose network.
-const connectionString = process.env.PERSISTENCE_TEST_DATABASE_URL ?? process.env.DATABASE_URL ?? 'postgres://ukassa@postgres:5432/ukassa';
+// Real PostgreSQL is mandatory, including when checks run with --no-deps.
+const configuredDatabase = process.env.PERSISTENCE_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+let connectionString = configuredDatabase ?? 'postgres://ukassa@postgres:5432/ukassa';
+const execute = promisify(execFile);
+let stopDatabase: (() => Promise<void>) | undefined;
+
+async function reachable(url: string): Promise<boolean> {
+  const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 2000 });
+  try { await client.connect(); await client.query('SELECT 1'); return true; }
+  catch { return false; }
+  finally { await client.end(); }
+}
+
+/** Test-only bootstrap. Never touches an existing database or shared volume. */
+async function startDatabase(): Promise<string> {
+  try { await execute('pg_ctl', ['--version'], { timeout: 5000 }); }
+  catch {
+    // The pinned repository check image is root Alpine. Keep dependency setup
+    // inside that disposable container; a configured external DB never enters here.
+    const alpine = await readFile('/etc/os-release', 'utf8').catch(() => '');
+    if (process.getuid?.() !== 0 || !/^ID=alpine$/m.test(alpine)) {
+      throw new Error('Real PostgreSQL required: install PostgreSQL 17 or set PERSISTENCE_TEST_DATABASE_URL');
+    }
+    await execute('apk', ['add', '--no-cache', 'postgresql17'], { timeout: 90000 });
+  }
+  const { stdout: version } = await execute('pg_ctl', ['--version'], { timeout: 5000 });
+  if (!/\b17\./.test(version)) throw new Error('Persistence tests require PostgreSQL 17');
+  const directory = await mkdtemp(join(tmpdir(), 'ukassa-pg-'));
+  const data = join(directory, 'data');
+  let identity: { uid?: number; gid?: number } = {};
+  try {
+    if (process.getuid?.() === 0) {
+      const { stdout: uid } = await execute('id', ['-u', 'postgres'], { timeout: 5000 });
+      const { stdout: gid } = await execute('id', ['-g', 'postgres'], { timeout: 5000 });
+      identity = { uid: Number(uid.trim()), gid: Number(gid.trim()) };
+      await chown(directory, identity.uid!, identity.gid!);
+    }
+    const command = (program: string, args: string[]) => execute(program, args, { ...identity, timeout: 20000 });
+    stopDatabase = async () => {
+      try { await command('pg_ctl', ['-D', data, '-m', 'immediate', '-w', '-t', '10', 'stop']); }
+      finally { await rm(directory, { recursive: true, force: true }); }
+    };
+    await command('initdb', ['-D', data, '--auth=trust', '--username=ukassa', '--no-locale', '--encoding=UTF8']);
+    const listener = createServer();
+    await new Promise<void>((resolve, reject) => {
+      listener.once('error', reject); listener.listen(0, '127.0.0.1', resolve);
+    });
+    const port = (listener.address() as AddressInfo).port;
+    await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+    await command('pg_ctl', ['-D', data, '-l', join(directory, 'postgres.log'), '-o', `-h 127.0.0.1 -p ${port} -k ${directory}`, '-w', '-t', '15', 'start']);
+    return `postgres://ukassa@127.0.0.1:${port}/postgres`;
+  } catch (error) {
+    if (stopDatabase) await stopDatabase().catch(() => undefined);
+    else await rm(directory, { recursive: true, force: true });
+    stopDatabase = undefined;
+    throw error;
+  }
+}
 const owner: OwnerContext = { kind: 'owner', storeId: 'store', principalId: 'guest' };
 const worker: ServiceContext = { kind: 'financial-worker', storeId: 'store' };
 const money = (minor: string) => ({ minor, currency: 'RUB' });
@@ -45,11 +106,17 @@ async function insertAttempt(client: pg.PoolClient, id: string, orderId: string,
 
 describe('PostgreSQL durable state contracts', () => {
   beforeAll(async () => {
+    if (!await reachable(connectionString)) {
+      if (configuredDatabase !== undefined) throw new Error('Configured PostgreSQL is unavailable; check PERSISTENCE_TEST_DATABASE_URL / DATABASE_URL');
+      connectionString = await startDatabase();
+    }
     admin = new pg.Pool({ connectionString, connectionTimeoutMillis: 3000 });
-    try { await admin.query('SELECT 1'); }
-    catch { await admin.end(); throw new Error('Real PostgreSQL required: start compose postgres or set PERSISTENCE_TEST_DATABASE_URL'); }
+    await admin.query('SELECT 1');
+  }, 120000);
+  afterAll(async () => {
+    try { await admin?.end(); }
+    finally { await stopDatabase?.(); }
   });
-  afterAll(async () => { await admin?.end(); });
   beforeEach(async () => {
     schema = newSchema();
     await admin.query(`CREATE SCHEMA "${schema}"`);
