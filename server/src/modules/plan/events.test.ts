@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { Ajv2020 } from 'ajv/dist/2020.js';
 import { InvalidPlan, validateEventAck, validatePlan, withValidatedPlan } from './index.js';
 import { copy, fixture, obj, stepRef, str } from './test-fixtures.js';
 
@@ -8,6 +9,44 @@ it('proves EventOperation payment and refund outputs against independent typed s
   expect(report.diagnostics).toEqual([]);
   expect(report.valid).toBe(true);
 });
+const conditionSiblings = {
+  enum: { enum: ['cannot_fulfill'] },
+  type: { type: 'integer' },
+  minLength: { minLength: 10 },
+  maxLength: { maxLength: 0 },
+  pattern: { pattern: '^cannot_fulfill$' },
+  allOf: { allOf: [{ const: 'cannot_fulfill' }] },
+  anyOf: { anyOf: [{ const: 'cannot_fulfill' }] },
+  oneOf: { oneOf: [{ const: 'cannot_fulfill' }] },
+};
+for (const placement of ['root', 'allOf']) for (const [keyword, sibling] of Object.entries(conditionSiblings)) {
+  it(`rejects ${placement} condition with const/${keyword} siblings before HTTP`, () => {
+    const f = fixture(); f.event();
+    const ackSchema = f.api.components.schemas.BusinessAck;
+    const clause = ackSchema.allOf[0];
+    Object.assign(clause.if.properties.fulfillment_outcome, copy(sibling));
+    if (placement === 'root') { delete ackSchema.allOf; Object.assign(ackSchema, clause); }
+    f.refresh();
+
+    // The full JSON Schema condition is false, so else permits this invalid
+    // state.md combination. Looking only at const would incorrectly prove then.
+    const unsafeAck = { event_id: 'paid-A', result: 'processed', fulfillment_outcome: 'fulfilled', reservation_status: 'released', reason: 'release' };
+    const sourceAccepts = new Ajv2020({ strict: false }).compile(ackSchema);
+    expect(sourceAccepts(unsafeAck)).toBe(true);
+    expect(validateEventAck({ type: 'payment.succeeded', event_id: 'paid-A' }, unsafeAck)).toBe(false);
+
+    const http = vi.fn();
+    expect(() => withValidatedPlan(JSON.stringify(f.plan), f.context, http)).toThrow(InvalidPlan);
+    expect(http).toHaveBeenCalledTimes(0);
+    const report = validatePlan(JSON.stringify(f.plan), f.context);
+    expect(report.valid).toBe(false);
+    expect(report.capabilities.deliver_event?.enabled).toBe(false);
+    expect(report.diagnostics).toContainEqual(expect.objectContaining({
+      operation: 'deliver_event', step: 'read', field: '/operations/deliver_event/steps/0/request',
+      message: expect.stringContaining('Unsupported condition discriminator constraints'),
+    }));
+  });
+}
 const faults: Record<string, (f: ReturnType<typeof fixture>) => void> = {
   'missing refund output': f => { delete f.plan.operations.deliver_event.refund_output; },
   'incomplete payment output': f => { f.plan.operations.deliver_event.output = stepRef('/refund'); },
