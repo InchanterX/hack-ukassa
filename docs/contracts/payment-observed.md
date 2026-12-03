@@ -51,6 +51,12 @@ Implementation revision: `763cb802c02313ef42e24c33281be4ad8d6f94ca`.
   summaries, request fields, create results, mismapped tools and fields split
   across reads cannot establish those records. Authentication remains subject
   to review of the real source evidence.
+  Payment expiry likewise requires returned ID/correlation/exact Money/status
+  and deadline from one successful actual create or mapped reconcile result.
+  The reservation deadline comes from a separate `store-reservation` observation
+  with a nonsecret source artifact reference. Detached timestamps and an
+  application TTL cannot establish either source. Independently observed equal
+  deadlines are permitted; actual semantics/authentication remain unverified.
 - `server/src/modules/payment-provider/index.ts` registers an unavailable
   provider through existing module discovery. Capabilities are all false.
   Create returns `unknown` with `sent:false`; reconciliation stays `unresolved`;
@@ -99,7 +105,7 @@ from session, dialogue or reservation settings.
 | Authenticated status | not_verified | Actual authentication mechanism and one successful mapped MCP read returning correlated ID/Money/status. |
 | Refund discovery | not_verified | Actual successful mapped MCP reads containing partial/full refund IDs, original payment links, exact Money and separate statuses; authenticated pagination exhaustion and missed-notification recovery evidence. |
 | Callback authenticity | not_verified | Actual verification/read contract plus valid/fake/mismatched callback traces; fake payload must produce no verified financial snapshot. |
-| Separate payment expiry | not_verified | Actual provider expiry field/semantics and independent store reservation deadline. |
+| Separate payment expiry | not_verified | Actual correlated create/status result with returned ID/correlation/Money/status/deadline, independently sourced store reservation result, and verified expiry semantics. |
 
 ## Remaining action and contract limits
 

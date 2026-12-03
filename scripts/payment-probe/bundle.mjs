@@ -155,7 +155,7 @@ export async function inspectBundle(directory, receipt) {
     status: ['providerPaymentId', 'correlation', 'money', 'status', 'authentication'],
     refunds: ['partialRefundId', 'fullRefundId', 'partialPaymentId', 'fullPaymentId', 'partialMoney', 'fullMoney', 'partialStatus', 'fullStatus', 'completeness', 'pagination', 'missedNotificationRecovery', 'authentication'],
     'callback-authenticity': ['genuineOutcome', 'fakeOutcome', 'mismatchedOutcome', 'authentication'],
-    'payment-expiry': ['paymentExpiresAt', 'reservationExpiresAt'],
+    'payment-expiry': ['providerPaymentId', 'correlation', 'money', 'status', 'paymentExpiresAt', 'reservationExpiresAt'],
   };
   const roles = {};
   for (const [property, names] of Object.entries(requiredRoles)) {
@@ -253,8 +253,23 @@ export async function inspectBundle(directory, receipt) {
   require(['verified', 'wakeup'].includes(callback.genuineOutcome) && ['rejected', 'wakeup'].includes(callback.fakeOutcome) && ['rejected', 'wakeup'].includes(callback.mismatchedOutcome) && text(callback.authentication), 'unsafe/unproven notification verification');
   const expiry = roles['payment-expiry'];
   const expiryRefs = observations?.['payment-expiry']?.refs ?? [];
-  const paymentRef = expiryRefs.find(ref => ref.role === 'paymentExpiresAt');
-  const reservationRef = expiryRefs.find(ref => ref.role === 'reservationExpiresAt');
+  const paymentRefs = expiryRefs.filter(ref => ref.role === 'paymentExpiresAt');
+  const reservationRefs = expiryRefs.filter(ref => ref.role === 'reservationExpiresAt');
+  const paymentRef = paymentRefs[0];
+  const reservationRef = reservationRefs[0];
+  const expiryTool = trace.find(event => event.id === paymentRef?.eventId)?.params?.name;
+  const expiryProblem = 'payment expiry requires one successful create_payment or mapped reconcile result with returned identity/correlation/Money/status/deadline';
+  const paymentExpiryCall = sourceCall('payment-expiry', ['providerPaymentId', 'correlation', 'money', 'status', 'paymentExpiresAt'], expiryTool, '/result', true, expiryProblem);
+  require(paymentExpiryCall !== undefined && (expiryTool === 'create_payment' || expiryTool === mapping?.reconcile?.tool), expiryProblem);
+  require(expiry.providerPaymentId === c.providerPaymentId && expiry.correlation === c.correlation &&
+    validMoney(expiry.money) && expiry.money.minor === c.money?.minor && expiry.money.currency === c.money?.currency && text(expiry.status),
+    'payment expiry identity/correlation/Money/status mismatch');
+  // Reservation expiry is a store observation, not a second alias of the
+  // provider deadline or an application TTL copied into an operator summary.
+  const reservationEvent = trace.find(event => event.id === reservationRef?.eventId);
+  require(reservationRefs.length === 1 && reservationEvent?.layer === 'store-reservation' && text(reservationEvent.sourceRef) &&
+    reservationEvent.id !== paymentRef?.eventId && typeof reservationRef?.pointer === 'string' && reservationRef.pointer.startsWith('/result/'),
+    'reservation expiry requires a separate source-referenced store observation');
   require(date(expiry.paymentExpiresAt) && date(expiry.reservationExpiresAt) && paymentRef && reservationRef && (paymentRef.eventId !== reservationRef.eventId || paymentRef.pointer !== reservationRef.pointer), 'payment expiry not observed separately from reservation');
   // Deliberately separate machine-checkable completeness from interpretation.
   // One payment screenshot, booleans or normalized claims cannot prove behavior.
