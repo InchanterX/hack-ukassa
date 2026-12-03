@@ -781,10 +781,13 @@ paths:
       x-auth-contract: payment-mcp.md#use-and-trust
       requestBody:
         required: true
+        description: Bounded raw bytes, actual content type/parsing/authentication fixed only after the
+          real MCP probe. No assumed JSON webhook schema.
         content:
-          application/json:
+          '*/*':
             schema:
-              type: object
+              type: string
+              format: binary
   /health/live:
     get:
       operationId: healthLive
@@ -829,6 +832,171 @@ paths:
         '502': *id008
         '503': *id009
         '504': *id010
+  /api/results/{result_id}:
+    get:
+      operationId: getOwnedSearchResult
+      description: Owner/store-scoped search result TTL; expired result returns 404. Structured product
+        data is persisted for reload, never extracted from model prose.
+      security:
+      - guestCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResult'
+        '400':
+          description: Schema or input error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing, expired or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Role or Origin denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not found or inaccessible owner entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Version, state, idempotency, consent or reserve conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Unsupported capability, currency or invalid plan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Server limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Invalid upstream response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Dependency unavailable, suspended capability or unverified payment contract
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '504':
+          description: Unknown operation outcome; inspect durable state, do not blindly retry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: result_id
+        in: path
+        required: true
+        schema: &id012
+          type: string
+          minLength: 1
+  /api/results/{result_id}/products/{product_id}/price-history:
+    get:
+      operationId: getOwnedPriceHistory
+      description: Require owned unexpired result containing product, features.priceHistory.enabled and
+        validated history capability. Otherwise unsupported_capability; no invented points. Dates/price/currency
+        validated, no sixth buyer MCP tool.
+      security:
+      - guestCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PriceHistory'
+        '400':
+          description: Schema or input error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing, expired or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Role or Origin denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Not found or inaccessible owner entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Version, state, idempotency, consent or reserve conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Unsupported capability, currency or invalid plan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Server limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Invalid upstream response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Dependency unavailable, suspended capability or unverified payment contract
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '504':
+          description: Unknown operation outcome; inspect durable state, do not blindly retry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: result_id
+        in: path
+        required: true
+        schema: *id012
+      - name: product_id
+        in: path
+        required: true
+        schema: *id012
 components:
   securitySchemes:
     guestCookie:
@@ -867,7 +1035,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        expires_at: &id012
+        expires_at: &id013
           type: string
           format: date-time
         dialogue_retention_days:
@@ -888,12 +1056,30 @@ components:
           - assistant
         text:
           type: string
-        created_at: *id012
+        created_at: *id013
+        product_view:
+          type: object
+          additionalProperties: false
+          properties:
+            result_id: *id012
+            products:
+              type: array
+              items:
+                $ref: ./store-tools.schema.json#/$defs/Product
+            expires_at:
+              type: string
+              format: date-time
+          required:
+          - result_id
+          - products
+          - expires_at
       required:
       - id
       - role
       - text
       - created_at
+      description: Server-persisted text and optional structured store view. Product data never parsed
+        from model prose. Order cards come from State.orders immutable snapshots.
     Conversation:
       type: object
       additionalProperties: false
@@ -917,7 +1103,7 @@ components:
         items:
           type: array
           items:
-            $ref: ./store-tools.schema.json#/$defs/Item
+            $ref: '#/components/schemas/CartItem'
       required:
       - id
       - revision
@@ -943,7 +1129,7 @@ components:
         payment_url:
           type: string
           format: uri
-        expires_at: *id012
+        expires_at: *id013
       required:
       - id
       - order_id
@@ -966,7 +1152,7 @@ components:
           - pending
           - succeeded
           - canceled
-        occurred_at: *id012
+        occurred_at: *id013
       required:
       - id
       - provider_refund_id
@@ -1146,7 +1332,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        expires_at: *id012
+        expires_at: *id013
         role:
           const: operator
       required:
@@ -1159,7 +1345,7 @@ components:
         token:
           type: string
           writeOnly: true
-        expires_at: *id012
+        expires_at: *id013
         scope:
           const: store:buyer
       required:
@@ -1368,3 +1554,26 @@ components:
           - unavailable
       required:
       - status
+    CartItem:
+      type: object
+      additionalProperties: false
+      properties:
+        product_id: *id012
+        variant_id: *id012
+        selected_snapshot_id: *id012
+        name: *id012
+        quantity:
+          type: integer
+          minimum: 1
+        unit_price:
+          $ref: ./store-tools.schema.json#/$defs/Money
+      required:
+      - product_id
+      - selected_snapshot_id
+      - name
+      - quantity
+      - unit_price
+    SearchResult:
+      $ref: ./store-tools.schema.json#/$defs/SearchOutput
+    PriceHistory:
+      $ref: ./store-tools.schema.json#/$defs/PriceHistory

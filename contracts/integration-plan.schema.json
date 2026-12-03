@@ -276,6 +276,50 @@
         "source",
         "kind",
         "value"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "decimal_to_minor"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "currency"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "currency"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "enum_map"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "mapping"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "mapping"
+              ]
+            }
+          }
+        }
       ]
     },
     "Idempotency": {
@@ -294,7 +338,18 @@
           "minLength": 1
         },
         "value": {
-          "$ref": "#/$defs/ContextExpr"
+          "allOf": [
+            {
+              "$ref": "#/$defs/ContextExpr"
+            },
+            {
+              "properties": {
+                "name": {
+                  "const": "operation_key"
+                }
+              }
+            }
+          ]
         },
         "step_suffix": {
           "type": "string",

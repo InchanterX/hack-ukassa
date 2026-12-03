@@ -146,8 +146,8 @@ tasks:
   - До checkout выполнены реальные tools/list и tools/call create_payment тестового MCP ЮKassa; redacted schema/input/result/profile/transport+SDK
     versions сохранены без tokens/cookies. Прямой API и fixture не используются как замена.
   - Наблюдаемыми повтором/потерей ответа доказаны correlation, idempotency, transport retry boundaries и recovery
-    без второго платежа; тот же key с иными args отклоняется. Проверены authenticated status, refund discovery,
-    callback verification и отдельный payment expiry.
+    без второго платежа; adapter отклоняет тот же key с иными args до сети, actual provider behavior описан отдельно.
+    Проверены authenticated status, refund discovery, callback verification и отдельный payment expiry.
   - payment-observed.md связывает реальные поля/tools с внутренними capabilities/create/reconcile/refunds/verifyNotification;
     adapter не предполагает metadata/header/signature прямого API. Fake/mismatched notifications не дают verified
     snapshot.
@@ -377,6 +377,9 @@ tasks:
     event/history capabilities не становятся buyer tools.
   - Неизвестный состав не заменяется названием, exact money/ID сохранены, malformed/unknown currency response приостанавливает
     affected capability. Нормализованные результаты проходят schema и meaningful component/protocol checks.
+  - Browser GET /api/results/{result_id} и price-history для продукта в owned unexpired result возвращают structured
+    schema data; history требует enabled flag и validated capability. Auth/TTL/membership/unknown dates/currency
+    проверяются, шестой buyer MCP tool не добавляется.
   estimate_min: 180
   context_refs:
   - SPEC.md#Contracts
@@ -440,6 +443,9 @@ tasks:
   - Order/reservation state transitions и cancellation port соблюдают state.md, unknown не освобождает reserve.
     Component checks exact budget/mushrooms/versions/stale/decline/drift/ownership проходят, не требуют реального
     provider checkout.
+  - CartItem сохраняет selected_snapshot_id/name/quantity/unit_price для восстановления отображения до prepare;
+    snapshot не считается актуальным checkout подтверждением. Total магазина включает получение и не выводится из
+    одних товарных строк без store breakdown.
   estimate_min: 180
   context_refs:
   - SPEC.md#Product
@@ -471,6 +477,8 @@ tasks:
   - Все input/context/steps/deadline/tokens/cost/rate limits применены сервером, exceeded limit останавливает новые
     действия с понятной reason; component checks tool failure/injection/limit/budget flow проходят. Live dialogue
     evidence отделено от stub.
+  - Messages сохраняют server-generated product_view из normalized product schemas для cards/comparison, а не HTML/JSON
+    из model prose; state reload возвращает эти display snapshots без нового store effect.
   estimate_min: 150
   context_refs:
   - SPEC.md#Product

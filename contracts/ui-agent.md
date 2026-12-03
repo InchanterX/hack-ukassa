@@ -33,6 +33,11 @@ Header «Ассистент», логотип ЮKassa как локальный 
 controls disabled. Composer закреплён снизу, до трёх строк растёт, далее scroll.
 Лента карточек и comparison table scroll внутри widget, не viewport overflow.
 
+Product card получает сохранённый structured message.product_view, а не парсит
+текст модели. Owner-bound /api/results возвращает типизированный search result;
+price-history endpoint проверяет owner/result TTL/product membership/flag/capability.
+Истёкший result не даёт нового эффекта, сохранённый display snapshot остаётся
+историей. CartItem содержит сохранённые name/quantity/unit_price/selected snapshot.
 Product card: Money + link, description/image/discount только если доступны;
 placeholder без image. Нет invented metadata. Comparison только comparable API
 characteristics name/unit/type, без них скрыто. Price chart только при flag true

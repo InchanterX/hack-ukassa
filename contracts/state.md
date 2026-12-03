@@ -49,7 +49,9 @@ verified succeeded. Проверенный поздний success после л�
 ## Transactions and concurrency
 
 - Money: BIGINT minor + currency, positive item quantity, checked arithmetic,
-  суммы строк и fulfillment согласованы с подтверждённым total; валюта едина.
+  суммы строк точны, подтверждённый total включает выбранное получение; валюта
+  едина. Без явной store-разбивки charges нельзя выводить total только из
+  товарных строк или приписывать магазину неуказанные налоги/сборы.
 - Partial unique index по order_version_id WHERE attempt status IN
   (created,pending,unknown,succeeded). succeeded сохраняет запрет повторного
   списания навсегда. Unique provider payment ID, unique provider refund ID,

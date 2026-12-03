@@ -11,7 +11,8 @@ status/refund tools и payment expiry **неизвестны**. Контракт
    input/result/profile/time/transport/SDK versions, реальные tool names и trace.
 2. Доказать стабильную корреляцию local attempt к provider payment и recovery
    после потерянного ответа, including transport/SDK/proxy retries и их границы.
-3. Проверить idempotent create с тем же key и конфликт другими args; определить
+3. Проверить idempotent create с тем же key; adapter отклоняет тот же key с
+   другими args до сети, поведение провайдера отдельно документируется. Определить
    безопасный способ найти уже созданный результат без нового финансового эффекта.
 4. Установить authenticated status и refund discovery, пропущенные notifications,
    callback authenticity и payment expiry. Нельзя считать подпись существующей
