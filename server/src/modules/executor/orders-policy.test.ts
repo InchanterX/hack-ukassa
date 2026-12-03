@@ -1,4 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { buildApp } from '../../app.js';
+import { credential, credentialHash, GUEST_COOKIE } from '../../platform/security/primitives.js';
+import { createExecutorModule } from './entrypoints.js';
+import type { BoundStoreTools } from './service.js';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import pg from 'pg';
@@ -41,7 +51,6 @@ describe('production shared orders policy with PostgreSQL 17 and HTTP', () => {
     await admin.query(`CREATE SCHEMA "${schema}"`); await runMigrations({ connectionString: db.url, schema });
     pool = new pg.Pool({ connectionString: db.url, options: `-c search_path=${schema}` }); repo = new PostgresPersistence(pool);
     await pool.query("INSERT INTO principals(id,store_id,kind) VALUES ('guest','store','guest'),('other','store','guest')");
-    await pool.query("INSERT INTO integration_versions(id,store_id,source_url,source_checksum,api_version,plan,plan_digest,status) VALUES ('integration','store','https://synthetic.invalid','hash','1','{}','digest','active')");
     await repo.createOrder(owner, 'order');
     f = compositeFixture();
     // Real normalized plans inject local identities from the committed server context.
@@ -57,6 +66,7 @@ describe('production shared orders policy with PostgreSQL 17 and HTTP', () => {
     f.context.operationPolicy.order = { purposes: ['get'] };
     f.plan.operations.get_order = { steps: [{ id: 'read', operation_id: 'order', request: { query: { external_order_id: { source: 'input', path: '/external_order_id' } } } }], output: { source: 'step', step_id: 'read', path: '' } };
     f.plan.capabilities.get_order = { enabled: true, depends_on: [] }; f.event(); f.refresh();
+    await pool.query("INSERT INTO integration_versions(id,store_id,source_url,source_checksum,api_version,plan,plan_digest,status) VALUES ('integration','store','https://synthetic.invalid',$1,'1',$2,$3,'active')", [sha256(f.context.openapi), JSON.stringify(f.plan), sha256(canonicalPlan(f.plan))]);
     journal = []; effects = new Map(); replies = new Map(); beforeReply = undefined; lostReply = false;
     server = createServer(async (req, res) => {
       const chunks = []; for await (const chunk of req) chunks.push(chunk);
@@ -270,4 +280,180 @@ describe('production shared orders policy with PostgreSQL 17 and HTTP', () => {
     expect((await pool.query("SELECT status FROM reservations WHERE order_version_id='A'")).rows).toEqual([{ status: 'active' }]);
     await run().execute('deliver_event', event.payload, worker); expect(journal).toHaveLength(1);
   });
+
+  describe('registered authenticated browser, agent tools and SDK MCP entrypoints', () => {
+    let app: FastifyInstance, token: string, machine: string, agent: BoundStoreTools, client: Client | undefined, mount: string | undefined;
+    const origin = 'https://widget.synthetic.invalid';
+    const browserBody = () => ({ local_order_id: 'order', cart_id: 'cart', cart_revision: 0, operation_key: input.operation_key, fulfillment: input.fulfillment });
+    const headers = () => ({ origin, cookie: `${GUEST_COOKIE}=${token}` });
+    const browser = (body = browserBody()) => app.inject({ method: 'POST', url: '/api/orders/prepare', headers: headers(), payload: body });
+    const bindings = () => ({ plan: JSON.stringify(f.plan), validation: f.context, config });
+    async function start(mode: 'direct' | 'mount' | 'absent' = 'direct') {
+      if (app) await app.close();
+      let env: NodeJS.ProcessEnv = {};
+      if (mode === 'mount') {
+        mount = await mkdtemp(join(tmpdir(), 'executor-bindings-'));
+        const path = join(mount, 'bindings.json');
+        await writeFile(path, JSON.stringify(bindings()), { mode: 0o600 }); env = { EXECUTOR_BINDINGS_FILE: path };
+      }
+      app = await buildApp({ publicOrigin: origin, port: 8080, host: '127.0.0.1' }, [
+        createExecutorModule({ pool, storeId: 'store', redis: { eval: async () => 1 }, env, ...(mode === 'direct' ? { bindings: bindings() } : {}) }),
+        // A consumer of the production agent-tool interface. This is a dispatch
+        // seam, not a model/chat implementation or a substitute orders policy.
+        { name: 'agent-consumer', async register(server) {
+          server.get('/api/agent-probe', request => { agent = server.storeTools.forAgent(request); return { bound: true }; });
+        } },
+      ]);
+      await app.ready();
+      machine = (await app.security.repository.issueMachine({ kind: 'guest', storeId: 'store', principalId: 'guest', sessionId: 'session', expiresAt: new Date('2100-01-01') })).token;
+      expect((await app.inject({ method: 'GET', url: '/api/agent-probe', headers: headers() })).statusCode).toBe(200);
+    }
+    async function mcp() {
+      if (client) return client;
+      await app.listen({ port: 0, host: '127.0.0.1' });
+      const address = app.server.address() as AddressInfo;
+      client = new Client({ name: 'executor-entrypoint-test', version: '1.0.0' });
+      await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${address.port}/mcp`), { requestInit: { headers: { authorization: `Bearer ${machine}` } } }));
+      return client;
+    }
+    async function invoke(channel: string, args = input) {
+      if (channel === 'browser') {
+        const response = await browser();
+        return { error: response.json().error, result: response.json().snapshot, status: response.statusCode };
+      }
+      if (channel === 'agent') {
+        try { return { result: await agent.execute('prepare_order', args) }; }
+        catch (error) { return { error }; }
+      }
+      const result = await (await mcp()).callTool({ name: 'prepare_order', arguments: args });
+      return result.isError ? { error: JSON.parse((result.content as any)[0].text).error } : { result: result.structuredContent };
+    }
+    beforeEach(async () => {
+      token = credential('guest');
+      await pool.query(`INSERT INTO guest_sessions(id,store_id,principal_id,credential_hash,expires_at) VALUES ('session','store','guest',$1,'2100-01-01')`, [credentialHash(token)]);
+      await pool.query("INSERT INTO conversations(id,store_id,principal_id,expires_at) VALUES ('conversation','store','guest','2100-01-01')");
+      await pool.query(`INSERT INTO carts(id,store_id,principal_id,conversation_id,items) VALUES ('cart','store','guest','conversation',$1)`, [JSON.stringify([{ ...input.items[0], selected_snapshot_id: 'selected', name: 'Synthetic item', unit_price: { minor: '500', currency: 'RUB' } }])]);
+      await pool.query("INSERT INTO selected_snapshots(id,store_id,principal_id,conversation_id,product_id,detail) VALUES ('selected','store','guest','conversation',' 001 ','{}')");
+      await start();
+    });
+    afterEach(async () => { await client?.close(); client = undefined; await app?.close(); if (mount) await rm(mount, { recursive: true, force: true }); mount = undefined; });
+
+    it('browser prepares from its persisted cart and returns the contracted order; same key replays without HTTP', async () => {
+      const first = await browser(); expect(first.statusCode).toBe(201);
+      const order = first.json();
+      expect(order).toMatchObject({ id: 'order', logical_order_id: 'order', version_id: order.snapshot.version_id, current_version_id: order.snapshot.version_id, paid_version_id: null, status: 'awaiting_confirmation', consent: 'none', refunds: [], snapshot: { total: money, lines: snapshot().lines } });
+      expect((await browser()).json()).toEqual(order);
+      expect(journal.map(j => j.body)).toEqual([{ items: input.items, request_key: input.operation_key }, { estimate_id: ' 00/estimate ', request_key: input.operation_key }]);
+      // Same normalized items with a changed original browser request still conflict.
+      await pool.query("UPDATE carts SET revision=1 WHERE id='cart'");
+      const changed = await browser({ ...browserBody(), cart_revision: 1 });
+      expect(changed.statusCode).toBe(409); expect(changed.json().error.code).toBe('idempotency_conflict');
+      expect(journal).toHaveLength(2); expect((await intents())[0].status).toBe('completed');
+    });
+
+    it('official SDK negotiates, lists exactly five schemas, executes and replays original-key B', async () => {
+      const sdk = await mcp(), listed = await sdk.listTools();
+      expect(listed.tools.map(t => t.name)).toEqual(['search_products', 'get_product', 'prepare_order', 'get_order', 'cancel_order']);
+      expect(listed.tools.find(t => t.name === 'prepare_order')?.inputSchema.required).toContain('operation_key');
+      const first = await sdk.callTool({ name: 'prepare_order', arguments: input });
+      expect(first.isError).not.toBe(true); expect(first.structuredContent).toMatchObject({ total: money, external_order_id: ' 00/order ', logical_order_id: 'order' });
+      expect((await sdk.callTool({ name: 'prepare_order', arguments: input })).structuredContent).toEqual(first.structuredContent);
+      const changed = await sdk.callTool({ name: 'prepare_order', arguments: { ...input, requested_ttl_seconds: 30 } });
+      expect(changed.isError).toBe(true); expect(JSON.parse((changed.content as any)[0].text).error.code).toBe('idempotency_conflict');
+      expect(journal.map(j => j.body)).toEqual([{ items: input.items, request_key: input.operation_key }, { estimate_id: ' 00/estimate ', request_key: input.operation_key }]);
+      expect([...effects]).toEqual([['/estimate', 1], ['/reserve', 1]]);
+    });
+
+    it.each(['browser', 'agent', 'mcp'].flatMap(channel => ['created', 'pending', 'unknown', 'succeeded'].map(status => [channel, status])))('%s rejects reserve-A reprepare behind %s payment with zero HTTP/intent effects', async (channel, status) => {
+      await seedA();
+      if (status === 'succeeded') await repo.applyVerifiedSuccess(worker, 'order', { attemptId: 'attempt-A', providerPaymentId: 'provider-A', correlation: 'correlation-A', amount: money, evidenceRef: 'synthetic evidence' });
+      else if (status !== 'created') await pool.query('UPDATE payment_attempts SET status=$1 WHERE id=$2', [status, 'attempt-A']);
+      expect((await invoke(channel)).error).toMatchObject({ code: 'state_conflict' });
+      expect(journal).toEqual([]); expect([...effects]).toEqual([]); expect(await intents()).toEqual([]);
+      expect((await repo.readOrder(owner, 'order')).current_version_id).toBe('A');
+      expect((await pool.query('SELECT order_version_id,operation_key,status FROM payment_attempts')).rows).toEqual([{ order_version_id: 'A', operation_key: 'pay-key-A', status }]);
+    });
+
+    it.each(['browser', 'agent', 'mcp'])('%s discards a late reply after edit and cannot retry stale intent into another HTTP effect', async channel => {
+      beforeReply = async path => { if (path === '/reserve') await repo.saveVersion(owner, 'order', (await repo.readOrder(owner, 'order')).revision, version('B')); };
+      expect((await invoke(channel)).error).toMatchObject({ code: 'stale_version' });
+      expect((await repo.readOrder(owner, 'order')).current_version_id).toBe('B');
+      expect((await pool.query('SELECT id FROM order_versions')).rows).toEqual([{ id: 'B' }]);
+      expect((await pool.query('SELECT order_version_id FROM reservations')).rows).toEqual([{ order_version_id: 'B' }]);
+      expect((await intents())[0]).toMatchObject({ status: 'processing', result: null });
+      expect((await pool.query("SELECT status,result FROM operation_steps WHERE step_id='reserve'")).rows).toEqual([{ status: 'processing', result: null }]);
+      expect((await invoke(channel)).error).toMatchObject({ code: 'stale_version' });
+      expect(journal.map(j => j.path)).toEqual(['/estimate', '/reserve']);
+    });
+
+    it.each(['browser', 'agent', 'mcp'])('%s recovers a lost reply through durable store replay with no second reserve effect', async channel => {
+      lostReply = true;
+      expect((await invoke(channel)).error).toMatchObject({ code: 'operation_unknown' });
+      const intent = (await intents())[0]; expect(intent.status).toBe('unknown');
+      const recovered = await invoke(channel);
+      expect(recovered.error).toBeUndefined(); expect(recovered.result).toMatchObject({ version_id: intent.id, total: money });
+      expect(journal.map(j => j.path)).toEqual(['/estimate', '/reserve', '/reserve']);
+      expect([...effects]).toEqual([['/estimate', 1], ['/reserve', 1]]);
+      expect((await intents())[0].status).toBe('completed');
+    });
+
+    it('browser rejects missing/foreign Origin, foreign owner, injected items and stale/unverified cart before HTTP', async () => {
+      expect((await app.inject({ method: 'POST', url: '/api/orders/prepare', headers: { cookie: headers().cookie }, payload: browserBody() })).statusCode).toBe(403);
+      expect((await app.inject({ method: 'POST', url: '/api/orders/prepare', headers: { ...headers(), origin: 'https://foreign.invalid' }, payload: browserBody() })).statusCode).toBe(403);
+      const other = await app.security.repository.create('guest', 3600, 3600);
+      expect((await app.inject({ method: 'POST', url: '/api/orders/prepare', headers: { origin, cookie: `${GUEST_COOKIE}=${other.token}` }, payload: browserBody() })).statusCode).toBe(404);
+      expect((await browser({ ...browserBody(), items: input.items } as any)).json().error.code).toBe('invalid_request');
+      expect((await browser({ ...browserBody(), cart_revision: 1 })).json().error.code).toBe('stale_version');
+      await pool.query("DELETE FROM selected_snapshots WHERE id='selected'");
+      expect((await browser()).json().error.code).toBe('state_conflict');
+      expect(journal).toEqual([]); expect(await intents()).toEqual([]);
+    });
+
+    it('browser cart edit during last HTTP cannot save a stale immutable snapshot', async () => {
+      beforeReply = async path => { if (path === '/reserve') await pool.query("UPDATE carts SET revision=revision+1 WHERE id='cart'"); };
+      const response = await browser(); expect(response.json().error.code).toBe('stale_version');
+      expect((await pool.query('SELECT id FROM order_versions')).rows).toEqual([]);
+      expect((await pool.query('SELECT order_version_id FROM reservations')).rows).toEqual([]);
+      expect((await repo.readOrder(owner, 'order')).current_version_id).toBeNull();
+      expect((await intents())[0].status).toBe('unknown'); expect(journal).toHaveLength(2);
+    });
+
+    it('bound agent callbacks cannot choose a principal or worker tool and lose authority at logout', async () => {
+      await expect(agent.execute('prepare_order', { ...input, principalId: 'other', storeId: 'store' })).rejects.toMatchObject({ code: 'invalid_request' });
+      await expect(agent.execute('deliver_event' as any, {})).rejects.toMatchObject({ code: 'unsupported_capability' });
+      await pool.query("UPDATE guest_sessions SET revoked_at=clock_timestamp() WHERE id='session'");
+      await expect(agent.execute('prepare_order', input)).rejects.toMatchObject({ code: 'unauthenticated' });
+      expect(journal).toEqual([]); expect(await intents()).toEqual([]);
+    });
+
+    it('MCP never accepts a guest cookie, revoked bearer, owner injection or worker effects', async () => {
+      expect((await app.inject({ method: 'POST', url: '/mcp', headers: { cookie: headers().cookie }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } })).statusCode).toBe(401);
+      const sdk = await mcp();
+      for (const [name, args] of [['deliver_event', {}], ['prepare_order', { ...input, owner: 'other' }]] as const) {
+        expect((await sdk.callTool({ name, arguments: args })).isError).toBe(true);
+      }
+      await pool.query('UPDATE mcp_credentials SET revoked_at=clock_timestamp()');
+      await expect(sdk.callTool({ name: 'prepare_order', arguments: input })).rejects.toThrow();
+      expect(journal).toEqual([]); expect(await intents()).toEqual([]);
+    });
+
+    it('browser cancel derives owned external ID and uses the same durable policy', async () => {
+      expect((await browser()).statusCode).toBe(201);
+      const payload = { operation_key: 'browser-cancel', reason: 'buyer request' };
+      const response = await app.inject({ method: 'POST', url: '/api/orders/order/cancel', headers: headers(), payload });
+      expect(response.statusCode).toBe(200); expect(response.json()).toMatchObject({ status: 'canceled', snapshot: { reservation: { status: 'released' } } });
+      expect((await app.inject({ method: 'POST', url: '/api/orders/order/cancel', headers: headers(), payload })).json()).toEqual(response.json());
+      expect(journal.filter(j => j.path === '/cancel').map(j => j.body)).toEqual([{ external_order_id: ' 00/order ', reason: 'buyer request', request_key: 'browser-cancel' }]);
+      expect((await pool.query('SELECT status FROM reservations')).rows).toEqual([{ status: 'released' }]);
+    });
+
+    it('discovered module can execute trusted mounted bindings; missing/inactive bindings fail before HTTP', async () => {
+      await start('absent'); expect((await browser()).json().error.code).toBe('dependency_unavailable');
+      expect(journal).toEqual([]); expect(await intents()).toEqual([]);
+      await start('mount'); expect((await browser()).statusCode).toBe(201); expect(journal).toHaveLength(2);
+      await pool.query("UPDATE integration_versions SET status='rejected' WHERE id='integration'");
+      expect((await browser()).json().error.code).toBe('dependency_unavailable'); expect(journal).toHaveLength(2);
+    });
+  });
+
 });
