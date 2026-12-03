@@ -1,7 +1,7 @@
 {
   "task": "T03",
-  "recordedAt": "2026-12-03T21:35:17Z",
-  "implementationRevision": "10bf32ed4f0c80618bb2cd82f0c4cd7d2b274099",
+  "recordedAt": "2026-12-03T21:42:20Z",
+  "implementationRevision": "b40c11f8a5b4ff502780a63ccdd9090ba4c35fee",
   "status": "open",
   "requirement": "R04",
   "requirementStatus": "blocker",
@@ -16,7 +16,7 @@
     "Actual tools/list schema and tools/call create_payment input/result/traces",
     "Correlation, repeat idempotency, lost-response recovery and one-effect observation",
     "Actual SDK/transport/proxy retry boundaries",
-    "Authenticated status and successful mapped MCP partial/full refund reads with payment links, exact Money, separate statuses, pagination completeness and missed-notification recovery",
+    "Successful mapped MCP status/recovery reads returning correlated identity/Money/status, authentication evidence, and successful mapped MCP partial/full refund reads with payment links, exact Money, separate statuses, pagination completeness and missed-notification recovery",
     "Authentic/fake/mismatched callback observations with no forged verified snapshot",
     "Provider payment expiry distinct from store reservation expiry",
     "Actual reviewed tool/field/authentication mapping and bound adapter"
@@ -41,8 +41,8 @@
   "localChecks": {
     "validate": "pass",
     "component": "pass",
-    "componentTests": 97,
-    "ownedPaymentTests": 78,
+    "componentTests": 109,
+    "ownedPaymentTests": 90,
     "environment": "configured pinned Node24 check image; task-owned dependency volume for focused, validate and component runs",
     "details": "docs/evidence/payment/local-checks.md"
   },
