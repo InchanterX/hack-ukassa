@@ -29,6 +29,7 @@ function resolveSchema(schema: any, document: any, tick: Tick, trail: string[] =
   tick();
   if (!schema || typeof schema !== 'object' || Array.isArray(schema)) throw new ProofError('Unprovable schema');
   for (const k of Object.keys(schema)) if (!allowed.has(k)) throw new ProofError('Unsupported schema keyword');
+  if (schema.oneOf && schema.anyOf) throw new ProofError('Conjoined unions are unsupported');
   if (schema.$ref !== undefined) {
     if (typeof schema.$ref !== 'string' || !schema.$ref.startsWith('#/')) throw new ProofError('Only local schema references are supported');
     if (trail.includes(schema.$ref)) throw new ProofError('Cyclic schema reference');
@@ -46,10 +47,31 @@ function resolveSchema(schema: any, document: any, tick: Tick, trail: string[] =
 export function finite(s: Schema): any[] | undefined { return own(s, 'const') ? [s.const] : s.enum; }
 function merge(a: Schema, b: Schema): Schema {
   const out = { ...a, ...b };
-  if (a.type && b.type && a.type !== b.type) throw new ProofError('Conflicting schema types');
+  const annotations = new Set(['title', 'description', 'default', 'examples', 'example', 'deprecated', 'readOnly', 'writeOnly']);
+  const merged = new Set(['type', 'properties', 'required', 'enum', 'const', 'additionalProperties', 'items']);
+  const minima = new Set(['minimum', 'exclusiveMinimum', 'minLength', 'minItems', 'minProperties']);
+  const maxima = new Set(['maximum', 'exclusiveMaximum', 'maxLength', 'maxItems', 'maxProperties']);
+  for (const k of Object.keys(a)) if (own(b, k) && JSON.stringify(a[k]) !== JSON.stringify(b[k]) && !annotations.has(k) && !merged.has(k)) {
+    if (minima.has(k)) out[k] = Math.max(a[k], b[k]);
+    else if (maxima.has(k)) out[k] = Math.min(a[k], b[k]);
+    else if (k === 'uniqueItems') out[k] = a[k] || b[k];
+    else throw new ProofError('Unsupported intersected schema constraints');
+  }
+  if (a.type && b.type && JSON.stringify(a.type) !== JSON.stringify(b.type)) throw new ProofError('Conflicting schema types');
+  for (const [closed, other] of [[a, b], [b, a]]) if (closed.additionalProperties === false && Object.keys(other.properties ?? {}).some(k => !own(closed.properties ?? {}, k))) throw new ProofError('AllOf introduces fields forbidden by a closed schema');
   if (a.properties || b.properties) {
     out.properties = { ...a.properties };
-    for (const [k, s] of Object.entries(b.properties ?? {})) out.properties[k] = out.properties[k] ? merge(out.properties[k], s as Schema) : s;
+    for (const [k, s] of Object.entries(b.properties ?? {})) {
+      Object.defineProperty(out.properties, k, { value: own(out.properties, k) ? merge(out.properties[k], s as Schema) : s, enumerable: true, writable: true, configurable: true });
+    }
+  }
+  for (const k of ['additionalProperties', 'items']) {
+    if (a[k] !== undefined && b[k] !== undefined) {
+      if (a[k] === false || b[k] === false) out[k] = false;
+      else if (a[k] === true) out[k] = b[k];
+      else if (b[k] === true) out[k] = a[k];
+      else out[k] = merge(a[k], b[k]);
+    }
   }
   out.required = [...new Set([...(a.required ?? []), ...(b.required ?? [])])];
   if (finite(a) && finite(b)) {
@@ -61,9 +83,16 @@ function merge(a: Schema, b: Schema): Schema {
 /** Expand finite variants while retaining outcome/reservation correlation. */
 export function variants(schema: Schema, tick: Tick): Schema[] {
   tick();
-  const { oneOf, anyOf, allOf, ...base } = schema;
-  let result: Schema[] = oneOf || anyOf ? (oneOf ?? anyOf).flatMap((s: Schema) => variants(merge(base, s), tick)) : [base];
-  for (const clause of allOf ?? []) {
+  const { oneOf, anyOf, allOf, if: condition, then, else: otherwise, ...base } = schema;
+  const groups: Schema[][] | undefined = oneOf?.map((s: Schema) => variants(merge(base, s), tick));
+  if (groups && groups.reduce((n, group) => n + group.length, 0) > 128) throw new ProofError('Schema branch limit exceeded');
+  if (groups) for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) {
+    tick();
+    if (!groups[i].every(a => groups[j].every(b => disjoint(a, b, tick)))) throw new ProofError('OneOf branch exclusivity is not proven');
+  }
+  let result: Schema[] = groups ? groups.flat() : anyOf ? anyOf.flatMap((s: Schema) => variants(merge(base, s), tick)) : [base];
+  const clauses = [...(condition ? [{ if: condition, then: then ?? {}, else: otherwise ?? {} }] : []), ...(allOf ?? [])];
+  for (const clause of clauses) {
     tick();
     if (clause.if) {
       const entries = Object.entries(clause.if.properties ?? {});
@@ -84,6 +113,26 @@ export function variants(schema: Schema, tick: Tick): Schema[] {
   }
   if (result.length > 128) throw new ProofError('Schema branch limit exceeded');
   return result;
+}
+function disjoint(a: Schema, b: Schema, tick: Tick): boolean {
+  const scalar = (v: unknown) => v === null || ['string', 'number', 'boolean'].includes(typeof v);
+  const separated = (x: Schema, y: Schema) => {
+    const xv = finite(x), yv = finite(y);
+    if (!xv?.length || !yv?.length) return false;
+    const values = new Set<unknown>();
+    for (const v of yv) { tick(); if (!scalar(v)) return false; values.add(v); }
+    for (const v of xv) { tick(); if (!scalar(v) || values.has(v)) return false; }
+    return true;
+  };
+  if (separated(a, b)) return true;
+  try {
+    const at = types(a).map(t => t === 'integer' ? 'number' : t), bt = types(b).map(t => t === 'integer' ? 'number' : t);
+    if (!at.some(t => bt.includes(t))) return true;
+    if (at.length === 1 && at[0] === 'object' && bt.length === 1 && bt[0] === 'object') {
+      return (a.required ?? []).some((k: string) => { tick(); return (b.required ?? []).includes(k) && own(a.properties ?? {}, k) && own(b.properties ?? {}, k) && separated(a.properties[k], b.properties[k]); });
+    }
+  } catch (error) { if (!(error instanceof ProofError)) throw error; }
+  return false;
 }
 function types(s: Schema): string[] {
   if (s.type) return Array.isArray(s.type) ? s.type : [s.type];
@@ -112,11 +161,15 @@ export function compatible(source: Schema, target: Schema, tick: Tick): void {
 function simpleCompatible(s: Schema, t: Schema, tick: Tick): void {
   tick();
   if (Object.keys(t).every(k => ['title', 'description', 'default', 'examples', 'example'].includes(k))) return;
-  // Literal values are independently validated by AJV by the caller; prove constraints here too.
+  // Literal values carry finite schemas; their constraints still require proof.
   const st = types(s), tt = types(t);
   if (st.some(v => !tt.includes(v) && !(v === 'integer' && tt.includes('number')))) throw new ProofError('Incompatible type');
   const sv = finite(s), tv = finite(t);
-  if (tv && (!sv || sv.some(v => !tv.some(w => JSON.stringify(v) === JSON.stringify(w))))) throw new ProofError('Unproven enum mapping');
+  if (tv) {
+    if (!sv) throw new ProofError('Unproven enum mapping');
+    const values = new Set(tv.map(v => { tick(); return JSON.stringify(v); }));
+    for (const v of sv) { tick(); if (!values.has(JSON.stringify(v))) throw new ProofError('Unproven enum mapping'); }
+  }
   for (const key of ['minimum', 'exclusiveMinimum', 'minLength', 'minItems', 'minProperties']) if (t[key] !== undefined && (s[key] === undefined || s[key] < t[key])) {
     if (!sv || sv.some(v => key === 'minimum' ? v < t[key] : key === 'exclusiveMinimum' ? v <= t[key] : (typeof v === 'string' || Array.isArray(v)) ? v.length < t[key] : Object.keys(v).length < t[key])) throw new ProofError('Unproven minimum');
   }
@@ -132,6 +185,12 @@ function simpleCompatible(s: Schema, t: Schema, tick: Tick): void {
       const dest = Object.hasOwn(t.properties ?? {}, k) ? t.properties[k] : t.additionalProperties;
       if (dest === false || dest === undefined && t.additionalProperties === false) throw new ProofError('Unknown field');
       if (dest && typeof dest === 'object') compatible(v as Schema, dest, tick);
+    }
+    if (s.additionalProperties !== false) {
+      for (const [k, dest] of Object.entries(t.properties ?? {})) if (!own(s.properties ?? {}, k)) {
+        if (!s.additionalProperties || s.additionalProperties === true) throw new ProofError('Unproven optional field type');
+        compatible(s.additionalProperties, dest as Schema, tick);
+      }
     }
     if (t.additionalProperties === false && s.additionalProperties !== false) throw new ProofError('Unknown additional fields');
     if (t.additionalProperties && typeof t.additionalProperties === 'object' && s.additionalProperties !== false) {

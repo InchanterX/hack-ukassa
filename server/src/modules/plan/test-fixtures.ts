@@ -3,15 +3,15 @@ import { sha256 } from './index.js';
 import type { ValidationContext } from './types.js';
 export const tools = JSON.parse(readFileSync(new URL('../../../../contracts/store-tools.schema.json', import.meta.url), 'utf8'));
 export const copy = <T>(v: T): T => structuredClone(v);
-export const obj = (properties: Record<string, any>, required = Object.keys(properties)) => ({ type: 'object', additionalProperties: false, properties, required });
+export const obj = (properties: Record<string, any>, required = Object.keys(properties)) => ({ type: 'object', additionalProperties: false, properties: JSON.parse(JSON.stringify(properties)), required });
 export const str = { type: 'string', minLength: 1 };
 export const stepRef = (path = '') => ({ source: 'step', step_id: 'read', path });
 export const original = { source: 'context', name: 'operation_key' };
 export function fixture() {
-  const api: any = { openapi: '3.1.0', info: { title: 'Synthetic store', version: '1' }, paths: {
+  const api: any = JSON.parse(JSON.stringify({ openapi: '3.1.0', info: { title: 'Synthetic store', version: '1' }, paths: {
     '/products/{id}': { get: { operationId: 'detail', parameters: [{ name: 'id', in: 'path', required: true, schema: str }], responses: { '200': { content: { 'application/json': { schema: { $ref: '#/components/schemas/ProductOutput' } } } } } } },
     '/events': { post: { operationId: 'event', parameters: [{ name: 'Idempotency-Key', in: 'header', required: true, schema: str }], requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/BusinessEvent' } } } }, responses: { '200': { content: { 'application/json': { schema: obj({ payment: { $ref: '#/components/schemas/BusinessAck' }, refund: { $ref: '#/components/schemas/RefundAck' } }) } } } } } },
-  }, components: { schemas: copy(tools.$defs) } };
+  }, components: { schemas: copy(tools.$defs) } }));
   // Use OpenAPI-local references, distinct from the normalized schema document.
   const rewrite = (v: any) => { if (!v || typeof v !== 'object') return; for (const [k, item] of Object.entries(v)) { if (k === '$ref') v[k] = (item as string).replace('#/$defs/', '#/components/schemas/'); else rewrite(item); } };
   rewrite(api);

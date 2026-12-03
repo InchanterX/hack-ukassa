@@ -81,9 +81,9 @@ function binding(step: Step, op: HttpOperation, context: ValidationContext): Ste
     if (!op.body || !Object.hasOwn(op.body.properties ?? {}, field)) throw new ProofError('Unknown idempotency body field');
     if (!request.body) request.body = objectExpr({});
     if (request.body.source !== 'object') throw new ProofError('Body binding requires explicit object mapping');
-    const prior = request.body.fields[field];
+    const prior = Object.hasOwn(request.body.fields, field) ? request.body.fields[field] : undefined;
     if (prior && !isOriginal(prior)) throw new ProofError('False idempotency request binding');
-    request.body.fields[field] = b.value;
+    Object.defineProperty(request.body.fields, field, { value: b.value, enumerable: true, writable: true, configurable: true });
   } else {
     const target = b.location === 'header' ? op.headerSchema : op.querySchema;
     if (!Object.hasOwn(target.properties, field)) throw new ProofError('Unknown idempotency parameter');
@@ -92,7 +92,7 @@ function binding(step: Step, op: HttpOperation, context: ValidationContext): Ste
     const entries = Object.entries(fields).filter(([k]) => (b.location === 'header' ? k.toLowerCase() : k) === field);
     if (entries.length > 1 || entries.some(([, v]) => !isOriginal(v))) throw new ProofError('False idempotency request binding');
     for (const [k] of entries) delete fields[k];
-    fields[field] = b.value; request[key] = fields;
+    Object.defineProperty(fields, field, { value: b.value, enumerable: true, writable: true, configurable: true }); request[key] = fields;
   }
   return request;
 }

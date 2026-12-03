@@ -79,7 +79,8 @@ Executor destinations and source fetching still require the network owner's
 allowlist/DNS/redirect policy. No network permissions derive from this module.
 
 Schema proof supports local acyclic refs, objects/arrays/scalars, constrained
-enums/consts, unions and finite one-property const conditional branches. It
+enums/consts, unions with proven oneOf exclusivity, intersections of supported
+constraints, and finite one-property const conditional branches. It
 retains outcome/reservation correlation through nested object branches. Every
 possible documented success response must normalize correctly. Unsupported
 schema constructs or constraints that cannot be proven fail closed, including
