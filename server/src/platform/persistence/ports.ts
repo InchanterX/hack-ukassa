@@ -34,7 +34,7 @@ export interface IntentInput {
 export interface Intent {
   id: string; logical_order_id: string; order_version_id: string | null; reservation_version_id: string | null;
   revision: string; fence: string; status: IntentState; result: unknown;
-  args_fingerprint: string;
+  args_fingerprint: string; scope: IntentInput['scope']; mutates: boolean;
 }
 export interface IntentToken { id: string; revision: string; fence: string }
 export interface VerifiedPayment {

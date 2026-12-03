@@ -4,7 +4,7 @@ import { DomainError } from '../../domain/errors.js';
 import { externalId, checkOrderMoney, Money } from '../../domain/money.js';
 import { fingerprint } from '../../domain/fingerprint.js';
 import type { Attempt, AttemptInput, Intent, IntentInput, IntentToken, LogicalOrder, OrderContext, OwnerContext, PersistencePort, VersionInput, VerifiedPayment, VerifiedRefund, JobTable, ServiceContext, Lease, PaymentAck, RefundAck } from './ports.js';
-import { requireRevision, transaction, withLogicalOrder } from './transaction.js';
+import { requireOwnerContext, requireRevision, transaction, withLogicalOrder } from './transaction.js';
 import { claimJobs, retryJob, acknowledgeEvent, finishReconciliationJob } from './jobs.js';
 
 interface VersionRow {
@@ -39,16 +39,19 @@ async function barrier(client: PoolClient, orderId: string, versionId?: string):
 export class PostgresPersistence implements PersistencePort {
   constructor(private readonly pool: Pool) {}
   async createOrder(ctx: OwnerContext, orderId: string, conversationId?: string): Promise<LogicalOrder> {
+    requireOwnerContext(ctx);
     return transaction(this.pool, async client => (await client.query<LogicalOrder>(
       'INSERT INTO logical_orders(id,store_id,principal_id,conversation_id) VALUES ($1,$2,$3,$4) RETURNING *',
       [orderId, ctx.storeId, ctx.principalId, conversationId ?? null])).rows[0]);
   }
   async readOrder(ctx: OwnerContext, orderId: string): Promise<LogicalOrder> {
+    requireOwnerContext(ctx);
     const row = (await this.pool.query<LogicalOrder>('SELECT * FROM logical_orders WHERE id=$1 AND store_id=$2 AND principal_id=$3', [orderId, ctx.storeId, ctx.principalId])).rows[0];
     if (!row) throw new DomainError('not_found');
     return row;
   }
   async saveVersion(ctx: OwnerContext, orderId: string, revision: string, v: VersionInput): Promise<LogicalOrder> {
+    requireOwnerContext(ctx);
     const amount = checkOrderMoney(v.lines, v.total, v.charges);
     externalId(v.externalOrderId); externalId(v.reservationId);
     return withLogicalOrder(this.pool, ctx, orderId, async (client, order) => {
@@ -64,6 +67,7 @@ export class PostgresPersistence implements PersistencePort {
     });
   }
   async confirmVersion(ctx: OwnerContext, orderId: string, revision: string, versionId: string, digest: string): Promise<void> {
+    requireOwnerContext(ctx);
     await withLogicalOrder(this.pool, ctx, orderId, async (client, order) => {
       requireRevision(order, revision);
       const version = await versionRow(client, orderId, versionId);
@@ -74,6 +78,7 @@ export class PostgresPersistence implements PersistencePort {
     });
   }
   async beginAttempt(ctx: OwnerContext, orderId: string, input: AttemptInput): Promise<{ attempt: Attempt; inserted: boolean }> {
+    requireOwnerContext(ctx);
     const amount = Money.fromJSON(input.total);
     if (!Number.isSafeInteger(input.minimumReserveMs) || input.minimumReserveMs < 0) throw new DomainError('reservation_invalid');
     return withLogicalOrder(this.pool, ctx, orderId, async (client, order) => {
@@ -104,11 +109,12 @@ export class PostgresPersistence implements PersistencePort {
     });
   }
   async prepareIntent(ctx: OwnerContext, orderId: string, input: IntentInput): Promise<{ intent: Intent; inserted: boolean }> {
+    requireOwnerContext(ctx);
     return withLogicalOrder(this.pool, ctx, orderId, async (client, order) => {
       const previous = (await client.query<Intent>(`SELECT * FROM operation_intents WHERE store_id=$1 AND integration_version_id=$2 AND tool=$3 AND operation_key=$4`, [ctx.storeId, input.integrationVersionId, input.tool, input.operationKey])).rows[0];
       if (previous) {
         if (previous.logical_order_id !== orderId || previous.args_fingerprint !== input.argsFingerprint || previous.order_version_id !== (input.versionId ?? null)
-          || previous.reservation_version_id !== (input.reservationVersionId ?? null)) throw new DomainError('idempotency_conflict');
+          || previous.reservation_version_id !== (input.reservationVersionId ?? null) || previous.scope !== input.scope || previous.mutates !== input.mutates) throw new DomainError('idempotency_conflict');
         return { intent: previous, inserted: false };
       }
       requireRevision(order, input.revision);
@@ -186,9 +192,10 @@ export class PostgresPersistence implements PersistencePort {
         await client.query(`INSERT INTO refunds(id,logical_order_id,payment_attempt_id,store_id,provider,provider_refund_id,amount_minor,currency,status,evidence_ref,provider_occurred_at)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [verified.id, orderId, attempt.id, ctx.storeId, attempt.provider, verified.providerRefundId, amount.minor.toString(), amount.currency, verified.status, verified.evidenceRef, verified.providerOccurredAt ?? null]);
       }
+      const refundId = previous?.id ?? verified.id;
+      await client.query("INSERT INTO reconciliation_jobs(id,logical_order_id,payment_attempt_id,refund_id,kind) VALUES ($1,$2,$3,$4,'refund') ON CONFLICT DO NOTHING", [randomUUID(), orderId, attempt.id, refundId]);
       if (verified.status !== 'succeeded') return;
       const version = await versionRow(client, orderId, attempt.order_version_id);
-      const refundId = previous?.id ?? verified.id;
       const eventId = randomUUID();
       const payload = { event_id: eventId, type: 'refund.succeeded', local_order_id: orderId, logical_order_id: orderId,
         order_version_id: version.id, external_order_id: version.external_order_id, payment_id: attempt.provider_payment_id,

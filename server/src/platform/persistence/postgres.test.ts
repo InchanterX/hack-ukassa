@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createConnection, createServer, type AddressInfo, type Socket } from 'node:net';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { PostgresPersistence } from './repository.js';
@@ -123,6 +124,10 @@ describe('PostgreSQL durable state contracts', () => {
     try { await expect(insertAttempt(client, 'wrong','order','X')).rejects.toMatchObject({ code:'23503' }); } finally { client.release(); }
     await expect(repo.prepareIntent(owner, 'order', { ...intent('wrong-intent'), versionId:'X' })).rejects.toMatchObject({ code:'state_conflict' });
     await expect(repo.prepareIntent(owner, 'order', { ...intent('wrong-reserve'), reservationVersionId:'X' })).rejects.toMatchObject({ code:'state_conflict' });
+    await expect(repo.saveVersion(worker as unknown as OwnerContext,'order','1',version('worker-edit'))).rejects.toMatchObject({code:'not_found'});
+    await expect(repo.saveVersion({ ...owner, principalId:undefined as unknown as string },'order','1',version('invalid-context'))).rejects.toMatchObject({code:'not_found'});
+    await expect(withLogicalOrder(pool,{ ...owner, kind:'invalid' as 'owner' },'order',async () => undefined)).rejects.toMatchObject({code:'not_found'});
+    await expect(repo.claim(owner as unknown as ServiceContext,'outbox',1,60000)).rejects.toMatchObject({code:'not_found'});
     await expect(repo.readOrder({ ...owner, principalId:'other' }, 'order')).rejects.toMatchObject({ code:'not_found' });
     await expect(repo.beginAttempt({ ...owner, storeId:'other-store' }, 'order', begin('foreign'))).rejects.toMatchObject({ code:'not_found' });
     await expect(repo.applyVerifiedSuccess({ ...worker, storeId:'other-store' }, 'order', { attemptId:'none',providerPaymentId:'x',correlation:'x',amount:money('1000'),evidenceRef:'x' })).rejects.toMatchObject({ code:'not_found' });
@@ -261,6 +266,7 @@ describe('PostgreSQL durable state contracts', () => {
       const [old] = await repo.claim(worker,'outbox',10,60000);
       expect(old.logicalOrderId).toBe('order');
       await pool.query("UPDATE outbox SET lease_until='2000-01-01' WHERE event_id=$1",[old.id]);
+      await expect(repo.acknowledge(worker,old,{event_id:old.id,result:'processed',fulfillment_outcome:'fulfilled',reservation_status:'committed'})).rejects.toMatchObject({code:'state_conflict'});
       const [fresh] = await repo.claim(worker,'outbox',10,60000);
       expect(fresh.id).toBe(old.id); expect(BigInt(fresh.leaseToken)).toBe(BigInt(old.leaseToken)+1n);
       const ack = {event_id:fresh.id,result:'already_processed' as const,fulfillment_outcome:'fulfilled' as const,reservation_status:'committed' as const};
@@ -274,7 +280,7 @@ describe('PostgreSQL durable state contracts', () => {
     } finally { await lock.query('ROLLBACK'); lock.release(); }
   });
 
-  it('separates retryable outage, malformed ack, terminal refusal and refund-only delivery', async () => {
+  it.each(['released','expired'] as const)('separates retryable outage, malformed ack, terminal refusal (%s) and refund-only delivery', async refusalStatus => {
     await successful();
     const [lease] = await repo.claim(worker,'outbox',1,60000);
     await repo.retry(worker,'outbox',lease,new Date('2000-01-01'),'upstream_timeout');
@@ -283,7 +289,8 @@ describe('PostgreSQL durable state contracts', () => {
     expect(retry.id).toBe(lease.id); expect(retry.payload).toEqual(lease.payload);
     await expect(repo.acknowledge(worker,retry,{event_id:retry.id,result:'processed'})).rejects.toMatchObject({code:'state_conflict'});
     await expect(repo.acknowledge(worker,retry,{event_id:retry.id,result:'processed',fulfillment_outcome:'fulfilled',reservation_status:'released'})).rejects.toMatchObject({code:'state_conflict'});
-    const refusal = {event_id:retry.id,result:'processed' as const,fulfillment_outcome:'cannot_fulfill' as const,reservation_status:'expired' as const,reason:'Store explicitly cannot fulfill the original reserve'};
+    await expect(repo.acknowledge(worker,retry,{event_id:retry.id,result:'processed',fulfillment_outcome:'cannot_fulfill',reservation_status:refusalStatus})).rejects.toMatchObject({code:'state_conflict'});
+    const refusal = {event_id:retry.id,result:'processed' as const,fulfillment_outcome:'cannot_fulfill' as const,reservation_status:refusalStatus,reason:'Store explicitly cannot fulfill the original reserve'};
     await repo.acknowledge(worker,retry,refusal);
     expect(await repo.readOrder(owner,'order')).toMatchObject({status:'requires_review',paid_version_id:'A'});
     expect((await pool.query('SELECT status FROM payment_attempts')).rows[0].status).toBe('succeeded');
@@ -293,12 +300,94 @@ describe('PostgreSQL durable state contracts', () => {
     await expect(repo.acknowledge(worker,refundLease,{...refusal,event_id:refundLease.id})).rejects.toMatchObject({code:'state_conflict'});
     await repo.acknowledge(worker,refundLease,{event_id:refundLease.id,result:'already_processed'});
     expect(await repo.readOrder(owner,'order')).toMatchObject({status:'requires_review'});
-    expect((await pool.query('SELECT status FROM reservations')).rows[0].status).toBe('expired');
+    expect((await pool.query('SELECT status FROM reservations')).rows[0].status).toBe(refusalStatus);
     expect(await repo.claim(worker,'outbox',10,60000)).toEqual([]);
     const [job] = await repo.claim(worker,'reconciliation_jobs',1,60000);
     expect(job.payload).toEqual({attemptId:'attempt',refundId:null,kind:'payment'});
     await repo.finishReconciliation(worker,job,{verified:true});
-    expect((await pool.query('SELECT status,result FROM reconciliation_jobs')).rows[0]).toEqual({status:'delivered',result:{verified:true}});
+    expect((await pool.query('SELECT status,result FROM reconciliation_jobs WHERE id=$1',[job.id])).rows[0]).toEqual({status:'delivered',result:{verified:true}});
+  });
+
+
+  it('retries a failed database handshake before acquiring the real PostgreSQL migration lock', async () => {
+    const target = new URL(connectionString);
+    let connections = 0;
+    const sockets = new Set<Socket>();
+    const proxy = createServer(socket => {
+      sockets.add(socket); socket.once('close', () => sockets.delete(socket));
+      if (++connections === 1) { socket.destroy(); return; } // deliberate transient readiness fault
+      const upstream = createConnection({host:target.hostname,port:Number(target.port || 5432)});
+      sockets.add(upstream); upstream.once('close', () => sockets.delete(upstream));
+      socket.on('error', () => upstream.destroy()); upstream.on('error', () => socket.destroy());
+      socket.pipe(upstream); upstream.pipe(socket);
+    });
+    await new Promise<void>(resolve => proxy.listen(0,'127.0.0.1',resolve));
+    const forwarded = new URL(connectionString);
+    forwarded.hostname = '127.0.0.1'; forwarded.port = String((proxy.address() as AddressInfo).port);
+    try {
+      await runMigrations({connectionString:forwarded.href,schema,timeoutMs:5000,retryMs:1});
+      expect(connections).toBeGreaterThanOrEqual(2);
+      expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('4');
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve,reject) => proxy.close(error => error ? reject(error) : resolve()));
+    }
+  });
+
+  it('rolls back failed migration DDL/markers and releases the advisory lock', async () => {
+    for (let attempt=0;attempt<2;attempt++) {
+      await expect(runMigrations({connectionString,schema,directory:new URL('./fixtures/failing/',import.meta.url)})).rejects.toMatchObject({code:'22012'});
+      expect((await pool.query("SELECT to_regclass('must_roll_back') AS table_name")).rows[0].table_name).toBeNull();
+      expect((await pool.query("SELECT count(*) FROM schema_migrations WHERE name='9999_injected_failure.sql'")).rows[0].count).toBe('0');
+    }
+    await runMigrations({connectionString,schema});
+  });
+
+  it.each(['pending','unknown'] as const)('retains the %s barrier until verified cancellation/failure and full revalidation', async status => {
+    await prepared(); await repo.beginAttempt(owner,'order',begin('attempt'));
+    await pool.query('UPDATE payment_attempts SET status=$1 WHERE id=$2',[status,'attempt']);
+    await repo.saveVersion(owner,'order','1',version('B'));
+    await repo.confirmVersion(owner,'order','2','B','fingerprint/B');
+    await expect(repo.beginAttempt(owner,'order',begin('B-attempt','B','2'))).rejects.toMatchObject({code:'state_conflict'});
+    await expect(pool.query("UPDATE payment_attempts SET status='failed_to_create' WHERE id='attempt'")).rejects.toMatchObject({code:'23514'});
+    await pool.query("UPDATE payment_attempts SET status='canceled',evidence_ref='verified/provider-canceled' WHERE id='attempt'");
+    await expect(repo.beginAttempt(owner,'order',{...begin('B-attempt','B','2'),fingerprint:'stale'})).rejects.toMatchObject({code:'stale_version'});
+    expect((await repo.beginAttempt(owner,'order',begin('B-attempt','B','2'))).inserted).toBe(true);
+    await pool.query("UPDATE payment_attempts SET status='failed_to_create',evidence_ref='verified/not-created' WHERE id='B-attempt'");
+    expect((await repo.beginAttempt(owner,'order',begin('next-attempt','B','2'))).inserted).toBe(true);
+    expect((await pool.query('SELECT status FROM payment_attempts ORDER BY created_at,id')).rows.map(r=>r.status)).toEqual(['canceled','failed_to_create','created']);
+  });
+
+  it('enforces unique provider/event/scoped keys and immutable fingerprints in PostgreSQL', async () => {
+    await successful(); await prepared('second','B');
+    await repo.beginAttempt(owner,'second',begin('second-attempt','B'));
+    await expect(repo.applyVerifiedSuccess(worker,'second',{attemptId:'second-attempt',providerPaymentId:' 000/pay/attempt ',correlation:'correlation/second-attempt',amount:money('1000'),evidenceRef:'verified'})).rejects.toMatchObject({code:'idempotency_conflict'});
+    expect((await repo.readOrder(owner,'second')).paid_version_id).toBeNull();
+    expect((await pool.query("SELECT status FROM payment_attempts WHERE id='second-attempt'")).rows[0].status).toBe('created');
+    await expect(pool.query('INSERT INTO outbox SELECT * FROM outbox')).rejects.toMatchObject({code:'23505'});
+    await expect(pool.query("UPDATE payment_attempts SET args_fingerprint='changed' WHERE id='attempt'")).rejects.toMatchObject({code:'23514'});
+    await expect(pool.query("UPDATE integration_versions SET plan='{}',plan_digest='different'")).rejects.toMatchObject({code:'23514'});
+    await expect(repo.beginAttempt(owner,'second',{...begin('different','B'),operationKey:'key/attempt'})).rejects.toMatchObject({code:'idempotency_conflict'});
+    await prepared('third','C');
+    const {intent: first} = await repo.prepareIntent(owner,'third',{...intent('scoped'),versionId:'C',reservationVersionId:'C'});
+    await expect(pool.query("UPDATE operation_intents SET args_fingerprint='changed' WHERE id=$1",[first.id])).rejects.toMatchObject({code:'23514'});
+    await expect(repo.prepareIntent(owner,'third',{...intent('scoped'),versionId:'C',reservationVersionId:'C',mutates:false})).rejects.toMatchObject({code:'idempotency_conflict'});
+    await expect(repo.prepareIntent(owner,'second',{...intent('scoped'),versionId:'B',reservationVersionId:'B'})).rejects.toMatchObject({code:'idempotency_conflict'});
+    await repo.applyVerifiedRefund(worker,'order',{id:'R',attemptId:'attempt',providerRefundId:'opaque-refund',amount:money('100'),status:'succeeded',evidenceRef:'verified'});
+    await expect(pool.query("INSERT INTO refunds(id,logical_order_id,payment_attempt_id,store_id,provider,provider_refund_id,amount_minor,currency,status,evidence_ref) VALUES ('duplicate','order','attempt','store','verified-test-provider','opaque-refund',100,'RUB','pending','verified')")).rejects.toMatchObject({code:'23505'});
+  });
+
+  it('does not count pending/canceled refunds toward captured funds and schedules durable refund jobs', async () => {
+    await successful();
+    const refund = (id:string,status:'pending'|'canceled'|'succeeded') => ({id,attemptId:'attempt',providerRefundId:id,amount:money('1000'),status,evidenceRef:'verified'});
+    await repo.applyVerifiedRefund(worker,'order',refund('pending','pending'));
+    await repo.applyVerifiedRefund(worker,'order',refund('canceled','canceled'));
+    await repo.applyVerifiedRefund(worker,'order',refund('full','succeeded'));
+    expect((await pool.query("SELECT sum(amount_minor) AS total FROM refunds WHERE status='succeeded'")).rows[0].total).toBe('1000');
+    expect((await pool.query("SELECT refund_id FROM reconciliation_jobs WHERE kind='refund' ORDER BY refund_id")).rows.map(r=>r.refund_id)).toEqual(['canceled','full','pending']);
+    expect((await pool.query("SELECT count(*) FROM outbox WHERE type='refund.succeeded'")).rows[0].count).toBe('1');
+    await expect(repo.applyVerifiedRefund(worker,'order',refund('pending','succeeded'))).rejects.toMatchObject({code:'state_conflict'});
+    expect((await pool.query("SELECT status FROM refunds WHERE id='pending'")).rows[0].status).toBe('pending');
   });
 
   it('guards lower-level SQL callers and rolls back arbitrary SQL-only guard failures', async () => {
