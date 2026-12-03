@@ -1,7 +1,7 @@
 {
   "task": "T03",
-  "recordedAt": "2026-12-03T21:53:21Z",
-  "implementationRevision": "763cb802c02313ef42e24c33281be4ad8d6f94ca",
+  "recordedAt": "2026-12-03T22:04:36Z",
+  "implementationRevision": "eed63f9f20bdf34913612ec6712534b0681bb608",
   "status": "open",
   "requirement": "R04",
   "requirementStatus": "blocker",
@@ -18,7 +18,7 @@
     "Actual SDK/transport/proxy retry boundaries",
     "Successful mapped MCP status/recovery reads returning correlated identity/Money/status, authentication evidence, and successful mapped MCP partial/full refund reads with payment links, exact Money, separate statuses, pagination completeness and missed-notification recovery",
     "Authentic/fake/mismatched callback observations with no forged verified snapshot",
-    "Provider payment expiry distinct from store reservation expiry",
+    "Actual correlated MCP create/status result with returned ID/correlation/Money/status/payment expiry plus independently sourced store reservation deadline and verified expiry semantics",
     "Actual reviewed tool/field/authentication mapping and bound adapter"
   ],
   "kubernetesSecretAccessAssumed": false,
@@ -41,8 +41,8 @@
   "localChecks": {
     "validate": "pass",
     "component": "pass",
-    "componentTests": 135,
-    "ownedPaymentTests": 116,
+    "componentTests": 150,
+    "ownedPaymentTests": 131,
     "environment": "configured pinned Node24 check image; task-owned dependency volume for focused, validate and component runs",
     "details": "docs/evidence/payment/local-checks.md"
   },

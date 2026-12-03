@@ -13,7 +13,7 @@ component tests, checksums and screenshots cannot satisfy that prerequisite.
 
 ## Available implementation
 
-Implementation revision: `763cb802c02313ef42e24c33281be4ad8d6f94ca`.
+Implementation revision: `eed63f9f20bdf34913612ec6712534b0681bb608`.
 
 - `scripts/payment-probe/probe.mjs` supports an operator-run or authorized-runner
   capture using an explicit HTTPS/test profile and private scoped credential
