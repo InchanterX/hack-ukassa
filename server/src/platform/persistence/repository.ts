@@ -3,8 +3,8 @@ import type { Pool, PoolClient } from 'pg';
 import { DomainError } from '../../domain/errors.js';
 import { externalId, checkOrderMoney, Money } from '../../domain/money.js';
 import { fingerprint } from '../../domain/fingerprint.js';
-import type { Attempt, AttemptInput, Intent, IntentInput, IntentToken, LogicalOrder, OrderContext, OwnerContext, PersistencePort, VersionInput, VerifiedPayment, VerifiedRefund, JobTable, ServiceContext, Lease, PaymentAck, RefundAck } from './ports.js';
-import { requireOwnerContext, requireRevision, transaction, withLogicalOrder } from './transaction.js';
+import type { Attempt, AttemptInput, Intent, IntentInput, IntentStep, IntentToken, LogicalOrder, OrderContext, OwnerContext, PersistencePort, VersionInput, VerifiedIntentResolution, VerifiedPayment, VerifiedRefund, JobTable, ServiceContext, Lease, PaymentAck, RefundAck } from './ports.js';
+import { requireOwnerContext, requireServiceContext, requireRevision, transaction, withLogicalOrder } from './transaction.js';
 import { claimJobs, retryJob, acknowledgeEvent, finishReconciliationJob } from './jobs.js';
 
 interface VersionRow {
@@ -21,11 +21,30 @@ async function attemptRow(client: PoolClient, orderId: string, id: string): Prom
   if (!row) throw new DomainError('not_found');
   return row;
 }
-async function intentRow(client: PoolClient, order: LogicalOrder, token: IntentToken): Promise<Intent> {
-  const row = (await client.query<Intent>('SELECT * FROM operation_intents WHERE logical_order_id=$1 AND id=$2 FOR UPDATE', [order.id, token.id])).rows[0];
+async function fencedIntentRow(client: PoolClient, orderId: string, token: IntentToken): Promise<Intent> {
+  const row = (await client.query<Intent>('SELECT * FROM operation_intents WHERE logical_order_id=$1 AND id=$2 FOR UPDATE', [orderId, token.id])).rows[0];
   if (!row) throw new DomainError('not_found');
-  if (row.fence !== token.fence || row.revision !== token.revision || order.revision !== token.revision || ['completed','failed'].includes(row.status)) throw new DomainError('stale_version');
+  if (row.fence !== token.fence || row.revision !== token.revision || ['completed','failed'].includes(row.status)) throw new DomainError('stale_version');
   return row;
+}
+async function intentRow(client: PoolClient, order: LogicalOrder, token: IntentToken): Promise<Intent> {
+  const row = await fencedIntentRow(client, order.id, token);
+  requireRevision(order, token.revision);
+  return row;
+}
+async function writeStep(client: PoolClient, orderId: string, intentId: string, step: IntentStep): Promise<void> {
+  const previous = (await client.query('SELECT * FROM operation_steps WHERE intent_id=$1 AND step_id=$2 FOR UPDATE', [intentId, step.stepId])).rows[0];
+  if (previous) {
+    if (previous.derived_key !== step.derivedKey || previous.args_fingerprint !== step.argsFingerprint) throw new DomainError('idempotency_conflict');
+    if (previous.status === 'completed' || previous.status === 'failed') {
+      if (previous.status !== step.status || fingerprint(previous.result) !== fingerprint(step.result)) throw new DomainError('state_conflict');
+      return;
+    }
+    await client.query('UPDATE operation_steps SET status=$2,result=$3 WHERE id=$1', [previous.id, step.status, JSON.stringify(step.result)]);
+  } else {
+    await client.query(`INSERT INTO operation_steps(id,logical_order_id,intent_id,step_id,derived_key,args_fingerprint,status,result)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [step.id, orderId, intentId, step.stepId, step.derivedKey, step.argsFingerprint, step.status, JSON.stringify(step.result)]);
+  }
 }
 async function barrier(client: PoolClient, orderId: string, versionId?: string): Promise<void> {
   const row = await client.query(`SELECT 1 FROM payment_attempts WHERE logical_order_id=$1
@@ -129,6 +148,15 @@ export class PostgresPersistence implements PersistencePort {
       return { intent, inserted: true };
     });
   }
+  async readIntent(ctx: OrderContext, orderId: string, intentId: string): Promise<{ intent: Intent; steps: IntentStep[] }> {
+    return withLogicalOrder(this.pool, ctx, orderId, async client => {
+      const intent = (await client.query<Intent>('SELECT * FROM operation_intents WHERE logical_order_id=$1 AND id=$2', [orderId, intentId])).rows[0];
+      if (!intent) throw new DomainError('not_found');
+      const steps = (await client.query<IntentStep>(`SELECT id,step_id AS "stepId",derived_key AS "derivedKey",args_fingerprint AS "argsFingerprint",status,result
+        FROM operation_steps WHERE logical_order_id=$1 AND intent_id=$2 ORDER BY step_id`, [orderId, intentId])).rows;
+      return { intent, steps };
+    });
+  }
   async fenceIntent(ctx: OrderContext, orderId: string, token: IntentToken): Promise<Intent> {
     return withLogicalOrder(this.pool, ctx, orderId, async (client, order) => {
       await intentRow(client, order, token);
@@ -141,21 +169,24 @@ export class PostgresPersistence implements PersistencePort {
       await client.query('UPDATE operation_intents SET status=$2,result=$3 WHERE id=$1', [token.id, status, JSON.stringify(result)]);
     });
   }
-  async saveStep(ctx: OrderContext, orderId: string, token: IntentToken, step: {id: string; stepId: string; derivedKey: string; argsFingerprint: string; status: Intent['status']; result: unknown}): Promise<void> {
+  async saveStep(ctx: OrderContext, orderId: string, token: IntentToken, step: IntentStep): Promise<void> {
     await withLogicalOrder(this.pool, ctx, orderId, async (client, order) => {
       await intentRow(client, order, token);
-      const previous = (await client.query('SELECT * FROM operation_steps WHERE intent_id=$1 AND step_id=$2 FOR UPDATE', [token.id, step.stepId])).rows[0];
-      if (previous) {
-        if (previous.derived_key !== step.derivedKey || previous.args_fingerprint !== step.argsFingerprint) throw new DomainError('idempotency_conflict');
-        if (previous.status === 'completed' || previous.status === 'failed') {
-          if (previous.status !== step.status || fingerprint(previous.result) !== fingerprint(step.result)) throw new DomainError('state_conflict');
-          return;
-        }
-        await client.query('UPDATE operation_steps SET status=$2,result=$3 WHERE id=$1', [previous.id, step.status, JSON.stringify(step.result)]);
-      } else {
-        await client.query(`INSERT INTO operation_steps(id,logical_order_id,intent_id,step_id,derived_key,args_fingerprint,status,result)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [step.id, orderId, token.id, step.stepId, step.derivedKey, step.argsFingerprint, step.status, JSON.stringify(step.result)]);
-      }
+      await writeStep(client, orderId, token.id, step);
+    });
+  }
+  async reconcileIntent(ctx: ServiceContext, orderId: string, token: IntentToken, resolution: VerifiedIntentResolution): Promise<Intent> {
+    requireServiceContext(ctx);
+    externalId(resolution.evidenceRef);
+    if (!['completed','failed'].includes(resolution.status)
+        || resolution.steps?.some(step => !['completed','failed'].includes(step.status))) throw new DomainError('state_conflict');
+    return withLogicalOrder(this.pool, ctx, orderId, async client => {
+      // Reconciliation records the ORIGINAL operation's verified outcome, even
+      // after edits. It must not bypass revision checks on normal result application.
+      await fencedIntentRow(client, orderId, token);
+      for (const step of resolution.steps ?? []) await writeStep(client, orderId, token.id, step);
+      return (await client.query<Intent>(`UPDATE operation_intents SET status=$2,fence=fence+1,result=$3 WHERE id=$1 RETURNING *`,
+        [token.id, resolution.status, JSON.stringify({ evidence_ref: resolution.evidenceRef, result: resolution.result })])).rows[0];
     });
   }
   async applyVerifiedSuccess(ctx: OrderContext, orderId: string, verified: VerifiedPayment): Promise<void> {

@@ -33,10 +33,19 @@ export interface IntentInput {
 }
 export interface Intent {
   id: string; logical_order_id: string; order_version_id: string | null; reservation_version_id: string | null;
+  store_id: string; integration_version_id: string; tool: string; operation_key: string;
   revision: string; fence: string; status: IntentState; result: unknown;
   args_fingerprint: string; scope: IntentInput['scope']; mutates: boolean;
 }
 export interface IntentToken { id: string; revision: string; fence: string }
+export interface IntentStep {
+  id: string; stepId: string; derivedKey: string; argsFingerprint: string; status: IntentState; result: unknown;
+}
+/** Verified original-operation outcome, obtained outside SQL. Never applies to the current order. */
+export interface VerifiedIntentResolution {
+  status: 'completed' | 'failed'; evidenceRef: string; result: unknown;
+  steps?: (IntentStep & { status: 'completed' | 'failed' })[];
+}
 export interface VerifiedPayment {
   attemptId: string; providerPaymentId: string; correlation: string; amount: MoneyJSON; evidenceRef: string;
 }
@@ -61,9 +70,16 @@ export interface PersistencePort {
   confirmVersion(ctx: OwnerContext, orderId: string, revision: string, versionId: string, fingerprint: string): Promise<void>;
   beginAttempt(ctx: OwnerContext, orderId: string, input: AttemptInput): Promise<{ attempt: Attempt; inserted: boolean }>;
   prepareIntent(ctx: OwnerContext, orderId: string, input: IntentInput): Promise<{ intent: Intent; inserted: boolean }>;
+  /** Read original durable identities/results, including terminal intents, without claiming/replaying work. */
+  readIntent(ctx: OrderContext, orderId: string, intentId: string): Promise<{ intent: Intent; steps: IntentStep[] }>;
   fenceIntent(ctx: OrderContext, orderId: string, token: IntentToken): Promise<Intent>;
   finishIntent(ctx: OrderContext, orderId: string, token: IntentToken, status: 'completed' | 'failed' | 'unknown', result: unknown): Promise<void>;
-  saveStep(ctx: OrderContext, orderId: string, token: IntentToken, step: { id: string; stepId: string; derivedKey: string; argsFingerprint: string; status: IntentState; result: unknown }): Promise<void>;
+  saveStep(ctx: OrderContext, orderId: string, token: IntentToken, step: IntentStep): Promise<void>;
+  /** CAS on the intent's immutable revision/current fence, even after an order edit.
+   * Atomically records evidence/steps and advances the fence; terminal intents reject writes.
+   * Does not authorize a resend or change any order/version/reservation/financial state.
+   */
+  reconcileIntent(ctx: ServiceContext, orderId: string, token: IntentToken, resolution: VerifiedIntentResolution): Promise<Intent>;
   applyVerifiedSuccess(ctx: OrderContext, orderId: string, payment: VerifiedPayment): Promise<void>;
   applyVerifiedRefund(ctx: OrderContext, orderId: string, refund: VerifiedRefund): Promise<void>;
   claim(ctx: ServiceContext, table: JobTable, limit: number, leaseMs: number): Promise<Lease[]>;
