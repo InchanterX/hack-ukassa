@@ -147,7 +147,7 @@ export async function inspectBundle(directory, receipt) {
     }
   }
   const requiredRoles = {
-    correlation: ['key', 'correlation', 'providerPaymentId', 'money', 'status'],
+    correlation: ['key', 'inputCorrelation', 'correlation', 'providerPaymentId', 'money', 'status'],
     idempotency: ['originalKey', 'repeatedKey', 'originalProviderId', 'repeatedProviderId', 'effectsBefore', 'effectsAfter'],
     'changed-args': ['originalArgs', 'changedArgs', 'originalKey', 'changedKey', 'outcome', 'networkRequests'],
     'lost-response': ['lostOutcome', 'recoveredKey', 'recoveredCorrelation', 'recoveredProviderId', 'effectsBefore', 'effectsAfter'],
@@ -167,32 +167,69 @@ export async function inspectBundle(directory, receipt) {
   const i = roles.idempotency;
   const lost = roles['lost-response'];
   const mapping = files['mapping.json'];
-  // Identity and financial values must belong to one successful result of the
-  // mapped read. Equal values in a request, summary or unrelated call are not
-  // authenticated evidence. Authentication itself still needs source review.
-  const mappedRead = (property, names, tool, problem) => {
+  // Source linkage is distinct from equality: summaries or fields from unrelated
+  // calls cannot establish an actual create, repeat or authenticated read.
+  const sourceCall = (property, names, tool, root, successful, problem) => {
     const refs = observations?.[property]?.refs ?? [];
     const matches = names.map(name => refs.filter(ref => ref.role === name));
     const call = trace.find(event => event.id === matches[0]?.[0]?.eventId);
-    require(matches.every(items => items.length === 1 && items[0].eventId === call?.id &&
-      typeof items[0].pointer === 'string' && items[0].pointer.startsWith('/result/')) &&
-      call?.layer === 'sdk' && call.method === 'tools/call' && successfulToolResult(call) &&
-      call.params?.name === tool && call.params?.name !== 'create_payment', problem);
+    const valid = matches.every(items => items.length === 1 && items[0].eventId === call?.id &&
+      typeof items[0].pointer === 'string' && (items[0].pointer === root || items[0].pointer.startsWith(root + '/'))) &&
+      call?.layer === 'sdk' && call.method === 'tools/call' && call.params?.name === tool &&
+      (!successful || successfulToolResult(call));
+    require(valid, problem);
+    return valid ? call : undefined;
   };
+  const mappedRead = (property, names, tool, problem) => {
+    const call = sourceCall(property, names, tool, '/result', true, problem);
+    require(call !== undefined && tool !== 'create_payment', problem);
+    return call && tool !== 'create_payment' ? call : undefined;
+  };
+  const before = (first, second) => first && second && trace.indexOf(first) < trace.indexOf(second) && Date.parse(first.time) <= Date.parse(second.time);
   const validMoney = value => value && typeof value.minor === 'string' && /^[1-9][0-9]{0,18}$/.test(value.minor) && BigInt(value.minor) <= 9223372036854775807n && typeof value.currency === 'string' && /^[A-Z]{3}$/.test(value.currency);
-  require(text(c.key) && text(c.correlation) && text(c.providerPaymentId) && validMoney(c.money) && text(c.status), 'missing exact correlated identity/Money/status');
+  require(text(c.key) && text(c.correlation) && c.inputCorrelation === c.correlation && text(c.providerPaymentId) && validMoney(c.money) && text(c.status), 'missing exact correlated identity/Money/status');
+  const createInput = sourceCall('correlation', ['key', 'inputCorrelation'], 'create_payment', '/params/arguments', true,
+    'correlation requires actual create_payment request key/correlation');
+  const createResult = sourceCall('correlation', ['correlation', 'providerPaymentId', 'money', 'status'], 'create_payment', '/result', true,
+    'correlation requires one successful create_payment result with returned identity/correlation/Money/status');
+  require(createInput !== undefined && createInput === createResult && mapping?.create?.tool === 'create_payment', 'create mapping/input/result must identify the same create_payment call');
   require(i.originalKey === c.key && i.repeatedKey === c.key && i.originalProviderId === c.providerPaymentId && i.repeatedProviderId === c.providerPaymentId, 'repeat create identity mismatch');
+  const originalCreate = sourceCall('idempotency', ['originalKey'], 'create_payment', '/params/arguments', false, 'original key must come from an actual create_payment request');
+  const repeatedCreate = sourceCall('idempotency', ['repeatedKey'], 'create_payment', '/params/arguments', true, 'repeated key must come from a successful create_payment request');
+  const repeatedResult = sourceCall('idempotency', ['repeatedProviderId'], 'create_payment', '/result', true, 'repeated identity must come from a successful create_payment result');
+  require(before(originalCreate, repeatedCreate) && repeatedCreate === repeatedResult &&
+    isDeepStrictEqual(originalCreate?.params?.arguments, repeatedCreate?.params?.arguments) &&
+    (createResult === originalCreate || createResult === repeatedCreate), 'idempotency requires distinct ordered create_payment calls with identical arguments and linked results');
   for (const [name, observation] of [['idempotency', i], ['lost-response', lost]]) {
     require(Number.isSafeInteger(observation.effectsBefore) && Number.isSafeInteger(observation.effectsAfter) && observation.effectsBefore >= 0 && observation.effectsAfter - observation.effectsBefore === 1, 'missing single-effect proof: ' + name);
   }
   require(lost.lostOutcome === 'unknown' && lost.recoveredKey === c.key && lost.recoveredCorrelation === c.correlation && lost.recoveredProviderId === c.providerPaymentId, 'lost-response recovery identity mismatch');
-  mappedRead('lost-response', ['recoveredProviderId', 'recoveredCorrelation'], mapping?.reconcile?.tool,
+  const recovery = mappedRead('lost-response', ['recoveredProviderId', 'recoveredCorrelation'], mapping?.reconcile?.tool,
     'recovery must use a successful mapped MCP read with returned identity/correlation');
   const changed = roles['changed-args'];
   require(changed.originalArgs !== undefined && changed.changedArgs !== undefined && !isDeepStrictEqual(changed.originalArgs, changed.changedArgs) && changed.originalKey === c.key && changed.changedKey === c.key && changed.outcome === 'local_conflict' && changed.networkRequests === 0, 'changed arguments did not fail before network');
-  const lossRef = observations?.['lost-response']?.refs?.find(ref => ref.role === 'lostOutcome');
+  const originalArgs = sourceCall('changed-args', ['originalArgs', 'originalKey'], 'create_payment', '/params/arguments', false, 'original arguments/key must come from an actual create_payment request');
+  const conflict = sourceCall('changed-args', ['changedArgs', 'changedKey'], 'create_payment', '/params/arguments', false, 'changed arguments/key must come from an actual create_payment local conflict');
+  const changedRefs = observations?.['changed-args']?.refs ?? [];
+  require(before(originalArgs, conflict) && conflict?.outcome === 'local_conflict' &&
+    isDeepStrictEqual(changed.originalArgs, originalArgs?.params?.arguments) && isDeepStrictEqual(changed.changedArgs, conflict?.params?.arguments) &&
+    isDeepStrictEqual(changed.originalArgs, repeatedCreate?.params?.arguments) &&
+    ['outcome', 'networkRequests'].every(role => {
+      const refs = changedRefs.filter(ref => ref.role === role);
+      return refs.length === 1 && refs[0].eventId === conflict?.id && refs[0].pointer === '/' + role && refs[0].jsonPointer === undefined;
+    }), 'changed-args proof must link whole requests to the same actual pre-network conflict');
+  const lossRefs = observations?.['lost-response']?.refs?.filter(ref => ref.role === 'lostOutcome') ?? [];
+  const lossRef = lossRefs[0];
   const lostCall = calls.find(event => event.id === lossRef?.eventId);
-  require(lostCall?.params?.name === 'create_payment' && lostCall.outcome === 'unknown' && lossRef?.pointer === '/outcome' && trace.some(event => event.layer === 'fault' && event.callId === lostCall.id && event.method === 'drop-response' && event.outcome === 'response_discarded'), 'missing correlated injected response-loss boundary');
+  require(lossRefs.length === 1 && lostCall?.params?.name === 'create_payment' && lostCall.outcome === 'unknown' && lossRef?.pointer === '/outcome' && lossRef.jsonPointer === undefined && trace.some(event => event.layer === 'fault' && event.callId === lostCall.id && event.method === 'drop-response' && event.outcome === 'response_discarded'), 'missing correlated injected response-loss boundary');
+  const lostKey = sourceCall('lost-response', ['recoveredKey'], 'create_payment', '/params/arguments', false, 'recovery key must link to the lost create_payment request');
+  require(lostCall !== undefined && lostKey === lostCall && before(lostCall, recovery), 'recovery must follow the correlated lost create_payment call');
+  const originalIdRef = observations?.idempotency?.refs?.filter(ref => ref.role === 'originalProviderId') ?? [];
+  const originalResult = trace.find(event => event.id === originalIdRef[0]?.eventId);
+  require(originalIdRef.length === 1 && typeof originalIdRef[0].pointer === 'string' && originalIdRef[0].pointer.startsWith('/result/') &&
+    ((originalResult === originalCreate && originalResult && successfulToolResult(originalResult)) ||
+      (originalCreate === lostCall && originalResult === recovery && before(recovery, repeatedCreate))),
+    'original identity must come from the original create result or its mapped recovery before replay');
   for (const call of calls) {
     require(trace.filter(event => event.layer === 'http' && event.callId === call.id && event.outcome === 'send' && event.rpc?.method === 'tools/call').length <= 1, 'implicit tool-call replay observed');
   }

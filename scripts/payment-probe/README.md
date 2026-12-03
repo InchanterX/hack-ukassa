@@ -103,7 +103,7 @@ normalized record replaces the original SDK envelope.
 
 | Property | Required referenced roles |
 | --- | --- |
-| `correlation` | `key`, `correlation`, `providerPaymentId`, `money`, `status` |
+| `correlation` | `key`, `inputCorrelation`, `correlation`, `providerPaymentId`, `money`, `status` |
 | `idempotency` | `originalKey`, `repeatedKey`, `originalProviderId`, `repeatedProviderId`, `effectsBefore`, `effectsAfter` |
 | `changed-args` | `originalArgs`, `changedArgs`, `originalKey`, `changedKey`, `outcome`, `networkRequests` |
 | `lost-response` | `lostOutcome`, `recoveredKey`, `recoveredCorrelation`, `recoveredProviderId`, `effectsBefore`, `effectsAfter` |
@@ -112,6 +112,31 @@ normalized record replaces the original SDK envelope.
 | `refunds` | `partialRefundId`, `fullRefundId`, `partialPaymentId`, `fullPaymentId`, `partialMoney`, `fullMoney`, `partialStatus`, `fullStatus`, `completeness`, `pagination`, `missedNotificationRecovery`, `authentication` |
 | `callback-authenticity` | `genuineOutcome`, `fakeOutcome`, `mismatchedOutcome`, `authentication` |
 | `payment-expiry` | `paymentExpiresAt`, `reservationExpiresAt` |
+
+`correlation.key` and `inputCorrelation` reference the arguments of one successful
+`create_payment` call. Its returned `correlation`, `providerPaymentId`, `money`
+and `status` reference that same actual result; input and returned correlation
+must match exactly. `mapping.create.tool` must identify `create_payment`.
+No input-only echo or detached summary establishes returned payment identity.
+
+Idempotency references two distinct, ordered `create_payment` requests with
+identical whole arguments. `originalKey` and `repeatedKey` reference their
+respective inputs, and `repeatedProviderId` references the successful repeated
+call's result. `originalProviderId` references either the successful original
+result or, when that original response was lost, its mapped authenticated
+recovery read **before** replay. A single repeated result cannot stand in for
+both original and repeated identities. `lost-response.recoveredKey` references
+the lost call's input; its recovered ID/correlation reference one successful
+mapped read after that lost call. Independent effect-count observations and
+review of actual retry guarantees remain required; source linkage does not
+authorize a replay by itself.
+
+For `changed-args`, reference the whole original/changed argument objects and
+their keys from actual ordered create events. The original arguments must match
+the idempotency scenario. `outcome` and `networkRequests` must reference the
+same actual changed-call event, with `local_conflict` and zero network requests.
+Partial argument objects, detached conflict summaries and duplicated identity/
+outcome references fail ingestion even if their values and hashes agree.
 
 Effect counts are independently observed counts for the same attempt/key before
 the original create and after repetition/recovery; their difference must be one.
