@@ -1,0 +1,1229 @@
+summary: Reviewed 4 bounded planning packets.
+blockers:
+- 'part-001: Order edits and payment creation lack a shared rule across versions of
+  the same order. T12 creates a new current version and invalidates consent on edits;
+  state.md and T04/T16 prevent competing attempts only per order_version_id. A guest
+  can therefore have version A pending/unknown, edit and confirm version B, and satisfy
+  the documented guards for another create against the same logical/external order
+  while A may already have charged. Settlement of A also has no specified rule when
+  B is current. The same-version races in T21 do not observe this case. Specify an
+  order-level transactional guard for reprepare/edit/begin/settlement while any prior
+  version has an unresolved or successful payment, preserving old snapshots and financial
+  facts. Add a two-version race/lost-response scenario proving that editing an unresolved
+  purchase cannot create another charge or move the wrong version to paid_confirmed.
+  [plan:task/T12, plan:task/T04, plan:task/T16, plan:task/T21, specification:file/contracts/state.md/1,
+  specification:file/contracts/state.md/2, specification:file/contracts/state.md/3,
+  specification:file/contracts/browser-api.yaml/0, requirements:requirements/R17,
+  requirements:requirements/R20, requirements:requirements/R29, coverage:requirements:requirements/R17->plan:task/T12,
+  coverage:requirements:requirements/R20->plan:task/T16, coverage:requirements:requirements/R29->plan:task/T21]'
+- 'part-001: The supplied normalized store acknowledgement does not define the mandatory
+  late-payment refusal outcome. BusinessAck.result permits only processed/already_processed,
+  order_status is an unconstrained string, and reservation_status independently permits
+  active/released/expired. Thus a schema-valid acknowledgement can represent an unfulfilled
+  order or an uncommitted reservation, while state.md says a matching payment acknowledgement
+  sets paid_confirmed/committed. T15/T17 also require an explicit cannot_fulfill result
+  to produce requires_review, but the supplied typed interface gives consumers no
+  canonical discriminator or rejection mapping for it. Define a normalized fulfilled-versus-cannot_fulfill
+  response (or an explicit typed business error) and its delivery/order/reservation
+  transitions; distinguish temporary failures. Require that processed with an unfulfilled/uncommitted
+  outcome cannot confirm the order. Include observable tests for both the terminal
+  refusal and lost/transient store replies. This finding concerns the supplied schema
+  and state contract; unseen store-mcp prose has not been assumed to provide a missing
+  mapping. [specification:file/contracts/store-tools.schema.json/0, specification:file/contracts/state.md/2,
+  specification:file/contracts/state.md/3, specification:file/contracts/README.md/0,
+  requirements:requirements/R19, requirements:requirements/R21, requirements:requirements/R26,
+  requirements:requirements/R27, plan:task/T15, plan:task/T17, plan:task/T19, coverage:requirements:requirements/R26->plan:task/T15,
+  coverage:requirements:requirements/R27->plan:task/T17]'
+- 'part-001: Machine credential issuance contradicts its OpenAPI response annotation.
+  POST /api/session/mcp-tokens promises to return the clear bearer once and its 201
+  response references MachineCredential, whose required token property is writeOnly:
+  true. In OpenAPI a writeOnly property is intended for requests and should not be
+  returned in responses; generated response types/serializers may omit the only usable
+  credential. T01 generates shared wire types from this contract, and T05/T10 require
+  that credential for authenticated standard MCP calls. Define an explicit issuance
+  response with a response-visible token (while retaining hashed persistence and excluding
+  it from logs); keep password request fields writeOnly. Verify an authenticated issuance
+  returns one usable scoped bearer and that logout/expiry revokes it. [specification:file/contracts/browser-api.yaml/0,
+  plan:task/T01, plan:task/T05, plan:task/T10, requirements:requirements/R09, requirements:requirements/R15,
+  context:plan:task/T01->specification:file/contracts/browser-api.yaml/0, coverage:requirements:requirements/R09->plan:task/T05,
+  coverage:requirements:requirements/R09->plan:task/T10]'
+- 'part-001: unverified: Only the units, relations and baseline text supplied in this
+  frozen packet were reviewed. Index entries alone are not document evidence. In particular
+  full contracts/integration.md, contracts/store-mcp.md, contracts/payment-mcp.md,
+  contracts/ui-agent.md and unassigned SPEC sections were not supplied as units; their
+  detailed semantics, cross-links and compatibility with consumers cannot be verified
+  here.'
+- 'part-001: unverified: The packet contains all T01-T24 task bodies but does not
+  supply plan:defaults or the complete root TasksFile/shared-files policy as reviewed
+  units. Embedded dependencies and owned patterns can be checked; whole-file TasksFile
+  schema compliance and executor treatment of shared files cannot be certified from
+  these units.'
+- 'part-001: unverified: The six original acceptance groups are referenced but not
+  enumerated in the supplied baseline/product excerpt or assigned units. R01-R36 and
+  their listed coverage relations were checked; equivalence to every clause of the
+  unseen original six groups cannot be established.'
+- 'part-001: unverified: No actual provider evidence bundle, authenticated runner
+  access, Live model traces, built images, tests, cluster results or public HTTPS
+  observations are provided in this planning packet. None is claimed passed. At execution
+  T03 remains an unresolved prerequisite until real MCP evidence and sufficient guarantees
+  exist; missing evidence/access blocks checkout and cannot be replaced with fixtures
+  or direct API.'
+- 'part-001: unverified: The relations list supplies only dependency:plan:task/T01->plan:task/T02
+  as an explicit dependency relation. The remaining 33 dependency edges were inspected
+  from the supplied task depends_on fields, without inventing relation IDs. Later
+  integration/build/deploy/acceptance blocks have described handoffs but no supplied
+  executable task definitions, so their complete scheduling/ownership interfaces cannot
+  be independently validated.'
+- 'part-002: The machine-credential issuance response contradicts its schema. POST
+  /api/session/mcp-tokens promises the clear bearer once, but its 201 MachineCredential
+  schema marks the required token property writeOnly: true. OpenAPI writeOnly properties
+  are for requests and should not be returned in responses; T01-generated response
+  types/serializers may therefore omit the credential that T05 must issue and T10
+  requires for standard authenticated MCP calls. The reachable path is an authenticated
+  guest issuing its owner/store-scoped credential, then attempting /mcp access. Define
+  a response-visible token in the issuance response, retain hash-only persistence
+  and log redaction, and verify issuance yields one usable bearer that expires/revokes
+  with its owner session. [specification:file/contracts/browser-api.yaml/0, plan:task/T01,
+  plan:task/T05, plan:task/T10, context:plan:task/T05->specification:file/contracts/browser-api.yaml/0,
+  context:plan:task/T10->specification:file/contracts/browser-api.yaml/0]'
+- 'part-002: The normalized business acknowledgement does not safely distinguish delivery
+  acknowledgement from order fulfillment. BusinessAck accepts matching event_id/result=processed
+  or already_processed together with arbitrary order_status and reservation_status=active/released/expired.
+  T15 and state.md Transactions and concurrency make that matching acknowledgement
+  delivered and set payment ack to paid_confirmed/committed, while Product, state
+  machines and worker-event prose require an explicit late cannot_fulfill to preserve
+  payment and enter requires_review. Thus a store can acknowledge processing a late-payment
+  event without fulfilling or committing its expired reservation, and the prescribed
+  worker transition can falsely confirm fulfillment; there is also no specified discriminated
+  cannot_fulfill outcome/mapping. Define explicit normalized accepted/fulfilled versus
+  cannot_fulfill outcomes and required reservation states, guard paid_confirmed on
+  fulfillment/commit, and test processed-but-unfulfilled, late refusal and lost-response
+  replay. Financial success must remain recorded in every case. [specification:file/contracts/store-tools.schema.json/0,
+  specification:file/contracts/store-mcp.md/1, specification:file/contracts/state.md/2,
+  specification:file/contracts/state.md/3, specification:file/SPEC.md/2, plan:task/T15,
+  plan:task/T17, context:plan:task/T15->specification:file/contracts/state.md/3, context:plan:task/T15->specification:file/contracts/store-mcp.md/1,
+  context:plan:task/T17->specification:file/contracts/state.md/2]'
+- 'part-002: unverified: Review is limited to the frozen baseline, human decisions,
+  61 supplied unit bodies and listed relations. Index entries identify content but
+  do not reveal it. Full task bodies T19–T24, plan:defaults, root TasksFile/shared-files
+  policy, coverage.yaml, full requirement acceptance criteria and remaining brief/PLAN/UNDERSTANDING/SPEC
+  sections are not assigned units. Whole-DAG scheduling, full R01–R36 coverage, exact
+  default-command configuration and references into those unseen bodies cannot be
+  certified.'
+- 'part-002: unverified: All supplied dependency relations were checked against visible
+  depends_on fields. The additional T01→T02 prerequisite is visible in T02.depends_on
+  but is not a supplied relation ID; it was considered without inventing a reviewed
+  relation. Later T19–T24 and integration/build/deploy/acceptance interfaces are described
+  in supplied specification prose, but their executable task definitions and complete
+  ordering/ownership cannot be checked here.'
+- 'part-002: unverified: The six original acceptance groups are referenced but not
+  enumerated in the supplied unit bodies/common product excerpt. Equivalence of the
+  proposed evidence matrix to every original acceptance clause cannot be verified
+  from this packet.'
+- 'part-002: unverified: The payment-MCP external schema/guarantees and actual operator
+  bundle/authorized runner availability are unknown. The packet supplies an explicit
+  evidence/access mechanism, not the evidence itself. T03/R04 must remain blocked
+  at execution until real tools/list, test create_payment and sufficient correlation/idempotency/recovery/authenticity/status/refund/expiry
+  observations exist; fixtures or direct API cannot substitute. This planning review
+  does not assert current credentials, provider compatibility or a passed prerequisite.'
+- 'part-002: unverified: No code execution, component/SQL/browser tests, experiment-commit
+  audit, Live model traces, published images, cluster rollout or public HTTPS observations
+  are part of this review. Their absence is not a claimed failure of implementation,
+  and none is reported as passed. Later Live/release observations remain open; the
+  mandatory early Q1 prerequisite is preserved.'
+- 'part-003: The one-time machine-credential response contradicts its OpenAPI schema.
+  POST /api/session/mcp-tokens promises to return the clear bearer once, but its 201
+  MachineCredential schema marks the required token property writeOnly: true. OpenAPI
+  writeOnly properties should not appear in responses; generated response types/serializers
+  may omit the only usable credential. An authenticated guest then cannot obtain the
+  owner/store-scoped bearer required by /mcp, breaking the standard-client acceptance
+  path. Make the issuance token response-visible in its response schema, preserving
+  hash-only persistence, expiration/revocation and redaction. Verify that issuance
+  returns one usable bearer and that it cannot outlive its owner session. [specification:file/contracts/browser-api.yaml/0,
+  specification:file/contracts/store-mcp.md/0, specification:file/SPEC.md/3, brief:file/brief/02_scope.md/3,
+  plan:task/T21, context:plan:task/T21->specification:file/contracts/browser-api.yaml/0,
+  context:plan:task/T21->specification:file/contracts/store-mcp.md/0]'
+- 'part-003: The acknowledgement contract permits a financial event to be marked processed
+  without confirming fulfillment, but the prescribed payment-ack transition unconditionally
+  sets paid_confirmed/committed. BusinessAck accepts result=processed/already_processed
+  with any order_status and reservation_status=active/released/expired. T15 and state.md
+  Transactions and concurrency make the matching ack delivered and payment ack paid_confirmed/committed;
+  state machines and worker-event prose instead require a late cannot_fulfill outcome
+  to preserve payment and enter requires_review. A store acknowledging receipt/processing
+  of a late payment for an expired reservation can therefore produce false fulfillment
+  confirmation. The normalized cannot_fulfill outcome and its mapping are not defined.
+  Specify distinct fulfillment/commit versus cannot_fulfill outcomes and guards; only
+  confirmed fulfillment may set paid_confirmed/committed. Test processed-but-unfulfilled,
+  explicit late refusal and lost-ack replay, always retaining financial success. [plan:task/T15,
+  specification:file/contracts/store-tools.schema.json/0, specification:file/contracts/store-mcp.md/1,
+  specification:file/contracts/state.md/2, specification:file/contracts/state.md/3,
+  specification:file/SPEC.md/2, brief:file/brief/01_product.md/4, plan:task/T19, plan:task/T21,
+  context:plan:task/T19->specification:file/contracts/store-tools.schema.json/0, context:plan:task/T21->specification:file/contracts/state.md/3,
+  context:plan:task/T21->specification:file/contracts/store-mcp.md/1]'
+- 'part-003: unverified: Scope is the frozen common baseline, human decisions, 72
+  supplied unit bodies and 160 relations. Index entries and baseline component summaries
+  do not expose the remaining full documents. Full task bodies T01/T03–T10/T12/T13/T16/T17,
+  plan:defaults, TasksFile/shared-files policy, coverage.yaml, integration-plan.schema.json
+  and full R01–R36 acceptance definitions are not assigned bodies; their exact fields,
+  coverage and executable contracts cannot be certified.'
+- 'part-003: unverified: T02 depends on unseen T01, T11 on T09, T14 on T13, T15 on
+  T12 and T18 on T17. Those dependencies are visible in assigned task fields but are
+  not listed relation IDs here. The supplied subgraph and overlapping assigned ownership
+  were checked; whole-DAG acyclicity, upstream completion/seams, T03→T16 enforcement
+  and full critical-path independence cannot be verified without those task bodies.
+  The early gate is explicitly preserved by the visible specification/payment contracts.'
+- 'part-003: unverified: Integration/build/deploy/later acceptance handoffs are explicit
+  in the supplied contracts, including release-ref renderer input and their evidence
+  owners. Their executable pipeline definitions, scheduling and report-update permissions
+  are not supplied. The actual plan:defaults CheckCommand fields cannot be compared
+  to the documented validate/component/e2e commands from this part.'
+- 'part-003: unverified: The six original acceptance groups are referenced but not
+  enumerated in the assigned bodies/common product excerpt. T24 requires all six and
+  R01–R36, but exact equivalence to every original acceptance clause cannot be verified.
+  Repository/artifact linkage beyond the supplied brief decision/requirements IDs
+  cannot be established from index digests alone.'
+- 'part-003: unverified: Actual payment-MCP schema/guarantees and operator bundle/authorized
+  runner availability remain unverified. An explicit operator evidence/access mechanism
+  is supplied; this is not evidence that access exists or Q1 passed. At execution,
+  no real bundle/runner/access or insufficient correlation/idempotency/recovery/status/refund/authenticity/expiry
+  guarantees is a blocker for T03/R04 and checkout. Fixtures/direct API cannot substitute;
+  independent work and T24 preparation remain available.'
+- 'part-003: unverified: No experiment audit, code/component/SQL/browser execution,
+  Live model/payment call, image build/publication, cluster deployment or public HTTPS
+  observation was performed. These are planning inputs, not runtime evidence. Their
+  absent results are not passes; final publication/deployment and later acceptance
+  are not demanded before implementation completion, except the explicit early Q1
+  prerequisite.'
+- 'part-004: S5 has incompatible completion criteria. The brief S5 row requires Helm
+  install/upgrade and a public HTTPS session; its packaging table requires cluster
+  smoke and install/upgrade without data loss. UNDERSTANDING likewise puts rollout/public
+  HTTPS and cluster smoke into S5. In contrast, PLAN defines S5/T23 as local checks
+  and T24 as prepared scenarios plus available evidence, with cluster/public acceptance
+  after deploy; the supplied SPEC coverage section assigns the same later owners.
+  Following the older S5 criteria makes implementation completion depend on deployment
+  that the pipeline schedules later, or encourages a false pass without a cluster.
+  Make these brief/requirements S5 clauses explicitly require local checks and executable
+  later scenarios; retain mandatory install/upgrade/PVC/public TLS and Live acceptance
+  under the later owners. Preserve the exceptional real-MCP R04 gate before checkout.
+  [brief:file/brief/04_stack/00_overview.md/4, brief:file/brief/04_stack/00_overview.md/5,
+  requirements:file/UNDERSTANDING.md/9, requirements:file/UNDERSTANDING.md/10, solution:file/PLAN.md/1,
+  solution:file/PLAN.md/6, solution:file/PLAN.md/12, specification:file/SPEC.md/11,
+  decisions:questions/0]'
+- 'part-004: Release-image inputs and publication ownership conflict. The brief S4
+  image inventory requires app/fixtures release digests, its demo overlay requires
+  an image digest, and its risk section assigns registry publication to the operator;
+  UNDERSTANDING repeats these obligations. The solution instead requires source-revision
+  local references with a pending release digest until the pipeline build block performs
+  final build/push and updates inventory/generated manifests. Its operator supplies
+  registry access, not manual OCI publication. SPEC coverage also assigns registry
+  digests to build. Requiring a published app digest during S4/S5 reverses the delivery
+  dependency and can force fabricated digests or an unauthorized manual publication
+  handoff. Align the older tables with explicit local-reference inputs before build,
+  the existing reproducible renderer, and real OCI manifest digests produced by build;
+  retain operator ownership of credentials/environment and deploy ownership of rollout.
+  [brief:file/brief/04_stack/00_overview.md/5, brief:file/brief/04_stack/00_overview.md/9,
+  requirements:file/UNDERSTANDING.md/10, requirements:file/UNDERSTANDING.md/11, solution:components/14,
+  solution:components/15, solution:file/PLAN.md/9, solution:file/PLAN.md/10, specification:file/SPEC.md/11]'
+- 'part-004: The frozen solution’s residual-blocker status conflicts with the supplied
+  specification handoff. PLAN’s residual list and solution risk 8 describe SPEC/tasks/contracts
+  as still uncorrected and direct their owners to move build/deploy/Live obligations
+  and fix tiers. SPEC Alignment handoff explicitly calls that same list historical,
+  describing the state before its correction; SPEC Coverage already states that T24
+  only prepares scenarios/evidence and later blocks own publication and public acceptance.
+  Consumers therefore receive both current and superseded remediation status for the
+  same packet. Refresh the solution residual list to distinguish resolved document
+  corrections, genuinely remaining mismatches, and outstanding external evidence.
+  This finding establishes the conflicting status text only: the missing full task/contract
+  bodies do not permit certifying that every claimed correction actually landed. [solution:file/PLAN.md/14,
+  solution:risks/8, specification:file/SPEC.md/11, specification:file/SPEC.md/14]'
+- 'part-004: unverified: Scope is the 132 assigned bodies, supplied baseline/product
+  excerpt and sealed decisions. Index entries identify additional material but do
+  not expose its contents. No local input document or prior report was used as evidence
+  for findings. There are zero supplied relation IDs; reviewed_relations is empty,
+  not a claim that the actual delivery plan has no dependencies.'
+- 'part-004: unverified: No plan:task/T01–T24 bodies or dependency/context/ownership
+  relations are supplied. Therefore actual depends_on fields, cycles, scheduling,
+  shared-file conflicts, T03→T16 enforcement, independent branches, and executable
+  integration→build→deploy ordering cannot be checked. PLAN’s intended sequence and
+  SPEC’s authoring-validation claims are evidence of stated intent/results, not independently
+  verified DAG coverage. The T1/T2 recommendations in solution:components/19 and solution:file/PLAN.md/8
+  are appropriate in principle; actual task assignments cannot be compared.'
+- 'part-004: unverified: plan:defaults contains nonempty validate/component/e2e commands
+  and the e2e command agrees with the brief/UNDERSTANDING/PLAN interface. scripts/checks/run.sh,
+  Compose, Dockerfiles and runner implementation are not supplied bodies. Host check_env
+  is not by itself proof of a reproducible container check or a mismatch: the unseen
+  script might provide that environment. Command execution, isolation, exit-code propagation,
+  missing-test failure and local CA trust remain implementation obligations.'
+- 'part-004: unverified: Only R01–R36 statements, goals and summaries are available
+  here, not requirements:requirements/R01–R36 acceptance_criteria bodies. Both supplied
+  coverage representations map all 36 IDs identically and without empty task lists;
+  all referenced task IDs appear in the index. This checks mapping consistency only.
+  Exact behavioral sufficiency, each task’s acceptance observability and equivalence
+  to every original request clause cannot be certified. The six acceptance groups
+  are enumerated in UNDERSTANDING/PLAN/SPEC, but the original full request is not
+  supplied.'
+- 'part-004: unverified: Detailed browser/MCP/payment/DSL/state/deployment contract
+  bodies and SPEC sections 1–10/13 are not assigned units. Baseline component summaries
+  do not substitute for their schemas, guards, acknowledgement mapping or wire payloads.
+  Ownership, Origin, SSRF, exact money, consent, unknown outcomes, refund deduplication
+  and lease fencing are stated in the visible plan; their precise interface consistency
+  and enforcement cannot be certified from this part.'
+- 'part-004: unverified: The payment-MCP early prerequisite is explicitly open in
+  solution:file/PLAN.md/13 and solution:risks/0. solution:file/PLAN.md/7 and solution:components/17
+  provide an explicit operator-run redacted bundle or authorized runner with scoped
+  runtime credential injection, including provenance and required observations. No
+  actual bundle, runner access, credentials or provider guarantees are supplied. This
+  is not a Q1 pass: absent access/evidence or inadequate guarantees must block R04/T03
+  and checkout, while independent work continues. Direct API or simulation cannot
+  substitute. Later model/Live/public acceptance remains separately unverified rather
+  than a code-completion prerequisite.'
+- 'part-004: unverified: Repository/artifact IDs are traceable among the supplied
+  plan/specification/current repository and shared decision/requirements references.
+  Requirements and solution reference different historical repository artifacts, and
+  PLAN names an earlier authoring snapshot; those snapshot bodies/diffs are not supplied,
+  so lineage/content continuity cannot be independently checked. Current-tree absence
+  of experiment files does not contradict the solution’s stated availability in Git
+  history. Its partial experiment reads and SPEC’s validator outcomes were not independently
+  reproduced.'
+- 'part-004: unverified: No implementation, SQL/protocol/browser test, experiment
+  audit, Live model/payment call, image build/publication, deployment, public HTTPS
+  or PVC recovery check was executed in this review. Their absence at this planning
+  stage is not a runtime failure or pass. No unseen content or executable full-DAG
+  coverage is claimed.'
+warnings:
+- Partitioned review covers every inventoried unit and declared relation; it does
+  not prove all possible cross-document relationships.
+review:
+  method: partitioned
+  source_digest: 4d7d7f0b52b4fd8c69ce590fe2e3a1cc9f1e8b9a74da3df4bf0291a457440db1
+  expected_parts:
+  - part-001
+  - part-002
+  - part-003
+  - part-004
+  parts:
+  - part_id: part-001
+    packet_digest: d9d3d2dff1a44eeea279a480f4261481ae680616cfe2bc64c1e442d182c74a08
+    task_id: eb59a174-85fd-5395-acc7-d92ce41e799b
+    attempt: 1
+    units:
+    - plan:task/T01
+    - plan:task/T02
+    - plan:task/T03
+    - plan:task/T04
+    - plan:task/T05
+    - plan:task/T06
+    - plan:task/T07
+    - plan:task/T08
+    - plan:task/T09
+    - plan:task/T10
+    - plan:task/T11
+    - plan:task/T12
+    - plan:task/T13
+    - plan:task/T14
+    - plan:task/T15
+    - plan:task/T16
+    - plan:task/T17
+    - plan:task/T18
+    - plan:task/T19
+    - plan:task/T20
+    - plan:task/T21
+    - plan:task/T22
+    - plan:task/T23
+    - plan:task/T24
+    - requirements:requirements/R01
+    - requirements:requirements/R02
+    - requirements:requirements/R03
+    - requirements:requirements/R04
+    - requirements:requirements/R05
+    - requirements:requirements/R06
+    - requirements:requirements/R07
+    - requirements:requirements/R08
+    - requirements:requirements/R09
+    - requirements:requirements/R10
+    - requirements:requirements/R11
+    - requirements:requirements/R12
+    - requirements:requirements/R13
+    - requirements:requirements/R14
+    - requirements:requirements/R15
+    - requirements:requirements/R16
+    - requirements:requirements/R17
+    - requirements:requirements/R18
+    - requirements:requirements/R19
+    - requirements:requirements/R20
+    - requirements:requirements/R21
+    - requirements:requirements/R22
+    - requirements:requirements/R23
+    - requirements:requirements/R24
+    - requirements:requirements/R25
+    - requirements:requirements/R26
+    - requirements:requirements/R27
+    - requirements:requirements/R28
+    - requirements:requirements/R29
+    - requirements:requirements/R30
+    - requirements:requirements/R31
+    - requirements:requirements/R32
+    - requirements:requirements/R33
+    - requirements:requirements/R34
+    - requirements:requirements/R35
+    - requirements:requirements/R36
+    - specification:file/SPEC.md/1
+    - specification:file/SPEC.md/10
+    - specification:file/SPEC.md/3
+    - specification:file/SPEC.md/4
+    - specification:file/contracts/README.md/0
+    - specification:file/contracts/browser-api.yaml/0
+    - specification:file/contracts/deployment.md/0
+    - specification:file/contracts/deployment.md/1
+    - specification:file/contracts/deployment.md/2
+    - specification:file/contracts/deployment.md/3
+    - specification:file/contracts/deployment.md/4
+    - specification:file/contracts/deployment.md/5
+    - specification:file/contracts/deployment.md/6
+    - specification:file/contracts/integration-plan.schema.json/0
+    - specification:file/contracts/state.md/0
+    - specification:file/contracts/state.md/1
+    - specification:file/contracts/state.md/2
+    - specification:file/contracts/state.md/3
+    - specification:file/contracts/state.md/4
+    - specification:file/contracts/store-tools.schema.json/0
+    relations:
+    - coverage:requirements:requirements/R01->plan:task/T01
+    - coverage:requirements:requirements/R01->plan:task/T02
+    - coverage:requirements:requirements/R01->plan:task/T22
+    - coverage:requirements:requirements/R01->plan:task/T23
+    - coverage:requirements:requirements/R01->plan:task/T24
+    - coverage:requirements:requirements/R02->plan:task/T02
+    - coverage:requirements:requirements/R02->plan:task/T11
+    - coverage:requirements:requirements/R02->plan:task/T22
+    - coverage:requirements:requirements/R02->plan:task/T23
+    - coverage:requirements:requirements/R03->plan:task/T02
+    - coverage:requirements:requirements/R03->plan:task/T19
+    - coverage:requirements:requirements/R03->plan:task/T22
+    - coverage:requirements:requirements/R03->plan:task/T23
+    - coverage:requirements:requirements/R03->plan:task/T24
+    - coverage:requirements:requirements/R04->plan:task/T03
+    - coverage:requirements:requirements/R05->plan:task/T05
+    - coverage:requirements:requirements/R05->plan:task/T09
+    - coverage:requirements:requirements/R05->plan:task/T11
+    - coverage:requirements:requirements/R06->plan:task/T07
+    - coverage:requirements:requirements/R06->plan:task/T09
+    - coverage:requirements:requirements/R06->plan:task/T11
+    - coverage:requirements:requirements/R06->plan:task/T24
+    - coverage:requirements:requirements/R07->plan:task/T06
+    - coverage:requirements:requirements/R07->plan:task/T08
+    - coverage:requirements:requirements/R08->plan:task/T09
+    - coverage:requirements:requirements/R08->plan:task/T11
+    - coverage:requirements:requirements/R09->plan:task/T10
+    - coverage:requirements:requirements/R09->plan:task/T05
+    - coverage:requirements:requirements/R10->plan:task/T08
+    - coverage:requirements:requirements/R10->plan:task/T10
+    - coverage:requirements:requirements/R10->plan:task/T19
+    - coverage:requirements:requirements/R10->plan:task/T21
+    - coverage:requirements:requirements/R10->plan:task/T24
+    - coverage:requirements:requirements/R11->plan:task/T07
+    - coverage:requirements:requirements/R11->plan:task/T13
+    - coverage:requirements:requirements/R11->plan:task/T24
+    - coverage:requirements:requirements/R12->plan:task/T12
+    - coverage:requirements:requirements/R12->plan:task/T13
+    - coverage:requirements:requirements/R12->plan:task/T14
+    - coverage:requirements:requirements/R13->plan:task/T04
+    - coverage:requirements:requirements/R13->plan:task/T10
+    - coverage:requirements:requirements/R13->plan:task/T16
+    - coverage:requirements:requirements/R13->plan:task/T18
+    - coverage:requirements:requirements/R14->plan:task/T04
+    - coverage:requirements:requirements/R14->plan:task/T05
+    - coverage:requirements:requirements/R14->plan:task/T21
+    - coverage:requirements:requirements/R15->plan:task/T05
+    - coverage:requirements:requirements/R15->plan:task/T24
+    - coverage:requirements:requirements/R16->plan:task/T05
+    - coverage:requirements:requirements/R16->plan:task/T12
+    - coverage:requirements:requirements/R16->plan:task/T14
+    - coverage:requirements:requirements/R16->plan:task/T21
+    - coverage:requirements:requirements/R17->plan:task/T12
+    - coverage:requirements:requirements/R17->plan:task/T13
+    - coverage:requirements:requirements/R17->plan:task/T14
+    - coverage:requirements:requirements/R17->plan:task/T16
+    - coverage:requirements:requirements/R18->plan:task/T12
+    - coverage:requirements:requirements/R18->plan:task/T16
+    - coverage:requirements:requirements/R18->plan:task/T21
+    - coverage:requirements:requirements/R19->plan:task/T04
+    - coverage:requirements:requirements/R19->plan:task/T12
+    - coverage:requirements:requirements/R19->plan:task/T16
+    - coverage:requirements:requirements/R19->plan:task/T17
+    - coverage:requirements:requirements/R20->plan:task/T03
+    - coverage:requirements:requirements/R20->plan:task/T04
+    - coverage:requirements:requirements/R20->plan:task/T16
+    - coverage:requirements:requirements/R20->plan:task/T17
+    - coverage:requirements:requirements/R20->plan:task/T21
+    - coverage:requirements:requirements/R21->plan:task/T04
+    - coverage:requirements:requirements/R21->plan:task/T12
+    - coverage:requirements:requirements/R21->plan:task/T15
+    - coverage:requirements:requirements/R21->plan:task/T17
+    - coverage:requirements:requirements/R22->plan:task/T04
+    - coverage:requirements:requirements/R22->plan:task/T18
+    - coverage:requirements:requirements/R22->plan:task/T14
+    - coverage:requirements:requirements/R23->plan:task/T04
+    - coverage:requirements:requirements/R23->plan:task/T15
+    - coverage:requirements:requirements/R23->plan:task/T21
+    - coverage:requirements:requirements/R24->plan:task/T16
+    - coverage:requirements:requirements/R24->plan:task/T14
+    - coverage:requirements:requirements/R24->plan:task/T24
+    - coverage:requirements:requirements/R25->plan:task/T16
+    - coverage:requirements:requirements/R25->plan:task/T17
+    - coverage:requirements:requirements/R25->plan:task/T21
+    - coverage:requirements:requirements/R25->plan:task/T24
+    - coverage:requirements:requirements/R26->plan:task/T15
+    - coverage:requirements:requirements/R26->plan:task/T16
+    - coverage:requirements:requirements/R26->plan:task/T18
+    - coverage:requirements:requirements/R26->plan:task/T14
+    - coverage:requirements:requirements/R26->plan:task/T21
+    - coverage:requirements:requirements/R26->plan:task/T24
+    - coverage:requirements:requirements/R27->plan:task/T12
+    - coverage:requirements:requirements/R27->plan:task/T17
+    - coverage:requirements:requirements/R27->plan:task/T11
+    - coverage:requirements:requirements/R27->plan:task/T21
+    - coverage:requirements:requirements/R28->plan:task/T18
+    - coverage:requirements:requirements/R28->plan:task/T15
+    - coverage:requirements:requirements/R28->plan:task/T21
+    - coverage:requirements:requirements/R28->plan:task/T24
+    - coverage:requirements:requirements/R29->plan:task/T21
+    - coverage:requirements:requirements/R29->plan:task/T24
+    - coverage:requirements:requirements/R30->plan:task/T14
+    - coverage:requirements:requirements/R31->plan:task/T10
+    - coverage:requirements:requirements/R31->plan:task/T14
+    - coverage:requirements:requirements/R31->plan:task/T19
+    - coverage:requirements:requirements/R32->plan:task/T12
+    - coverage:requirements:requirements/R32->plan:task/T14
+    - coverage:requirements:requirements/R32->plan:task/T16
+    - coverage:requirements:requirements/R32->plan:task/T18
+    - coverage:requirements:requirements/R33->plan:task/T02
+    - coverage:requirements:requirements/R33->plan:task/T04
+    - coverage:requirements:requirements/R33->plan:task/T20
+    - coverage:requirements:requirements/R33->plan:task/T22
+    - coverage:requirements:requirements/R33->plan:task/T23
+    - coverage:requirements:requirements/R33->plan:task/T24
+    - coverage:requirements:requirements/R34->plan:task/T02
+    - coverage:requirements:requirements/R34->plan:task/T22
+    - coverage:requirements:requirements/R34->plan:task/T23
+    - coverage:requirements:requirements/R34->plan:task/T24
+    - coverage:requirements:requirements/R35->plan:task/T20
+    - coverage:requirements:requirements/R35->plan:task/T24
+    - coverage:requirements:requirements/R36->plan:task/T03
+    - coverage:requirements:requirements/R36->plan:task/T09
+    - coverage:requirements:requirements/R36->plan:task/T21
+    - coverage:requirements:requirements/R36->plan:task/T23
+    - coverage:requirements:requirements/R36->plan:task/T24
+    - context:plan:task/T01->specification:file/SPEC.md/1
+    - context:plan:task/T01->specification:file/SPEC.md/3
+    - context:plan:task/T01->specification:file/SPEC.md/4
+    - context:plan:task/T01->specification:file/SPEC.md/10
+    - context:plan:task/T01->specification:file/contracts/README.md/0
+    - context:plan:task/T01->specification:file/contracts/browser-api.yaml/0
+    - context:plan:task/T01->specification:file/contracts/store-tools.schema.json/0
+    - context:plan:task/T01->specification:file/contracts/integration-plan.schema.json/0
+    - context:plan:task/T01->specification:file/contracts/state.md/0
+    - context:plan:task/T01->specification:file/contracts/state.md/1
+    - context:plan:task/T01->specification:file/contracts/state.md/2
+    - context:plan:task/T01->specification:file/contracts/state.md/3
+    - context:plan:task/T01->specification:file/contracts/state.md/4
+    - context:plan:task/T01->specification:file/contracts/deployment.md/0
+    - context:plan:task/T01->specification:file/contracts/deployment.md/1
+    - context:plan:task/T01->specification:file/contracts/deployment.md/2
+    - context:plan:task/T01->specification:file/contracts/deployment.md/3
+    - context:plan:task/T01->specification:file/contracts/deployment.md/4
+    - context:plan:task/T01->specification:file/contracts/deployment.md/5
+    - context:plan:task/T01->specification:file/contracts/deployment.md/6
+    - dependency:plan:task/T01->plan:task/T02
+  - part_id: part-002
+    packet_digest: b1fdeeaef6cbc6d36d5b2274e8c50f29d25837982cd2613e720dcb1446e1b540
+    task_id: 185f029e-0129-5b74-be52-81213ffdc5a9
+    attempt: 1
+    units:
+    - plan:task/T01
+    - plan:task/T02
+    - plan:task/T03
+    - plan:task/T04
+    - plan:task/T05
+    - plan:task/T06
+    - plan:task/T07
+    - plan:task/T08
+    - plan:task/T09
+    - plan:task/T10
+    - plan:task/T11
+    - plan:task/T12
+    - plan:task/T13
+    - plan:task/T14
+    - plan:task/T15
+    - plan:task/T16
+    - plan:task/T17
+    - plan:task/T18
+    - specification:file/SPEC.md/10
+    - specification:file/SPEC.md/13
+    - specification:file/SPEC.md/2
+    - specification:file/SPEC.md/3
+    - specification:file/SPEC.md/4
+    - specification:file/SPEC.md/5
+    - specification:file/SPEC.md/6
+    - specification:file/SPEC.md/7
+    - specification:file/SPEC.md/8
+    - specification:file/SPEC.md/9
+    - specification:file/contracts/README.md/0
+    - specification:file/contracts/browser-api.yaml/0
+    - specification:file/contracts/deployment.md/0
+    - specification:file/contracts/deployment.md/1
+    - specification:file/contracts/deployment.md/2
+    - specification:file/contracts/deployment.md/3
+    - specification:file/contracts/deployment.md/4
+    - specification:file/contracts/deployment.md/5
+    - specification:file/contracts/deployment.md/6
+    - specification:file/contracts/integration-plan.schema.json/0
+    - specification:file/contracts/integration.md/0
+    - specification:file/contracts/integration.md/1
+    - specification:file/contracts/integration.md/2
+    - specification:file/contracts/integration.md/3
+    - specification:file/contracts/integration.md/4
+    - specification:file/contracts/payment-mcp.md/0
+    - specification:file/contracts/payment-mcp.md/1
+    - specification:file/contracts/payment-mcp.md/2
+    - specification:file/contracts/payment-mcp.md/3
+    - specification:file/contracts/payment-mcp.md/4
+    - specification:file/contracts/payment-mcp.md/5
+    - specification:file/contracts/state.md/0
+    - specification:file/contracts/state.md/1
+    - specification:file/contracts/state.md/2
+    - specification:file/contracts/state.md/3
+    - specification:file/contracts/state.md/4
+    - specification:file/contracts/store-mcp.md/0
+    - specification:file/contracts/store-mcp.md/1
+    - specification:file/contracts/store-tools.schema.json/0
+    - specification:file/contracts/ui-agent.md/0
+    - specification:file/contracts/ui-agent.md/1
+    - specification:file/contracts/ui-agent.md/2
+    - specification:file/contracts/ui-agent.md/3
+    relations:
+    - context:plan:task/T02->specification:file/SPEC.md/9
+    - context:plan:task/T02->specification:file/SPEC.md/3
+    - context:plan:task/T02->specification:file/SPEC.md/8
+    - context:plan:task/T02->specification:file/SPEC.md/10
+    - context:plan:task/T02->specification:file/SPEC.md/7
+    - context:plan:task/T02->specification:file/contracts/deployment.md/0
+    - context:plan:task/T02->specification:file/contracts/deployment.md/1
+    - context:plan:task/T02->specification:file/contracts/deployment.md/2
+    - context:plan:task/T02->specification:file/contracts/deployment.md/3
+    - context:plan:task/T02->specification:file/contracts/deployment.md/4
+    - context:plan:task/T02->specification:file/contracts/deployment.md/5
+    - context:plan:task/T02->specification:file/contracts/deployment.md/6
+    - context:plan:task/T02->specification:file/contracts/README.md/0
+    - dependency:plan:task/T02->plan:task/T03
+    - context:plan:task/T03->specification:file/SPEC.md/9
+    - context:plan:task/T03->specification:file/SPEC.md/6
+    - context:plan:task/T03->specification:file/SPEC.md/13
+    - context:plan:task/T03->specification:file/SPEC.md/4
+    - context:plan:task/T03->specification:file/contracts/payment-mcp.md/0
+    - context:plan:task/T03->specification:file/contracts/payment-mcp.md/1
+    - context:plan:task/T03->specification:file/contracts/payment-mcp.md/2
+    - context:plan:task/T03->specification:file/contracts/payment-mcp.md/3
+    - context:plan:task/T03->specification:file/contracts/payment-mcp.md/4
+    - context:plan:task/T03->specification:file/contracts/payment-mcp.md/5
+    - context:plan:task/T03->specification:file/contracts/state.md/0
+    - context:plan:task/T03->specification:file/contracts/state.md/1
+    - context:plan:task/T03->specification:file/contracts/state.md/2
+    - context:plan:task/T03->specification:file/contracts/state.md/3
+    - context:plan:task/T03->specification:file/contracts/state.md/4
+    - dependency:plan:task/T02->plan:task/T04
+    - context:plan:task/T04->specification:file/SPEC.md/3
+    - context:plan:task/T04->specification:file/SPEC.md/6
+    - context:plan:task/T04->specification:file/SPEC.md/7
+    - context:plan:task/T04->specification:file/contracts/state.md/0
+    - context:plan:task/T04->specification:file/contracts/state.md/1
+    - context:plan:task/T04->specification:file/contracts/state.md/2
+    - context:plan:task/T04->specification:file/contracts/state.md/3
+    - context:plan:task/T04->specification:file/contracts/state.md/4
+    - context:plan:task/T04->specification:file/contracts/store-tools.schema.json/0
+    - context:plan:task/T04->specification:file/contracts/README.md/0
+    - dependency:plan:task/T04->plan:task/T05
+    - context:plan:task/T05->specification:file/SPEC.md/5
+    - context:plan:task/T05->specification:file/SPEC.md/7
+    - context:plan:task/T05->specification:file/SPEC.md/3
+    - context:plan:task/T05->specification:file/contracts/browser-api.yaml/0
+    - context:plan:task/T05->specification:file/contracts/state.md/0
+    - context:plan:task/T05->specification:file/contracts/state.md/1
+    - context:plan:task/T05->specification:file/contracts/state.md/2
+    - context:plan:task/T05->specification:file/contracts/state.md/3
+    - context:plan:task/T05->specification:file/contracts/state.md/4
+    - context:plan:task/T05->specification:file/contracts/ui-agent.md/0
+    - context:plan:task/T05->specification:file/contracts/ui-agent.md/1
+    - context:plan:task/T05->specification:file/contracts/ui-agent.md/2
+    - context:plan:task/T05->specification:file/contracts/ui-agent.md/3
+    - dependency:plan:task/T01->plan:task/T06
+    - context:plan:task/T06->specification:file/SPEC.md/4
+    - context:plan:task/T06->specification:file/SPEC.md/5
+    - context:plan:task/T06->specification:file/SPEC.md/13
+    - context:plan:task/T06->specification:file/contracts/integration-plan.schema.json/0
+    - context:plan:task/T06->specification:file/contracts/integration.md/0
+    - context:plan:task/T06->specification:file/contracts/integration.md/1
+    - context:plan:task/T06->specification:file/contracts/integration.md/2
+    - context:plan:task/T06->specification:file/contracts/integration.md/3
+    - context:plan:task/T06->specification:file/contracts/integration.md/4
+    - context:plan:task/T06->specification:file/contracts/store-tools.schema.json/0
+    - dependency:plan:task/T05->plan:task/T07
+    - context:plan:task/T07->specification:file/SPEC.md/9
+    - context:plan:task/T07->specification:file/SPEC.md/7
+    - context:plan:task/T07->specification:file/SPEC.md/5
+    - context:plan:task/T07->specification:file/SPEC.md/10
+    - context:plan:task/T07->specification:file/contracts/ui-agent.md/0
+    - context:plan:task/T07->specification:file/contracts/ui-agent.md/1
+    - context:plan:task/T07->specification:file/contracts/ui-agent.md/2
+    - context:plan:task/T07->specification:file/contracts/ui-agent.md/3
+    - context:plan:task/T07->specification:file/contracts/integration.md/0
+    - context:plan:task/T07->specification:file/contracts/integration.md/1
+    - context:plan:task/T07->specification:file/contracts/integration.md/2
+    - context:plan:task/T07->specification:file/contracts/integration.md/3
+    - context:plan:task/T07->specification:file/contracts/integration.md/4
+    - context:plan:task/T07->specification:file/contracts/state.md/0
+    - context:plan:task/T07->specification:file/contracts/state.md/1
+    - context:plan:task/T07->specification:file/contracts/state.md/2
+    - context:plan:task/T07->specification:file/contracts/state.md/3
+    - context:plan:task/T07->specification:file/contracts/state.md/4
+    - dependency:plan:task/T05->plan:task/T08
+    - dependency:plan:task/T06->plan:task/T08
+    - context:plan:task/T08->specification:file/SPEC.md/5
+    - context:plan:task/T08->specification:file/SPEC.md/4
+    - context:plan:task/T08->specification:file/SPEC.md/6
+    - context:plan:task/T08->specification:file/contracts/integration.md/0
+    - context:plan:task/T08->specification:file/contracts/integration.md/1
+    - context:plan:task/T08->specification:file/contracts/integration.md/2
+    - context:plan:task/T08->specification:file/contracts/integration.md/3
+    - context:plan:task/T08->specification:file/contracts/integration.md/4
+    - context:plan:task/T08->specification:file/contracts/integration-plan.schema.json/0
+    - context:plan:task/T08->specification:file/contracts/store-mcp.md/0
+    - context:plan:task/T08->specification:file/contracts/store-mcp.md/1
+    - context:plan:task/T08->specification:file/contracts/state.md/0
+    - context:plan:task/T08->specification:file/contracts/state.md/1
+    - context:plan:task/T08->specification:file/contracts/state.md/2
+    - context:plan:task/T08->specification:file/contracts/state.md/3
+    - context:plan:task/T08->specification:file/contracts/state.md/4
+    - dependency:plan:task/T07->plan:task/T09
+    - dependency:plan:task/T08->plan:task/T09
+    - context:plan:task/T09->specification:file/SPEC.md/9
+    - context:plan:task/T09->specification:file/SPEC.md/5
+    - context:plan:task/T09->specification:file/SPEC.md/4
+    - context:plan:task/T09->specification:file/SPEC.md/10
+    - context:plan:task/T09->specification:file/contracts/integration.md/0
+    - context:plan:task/T09->specification:file/contracts/integration.md/1
+    - context:plan:task/T09->specification:file/contracts/integration.md/2
+    - context:plan:task/T09->specification:file/contracts/integration.md/3
+    - context:plan:task/T09->specification:file/contracts/integration.md/4
+    - context:plan:task/T09->specification:file/contracts/browser-api.yaml/0
+    - context:plan:task/T09->specification:file/contracts/integration-plan.schema.json/0
+    - dependency:plan:task/T09->plan:task/T10
+    - context:plan:task/T10->specification:file/SPEC.md/4
+    - context:plan:task/T10->specification:file/SPEC.md/5
+    - context:plan:task/T10->specification:file/SPEC.md/3
+    - context:plan:task/T10->specification:file/contracts/store-mcp.md/0
+    - context:plan:task/T10->specification:file/contracts/store-mcp.md/1
+    - context:plan:task/T10->specification:file/contracts/store-tools.schema.json/0
+    - context:plan:task/T10->specification:file/contracts/browser-api.yaml/0
+    - context:plan:task/T10->specification:file/contracts/state.md/0
+    - context:plan:task/T10->specification:file/contracts/state.md/1
+    - context:plan:task/T10->specification:file/contracts/state.md/2
+    - context:plan:task/T10->specification:file/contracts/state.md/3
+    - context:plan:task/T10->specification:file/contracts/state.md/4
+    - dependency:plan:task/T09->plan:task/T11
+    - context:plan:task/T11->specification:file/SPEC.md/2
+    - context:plan:task/T11->specification:file/SPEC.md/5
+    - context:plan:task/T11->specification:file/SPEC.md/4
+    - context:plan:task/T11->specification:file/contracts/browser-api.yaml/0
+    - context:plan:task/T11->specification:file/contracts/integration.md/0
+    - context:plan:task/T11->specification:file/contracts/integration.md/1
+    - context:plan:task/T11->specification:file/contracts/integration.md/2
+    - context:plan:task/T11->specification:file/contracts/integration.md/3
+    - context:plan:task/T11->specification:file/contracts/integration.md/4
+    - context:plan:task/T11->specification:file/contracts/ui-agent.md/0
+    - context:plan:task/T11->specification:file/contracts/ui-agent.md/1
+    - context:plan:task/T11->specification:file/contracts/ui-agent.md/2
+    - context:plan:task/T11->specification:file/contracts/ui-agent.md/3
+    - dependency:plan:task/T10->plan:task/T12
+    - context:plan:task/T12->specification:file/SPEC.md/2
+    - context:plan:task/T12->specification:file/SPEC.md/6
+    - context:plan:task/T12->specification:file/SPEC.md/7
+    - context:plan:task/T12->specification:file/contracts/state.md/0
+    - context:plan:task/T12->specification:file/contracts/state.md/1
+    - context:plan:task/T12->specification:file/contracts/state.md/2
+    - context:plan:task/T12->specification:file/contracts/state.md/3
+    - context:plan:task/T12->specification:file/contracts/state.md/4
+    - context:plan:task/T12->specification:file/contracts/browser-api.yaml/0
+    - context:plan:task/T12->specification:file/contracts/store-mcp.md/0
+    - context:plan:task/T12->specification:file/contracts/store-mcp.md/1
+    - context:plan:task/T12->specification:file/contracts/ui-agent.md/0
+    - context:plan:task/T12->specification:file/contracts/ui-agent.md/1
+    - context:plan:task/T12->specification:file/contracts/ui-agent.md/2
+    - context:plan:task/T12->specification:file/contracts/ui-agent.md/3
+    - dependency:plan:task/T12->plan:task/T13
+    - context:plan:task/T13->specification:file/SPEC.md/9
+    - context:plan:task/T13->specification:file/SPEC.md/2
+    - context:plan:task/T13->specification:file/SPEC.md/7
+    - context:plan:task/T13->specification:file/SPEC.md/5
+    - context:plan:task/T13->specification:file/contracts/ui-agent.md/0
+    - context:plan:task/T13->specification:file/contracts/ui-agent.md/1
+    - context:plan:task/T13->specification:file/contracts/ui-agent.md/2
+    - context:plan:task/T13->specification:file/contracts/ui-agent.md/3
+    - context:plan:task/T13->specification:file/contracts/browser-api.yaml/0
+    - context:plan:task/T13->specification:file/contracts/store-mcp.md/0
+    - context:plan:task/T13->specification:file/contracts/store-mcp.md/1
+    - context:plan:task/T13->specification:file/contracts/state.md/0
+    - context:plan:task/T13->specification:file/contracts/state.md/1
+    - context:plan:task/T13->specification:file/contracts/state.md/2
+    - context:plan:task/T13->specification:file/contracts/state.md/3
+    - context:plan:task/T13->specification:file/contracts/state.md/4
+    - dependency:plan:task/T13->plan:task/T14
+    - context:plan:task/T14->specification:file/SPEC.md/2
+    - context:plan:task/T14->specification:file/SPEC.md/4
+    - context:plan:task/T14->specification:file/SPEC.md/10
+    - context:plan:task/T14->specification:file/contracts/ui-agent.md/0
+    - context:plan:task/T14->specification:file/contracts/ui-agent.md/1
+    - context:plan:task/T14->specification:file/contracts/ui-agent.md/2
+    - context:plan:task/T14->specification:file/contracts/ui-agent.md/3
+    - context:plan:task/T14->specification:file/contracts/browser-api.yaml/0
+    - context:plan:task/T14->specification:file/contracts/store-tools.schema.json/0
+    - dependency:plan:task/T12->plan:task/T15
+    - context:plan:task/T15->specification:file/SPEC.md/6
+    - context:plan:task/T15->specification:file/SPEC.md/3
+    - context:plan:task/T15->specification:file/SPEC.md/10
+    - context:plan:task/T15->specification:file/contracts/state.md/0
+    - context:plan:task/T15->specification:file/contracts/state.md/1
+    - context:plan:task/T15->specification:file/contracts/state.md/2
+    - context:plan:task/T15->specification:file/contracts/state.md/3
+    - context:plan:task/T15->specification:file/contracts/state.md/4
+    - context:plan:task/T15->specification:file/contracts/store-mcp.md/0
+    - context:plan:task/T15->specification:file/contracts/store-mcp.md/1
+    - context:plan:task/T15->specification:file/contracts/payment-mcp.md/0
+    - context:plan:task/T15->specification:file/contracts/payment-mcp.md/1
+    - context:plan:task/T15->specification:file/contracts/payment-mcp.md/2
+    - context:plan:task/T15->specification:file/contracts/payment-mcp.md/3
+    - context:plan:task/T15->specification:file/contracts/payment-mcp.md/4
+    - context:plan:task/T15->specification:file/contracts/payment-mcp.md/5
+    - dependency:plan:task/T03->plan:task/T16
+    - dependency:plan:task/T15->plan:task/T16
+    - context:plan:task/T16->specification:file/SPEC.md/9
+    - context:plan:task/T16->specification:file/SPEC.md/6
+    - context:plan:task/T16->specification:file/SPEC.md/5
+    - context:plan:task/T16->specification:file/SPEC.md/13
+    - context:plan:task/T16->specification:file/contracts/payment-mcp.md/0
+    - context:plan:task/T16->specification:file/contracts/payment-mcp.md/1
+    - context:plan:task/T16->specification:file/contracts/payment-mcp.md/2
+    - context:plan:task/T16->specification:file/contracts/payment-mcp.md/3
+    - context:plan:task/T16->specification:file/contracts/payment-mcp.md/4
+    - context:plan:task/T16->specification:file/contracts/payment-mcp.md/5
+    - context:plan:task/T16->specification:file/contracts/state.md/0
+    - context:plan:task/T16->specification:file/contracts/state.md/1
+    - context:plan:task/T16->specification:file/contracts/state.md/2
+    - context:plan:task/T16->specification:file/contracts/state.md/3
+    - context:plan:task/T16->specification:file/contracts/state.md/4
+    - context:plan:task/T16->specification:file/contracts/browser-api.yaml/0
+    - dependency:plan:task/T16->plan:task/T17
+    - context:plan:task/T17->specification:file/SPEC.md/6
+    - context:plan:task/T17->specification:file/SPEC.md/2
+    - context:plan:task/T17->specification:file/SPEC.md/10
+    - context:plan:task/T17->specification:file/contracts/payment-mcp.md/0
+    - context:plan:task/T17->specification:file/contracts/payment-mcp.md/1
+    - context:plan:task/T17->specification:file/contracts/payment-mcp.md/2
+    - context:plan:task/T17->specification:file/contracts/payment-mcp.md/3
+    - context:plan:task/T17->specification:file/contracts/payment-mcp.md/4
+    - context:plan:task/T17->specification:file/contracts/payment-mcp.md/5
+    - context:plan:task/T17->specification:file/contracts/state.md/0
+    - context:plan:task/T17->specification:file/contracts/state.md/1
+    - context:plan:task/T17->specification:file/contracts/state.md/2
+    - context:plan:task/T17->specification:file/contracts/state.md/3
+    - context:plan:task/T17->specification:file/contracts/state.md/4
+    - context:plan:task/T17->specification:file/contracts/browser-api.yaml/0
+    - context:plan:task/T17->specification:file/contracts/ui-agent.md/0
+    - context:plan:task/T17->specification:file/contracts/ui-agent.md/1
+    - context:plan:task/T17->specification:file/contracts/ui-agent.md/2
+    - context:plan:task/T17->specification:file/contracts/ui-agent.md/3
+    - dependency:plan:task/T17->plan:task/T18
+    - context:plan:task/T18->specification:file/SPEC.md/9
+    - context:plan:task/T18->specification:file/SPEC.md/6
+    - context:plan:task/T18->specification:file/SPEC.md/2
+    - context:plan:task/T18->specification:file/SPEC.md/10
+    - context:plan:task/T18->specification:file/contracts/payment-mcp.md/0
+    - context:plan:task/T18->specification:file/contracts/payment-mcp.md/1
+    - context:plan:task/T18->specification:file/contracts/payment-mcp.md/2
+  - part_id: part-003
+    packet_digest: cade30a0f1a92f5978e3d63f36098da05ed4da9ef8f340f9b0d322fa84eb429b
+    task_id: 0fbfe70a-648d-5c7c-876c-6019c753f9c3
+    attempt: 1
+    units:
+    - brief:decision_artifact_id
+    - brief:file/brief/01_product.md/0
+    - brief:file/brief/01_product.md/1
+    - brief:file/brief/01_product.md/2
+    - brief:file/brief/01_product.md/3
+    - brief:file/brief/01_product.md/4
+    - brief:file/brief/01_product.md/5
+    - brief:file/brief/01_product.md/6
+    - brief:file/brief/02_scope.md/0
+    - brief:file/brief/02_scope.md/1
+    - brief:file/brief/02_scope.md/2
+    - brief:file/brief/02_scope.md/3
+    - brief:file/brief/02_scope.md/4
+    - brief:file/brief/02_scope.md/5
+    - brief:file/brief/02_scope.md/6
+    - brief:file/brief/02_scope.md/7
+    - brief:file/brief/04_stack/00_overview.md/0
+    - brief:file/brief/04_stack/00_overview.md/1
+    - brief:repository_artifact_id
+    - brief:requirements_artifact_id
+    - plan:task/T02
+    - plan:task/T11
+    - plan:task/T14
+    - plan:task/T15
+    - plan:task/T18
+    - plan:task/T19
+    - plan:task/T20
+    - plan:task/T21
+    - plan:task/T22
+    - plan:task/T23
+    - plan:task/T24
+    - specification:file/SPEC.md/10
+    - specification:file/SPEC.md/13
+    - specification:file/SPEC.md/2
+    - specification:file/SPEC.md/3
+    - specification:file/SPEC.md/5
+    - specification:file/SPEC.md/6
+    - specification:file/SPEC.md/7
+    - specification:file/SPEC.md/8
+    - specification:file/SPEC.md/9
+    - specification:file/contracts/README.md/0
+    - specification:file/contracts/browser-api.yaml/0
+    - specification:file/contracts/deployment.md/0
+    - specification:file/contracts/deployment.md/1
+    - specification:file/contracts/deployment.md/2
+    - specification:file/contracts/deployment.md/3
+    - specification:file/contracts/deployment.md/4
+    - specification:file/contracts/deployment.md/5
+    - specification:file/contracts/deployment.md/6
+    - specification:file/contracts/integration.md/0
+    - specification:file/contracts/integration.md/1
+    - specification:file/contracts/integration.md/2
+    - specification:file/contracts/integration.md/3
+    - specification:file/contracts/integration.md/4
+    - specification:file/contracts/payment-mcp.md/0
+    - specification:file/contracts/payment-mcp.md/1
+    - specification:file/contracts/payment-mcp.md/2
+    - specification:file/contracts/payment-mcp.md/3
+    - specification:file/contracts/payment-mcp.md/4
+    - specification:file/contracts/payment-mcp.md/5
+    - specification:file/contracts/state.md/0
+    - specification:file/contracts/state.md/1
+    - specification:file/contracts/state.md/2
+    - specification:file/contracts/state.md/3
+    - specification:file/contracts/state.md/4
+    - specification:file/contracts/store-mcp.md/0
+    - specification:file/contracts/store-mcp.md/1
+    - specification:file/contracts/store-tools.schema.json/0
+    - specification:file/contracts/ui-agent.md/0
+    - specification:file/contracts/ui-agent.md/1
+    - specification:file/contracts/ui-agent.md/2
+    - specification:file/contracts/ui-agent.md/3
+    relations:
+    - context:plan:task/T18->specification:file/contracts/payment-mcp.md/3
+    - context:plan:task/T18->specification:file/contracts/payment-mcp.md/4
+    - context:plan:task/T18->specification:file/contracts/payment-mcp.md/5
+    - context:plan:task/T18->specification:file/contracts/state.md/0
+    - context:plan:task/T18->specification:file/contracts/state.md/1
+    - context:plan:task/T18->specification:file/contracts/state.md/2
+    - context:plan:task/T18->specification:file/contracts/state.md/3
+    - context:plan:task/T18->specification:file/contracts/state.md/4
+    - context:plan:task/T18->specification:file/contracts/store-mcp.md/0
+    - context:plan:task/T18->specification:file/contracts/store-mcp.md/1
+    - context:plan:task/T18->specification:file/contracts/browser-api.yaml/0
+    - dependency:plan:task/T02->plan:task/T19
+    - context:plan:task/T19->specification:file/SPEC.md/3
+    - context:plan:task/T19->specification:file/SPEC.md/10
+    - context:plan:task/T19->specification:file/SPEC.md/2
+    - context:plan:task/T19->specification:file/contracts/store-mcp.md/0
+    - context:plan:task/T19->specification:file/contracts/store-mcp.md/1
+    - context:plan:task/T19->specification:file/contracts/store-tools.schema.json/0
+    - context:plan:task/T19->specification:file/contracts/integration.md/0
+    - context:plan:task/T19->specification:file/contracts/integration.md/1
+    - context:plan:task/T19->specification:file/contracts/integration.md/2
+    - context:plan:task/T19->specification:file/contracts/integration.md/3
+    - context:plan:task/T19->specification:file/contracts/integration.md/4
+    - context:plan:task/T19->specification:file/contracts/payment-mcp.md/0
+    - context:plan:task/T19->specification:file/contracts/payment-mcp.md/1
+    - context:plan:task/T19->specification:file/contracts/payment-mcp.md/2
+    - context:plan:task/T19->specification:file/contracts/payment-mcp.md/3
+    - context:plan:task/T19->specification:file/contracts/payment-mcp.md/4
+    - context:plan:task/T19->specification:file/contracts/payment-mcp.md/5
+    - context:plan:task/T19->specification:file/contracts/ui-agent.md/0
+    - context:plan:task/T19->specification:file/contracts/ui-agent.md/1
+    - context:plan:task/T19->specification:file/contracts/ui-agent.md/2
+    - context:plan:task/T19->specification:file/contracts/ui-agent.md/3
+    - context:plan:task/T19->specification:file/contracts/deployment.md/0
+    - context:plan:task/T19->specification:file/contracts/deployment.md/1
+    - context:plan:task/T19->specification:file/contracts/deployment.md/2
+    - context:plan:task/T19->specification:file/contracts/deployment.md/3
+    - context:plan:task/T19->specification:file/contracts/deployment.md/4
+    - context:plan:task/T19->specification:file/contracts/deployment.md/5
+    - context:plan:task/T19->specification:file/contracts/deployment.md/6
+    - dependency:plan:task/T15->plan:task/T20
+    - context:plan:task/T20->specification:file/SPEC.md/5
+    - context:plan:task/T20->specification:file/SPEC.md/8
+    - context:plan:task/T20->specification:file/SPEC.md/10
+    - context:plan:task/T20->specification:file/contracts/deployment.md/0
+    - context:plan:task/T20->specification:file/contracts/deployment.md/1
+    - context:plan:task/T20->specification:file/contracts/deployment.md/2
+    - context:plan:task/T20->specification:file/contracts/deployment.md/3
+    - context:plan:task/T20->specification:file/contracts/deployment.md/4
+    - context:plan:task/T20->specification:file/contracts/deployment.md/5
+    - context:plan:task/T20->specification:file/contracts/deployment.md/6
+    - context:plan:task/T20->specification:file/contracts/state.md/0
+    - context:plan:task/T20->specification:file/contracts/state.md/1
+    - context:plan:task/T20->specification:file/contracts/state.md/2
+    - context:plan:task/T20->specification:file/contracts/state.md/3
+    - context:plan:task/T20->specification:file/contracts/state.md/4
+    - context:plan:task/T20->specification:file/contracts/README.md/0
+    - dependency:plan:task/T18->plan:task/T21
+    - dependency:plan:task/T19->plan:task/T21
+    - dependency:plan:task/T14->plan:task/T21
+    - dependency:plan:task/T20->plan:task/T21
+    - dependency:plan:task/T11->plan:task/T21
+    - context:plan:task/T21->specification:file/SPEC.md/10
+    - context:plan:task/T21->specification:file/SPEC.md/6
+    - context:plan:task/T21->specification:file/SPEC.md/5
+    - context:plan:task/T21->specification:file/contracts/state.md/0
+    - context:plan:task/T21->specification:file/contracts/state.md/1
+    - context:plan:task/T21->specification:file/contracts/state.md/2
+    - context:plan:task/T21->specification:file/contracts/state.md/3
+    - context:plan:task/T21->specification:file/contracts/state.md/4
+    - context:plan:task/T21->specification:file/contracts/payment-mcp.md/0
+    - context:plan:task/T21->specification:file/contracts/payment-mcp.md/1
+    - context:plan:task/T21->specification:file/contracts/payment-mcp.md/2
+    - context:plan:task/T21->specification:file/contracts/payment-mcp.md/3
+    - context:plan:task/T21->specification:file/contracts/payment-mcp.md/4
+    - context:plan:task/T21->specification:file/contracts/payment-mcp.md/5
+    - context:plan:task/T21->specification:file/contracts/store-mcp.md/0
+    - context:plan:task/T21->specification:file/contracts/store-mcp.md/1
+    - context:plan:task/T21->specification:file/contracts/browser-api.yaml/0
+    - context:plan:task/T21->specification:file/contracts/ui-agent.md/0
+    - context:plan:task/T21->specification:file/contracts/ui-agent.md/1
+    - context:plan:task/T21->specification:file/contracts/ui-agent.md/2
+    - context:plan:task/T21->specification:file/contracts/ui-agent.md/3
+    - dependency:plan:task/T19->plan:task/T22
+    - dependency:plan:task/T20->plan:task/T22
+    - context:plan:task/T22->specification:file/SPEC.md/9
+    - context:plan:task/T22->specification:file/SPEC.md/8
+    - context:plan:task/T22->specification:file/SPEC.md/10
+    - context:plan:task/T22->specification:file/SPEC.md/7
+    - context:plan:task/T22->specification:file/contracts/deployment.md/0
+    - context:plan:task/T22->specification:file/contracts/deployment.md/1
+    - context:plan:task/T22->specification:file/contracts/deployment.md/2
+    - context:plan:task/T22->specification:file/contracts/deployment.md/3
+    - context:plan:task/T22->specification:file/contracts/deployment.md/4
+    - context:plan:task/T22->specification:file/contracts/deployment.md/5
+    - context:plan:task/T22->specification:file/contracts/deployment.md/6
+    - context:plan:task/T22->specification:file/contracts/state.md/0
+    - context:plan:task/T22->specification:file/contracts/state.md/1
+    - context:plan:task/T22->specification:file/contracts/state.md/2
+    - context:plan:task/T22->specification:file/contracts/state.md/3
+    - context:plan:task/T22->specification:file/contracts/state.md/4
+    - context:plan:task/T22->specification:file/contracts/README.md/0
+    - dependency:plan:task/T22->plan:task/T23
+    - dependency:plan:task/T21->plan:task/T23
+    - context:plan:task/T23->specification:file/SPEC.md/9
+    - context:plan:task/T23->specification:file/SPEC.md/8
+    - context:plan:task/T23->specification:file/SPEC.md/10
+    - context:plan:task/T23->specification:file/SPEC.md/13
+    - context:plan:task/T23->specification:file/contracts/deployment.md/0
+    - context:plan:task/T23->specification:file/contracts/deployment.md/1
+    - context:plan:task/T23->specification:file/contracts/deployment.md/2
+    - context:plan:task/T23->specification:file/contracts/deployment.md/3
+    - context:plan:task/T23->specification:file/contracts/deployment.md/4
+    - context:plan:task/T23->specification:file/contracts/deployment.md/5
+    - context:plan:task/T23->specification:file/contracts/deployment.md/6
+    - context:plan:task/T23->specification:file/contracts/state.md/0
+    - context:plan:task/T23->specification:file/contracts/state.md/1
+    - context:plan:task/T23->specification:file/contracts/state.md/2
+    - context:plan:task/T23->specification:file/contracts/state.md/3
+    - context:plan:task/T23->specification:file/contracts/state.md/4
+    - context:plan:task/T23->specification:file/contracts/payment-mcp.md/0
+    - context:plan:task/T23->specification:file/contracts/payment-mcp.md/1
+    - context:plan:task/T23->specification:file/contracts/payment-mcp.md/2
+    - context:plan:task/T23->specification:file/contracts/payment-mcp.md/3
+    - context:plan:task/T23->specification:file/contracts/payment-mcp.md/4
+    - context:plan:task/T23->specification:file/contracts/payment-mcp.md/5
+    - dependency:plan:task/T22->plan:task/T24
+    - dependency:plan:task/T11->plan:task/T24
+    - dependency:plan:task/T14->plan:task/T24
+    - context:plan:task/T24->specification:file/SPEC.md/9
+    - context:plan:task/T24->specification:file/SPEC.md/10
+    - context:plan:task/T24->specification:file/SPEC.md/2
+    - context:plan:task/T24->specification:file/SPEC.md/13
+    - context:plan:task/T24->specification:file/contracts/deployment.md/0
+    - context:plan:task/T24->specification:file/contracts/deployment.md/1
+    - context:plan:task/T24->specification:file/contracts/deployment.md/2
+    - context:plan:task/T24->specification:file/contracts/deployment.md/3
+    - context:plan:task/T24->specification:file/contracts/deployment.md/4
+    - context:plan:task/T24->specification:file/contracts/deployment.md/5
+    - context:plan:task/T24->specification:file/contracts/deployment.md/6
+    - context:plan:task/T24->specification:file/contracts/payment-mcp.md/0
+    - context:plan:task/T24->specification:file/contracts/payment-mcp.md/1
+    - context:plan:task/T24->specification:file/contracts/payment-mcp.md/2
+    - context:plan:task/T24->specification:file/contracts/payment-mcp.md/3
+    - context:plan:task/T24->specification:file/contracts/payment-mcp.md/4
+    - context:plan:task/T24->specification:file/contracts/payment-mcp.md/5
+    - context:plan:task/T24->specification:file/contracts/integration.md/0
+    - context:plan:task/T24->specification:file/contracts/integration.md/1
+    - context:plan:task/T24->specification:file/contracts/integration.md/2
+    - context:plan:task/T24->specification:file/contracts/integration.md/3
+    - context:plan:task/T24->specification:file/contracts/integration.md/4
+    - context:plan:task/T24->specification:file/contracts/state.md/0
+    - context:plan:task/T24->specification:file/contracts/state.md/1
+    - context:plan:task/T24->specification:file/contracts/state.md/2
+    - context:plan:task/T24->specification:file/contracts/state.md/3
+    - context:plan:task/T24->specification:file/contracts/state.md/4
+    - context:plan:task/T24->specification:file/contracts/ui-agent.md/0
+    - context:plan:task/T24->specification:file/contracts/ui-agent.md/1
+    - context:plan:task/T24->specification:file/contracts/ui-agent.md/2
+    - context:plan:task/T24->specification:file/contracts/ui-agent.md/3
+  - part_id: part-004
+    packet_digest: 6185e7e50667250f171fc4dc06c6dda3dfc97f1ce2c52997274fe77216439c53
+    task_id: 35958be4-e395-5a92-9835-26a4c5ce7e05
+    attempt: 1
+    units:
+    - brief:file/brief/04_stack/00_overview.md/2
+    - brief:file/brief/04_stack/00_overview.md/3
+    - brief:file/brief/04_stack/00_overview.md/4
+    - brief:file/brief/04_stack/00_overview.md/5
+    - brief:file/brief/04_stack/00_overview.md/6
+    - brief:file/brief/04_stack/00_overview.md/7
+    - brief:file/brief/04_stack/00_overview.md/8
+    - brief:file/brief/04_stack/00_overview.md/9
+    - decisions:execution_id
+    - decisions:questions/0
+    - decisions:questions/1
+    - decisions:questions/2
+    - decisions:questions/3
+    - decisions:revision
+    - decisions:sealed_at
+    - plan:defaults
+    - plan:repository_artifact_id
+    - repository:commit_sha
+    - repository:project_id
+    - repository:repo_url
+    - requirements:assumptions/0
+    - requirements:assumptions/1
+    - requirements:assumptions/2
+    - requirements:assumptions/3
+    - requirements:assumptions/4
+    - requirements:assumptions/5
+    - requirements:assumptions/6
+    - requirements:assumptions/7
+    - requirements:assumptions/8
+    - requirements:assumptions/9
+    - requirements:constraints/0
+    - requirements:constraints/1
+    - requirements:constraints/2
+    - requirements:constraints/3
+    - requirements:constraints/4
+    - requirements:constraints/5
+    - requirements:constraints/6
+    - requirements:constraints/7
+    - requirements:constraints/8
+    - requirements:constraints/9
+    - requirements:constraints/10
+    - requirements:constraints/11
+    - requirements:constraints/12
+    - requirements:constraints/13
+    - requirements:constraints/14
+    - requirements:constraints/15
+    - requirements:constraints/16
+    - requirements:file/UNDERSTANDING.md/0
+    - requirements:file/UNDERSTANDING.md/1
+    - requirements:file/UNDERSTANDING.md/2
+    - requirements:file/UNDERSTANDING.md/3
+    - requirements:file/UNDERSTANDING.md/4
+    - requirements:file/UNDERSTANDING.md/5
+    - requirements:file/UNDERSTANDING.md/6
+    - requirements:file/UNDERSTANDING.md/7
+    - requirements:file/UNDERSTANDING.md/8
+    - requirements:file/UNDERSTANDING.md/9
+    - requirements:file/UNDERSTANDING.md/10
+    - requirements:file/UNDERSTANDING.md/11
+    - requirements:file/UNDERSTANDING.md/12
+    - requirements:file/UNDERSTANDING.md/13
+    - requirements:file/questions.yaml/0
+    - requirements:goals/0
+    - requirements:goals/1
+    - requirements:goals/2
+    - requirements:goals/3
+    - requirements:goals/4
+    - requirements:goals/5
+    - requirements:questions
+    - requirements:repository_artifact_id
+    - requirements:request_artifact_id
+    - solution:approach
+    - solution:brief_artifact_id
+    - solution:components/0
+    - solution:components/1
+    - solution:components/2
+    - solution:components/3
+    - solution:components/4
+    - solution:components/5
+    - solution:components/6
+    - solution:components/7
+    - solution:components/8
+    - solution:components/9
+    - solution:components/10
+    - solution:components/11
+    - solution:components/12
+    - solution:components/13
+    - solution:components/14
+    - solution:components/15
+    - solution:components/16
+    - solution:components/17
+    - solution:components/18
+    - solution:components/19
+    - solution:decision_artifact_id
+    - solution:file/PLAN.md/0
+    - solution:file/PLAN.md/1
+    - solution:file/PLAN.md/2
+    - solution:file/PLAN.md/3
+    - solution:file/PLAN.md/4
+    - solution:file/PLAN.md/5
+    - solution:file/PLAN.md/6
+    - solution:file/PLAN.md/7
+    - solution:file/PLAN.md/8
+    - solution:file/PLAN.md/9
+    - solution:file/PLAN.md/10
+    - solution:file/PLAN.md/11
+    - solution:file/PLAN.md/12
+    - solution:file/PLAN.md/13
+    - solution:file/PLAN.md/14
+    - solution:repository_artifact_id
+    - solution:requirements_artifact_id
+    - solution:risks/0
+    - solution:risks/1
+    - solution:risks/2
+    - solution:risks/3
+    - solution:risks/4
+    - solution:risks/5
+    - solution:risks/6
+    - solution:risks/7
+    - solution:risks/8
+    - specification:brief_artifact_id
+    - specification:coverage
+    - specification:decision_artifact_id
+    - specification:file/SPEC.md/0
+    - specification:file/SPEC.md/11
+    - specification:file/SPEC.md/12
+    - specification:file/SPEC.md/14
+    - specification:file/coverage.yaml/0
+    - specification:mode
+    - specification:repository_artifact_id
+    - specification:requirements_artifact_id
+    - specification:solution_artifact_id
+    relations: []
+  complete: true
