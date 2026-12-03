@@ -4,12 +4,11 @@ import { DomainError } from '../../domain/errors.js';
 import { fingerprint } from '../../domain/fingerprint.js';
 import type { Intent, IntentStep, IntentToken, LogicalOrder, OrderContext } from '../../platform/persistence/ports.js';
 import { requireOwnerContext, requireRevision, transaction } from '../../platform/persistence/transaction.js';
-import { canonicalPlan, sha256 } from '../plan/index.js';
 import { ExecutorError } from './errors.js';
+import { executionFingerprint } from './policy.js';
 import type { GuardedIntent, OrdersPolicy, PolicyRequest } from './policy.js';
 import { validateInput, validateOutput } from './runtime.js';
 
-const digest = (value: unknown) => sha256(canonicalPlan(value));
 const conflict = (): never => { throw new DomainError('state_conflict'); };
 
 async function lockOrder(client: PoolClient, ctx: OrderContext, id: string): Promise<LogicalOrder> {
@@ -32,11 +31,19 @@ export class PostgresOrdersPolicy implements OrdersPolicy {
 
   private check(request: PolicyRequest): any {
     validateInput(request.operation, request.input);
-    if (request.principal.storeId !== request.storeId || request.argsFingerprint !== digest(request.input)) conflict();
+    if (request.principal.storeId !== request.storeId || request.argsFingerprint !== executionFingerprint(request.input, request.cart)) conflict();
     if (request.operation === 'deliver_event') {
       if (request.principal.kind !== 'financial-worker') conflict();
     } else requireOwnerContext(request.principal as any);
     return request.input;
+  }
+
+  private async checkCart(client: PoolClient, request: PolicyRequest): Promise<void> {
+    if (!request.cart) return;
+    if (request.operation !== 'prepare_order' || request.principal.kind !== 'owner') return conflict();
+    const cart = (await client.query(`SELECT revision FROM carts WHERE id=$1 AND store_id=$2 AND principal_id=$3 FOR UPDATE`,
+      [request.cart.cartId, request.storeId, request.principal.principalId])).rows[0];
+    if (!cart || cart.revision !== request.cart.revision) throw new DomainError('stale_version');
   }
 
   private async guard(client: PoolClient, intent: Intent, input: any): Promise<GuardedIntent> {
@@ -67,6 +74,7 @@ export class PostgresOrdersPolicy implements OrdersPolicy {
         // Completion/fencing also takes the order lock, but not the key lock.
         // Reload after acquiring it so a waiting duplicate sees the saved result.
         const latest = (await client.query<Intent>('SELECT * FROM operation_intents WHERE id=$1', [previous.id])).rows[0];
+        if (latest.status !== 'completed') await this.checkCart(client, request);
         return this.guard(client, latest, input);
       }
 
@@ -106,6 +114,7 @@ export class PostgresOrdersPolicy implements OrdersPolicy {
         if (order.paid_version_id !== event.order_version_id) conflict();
         versionId = event.order_version_id; reservationVersionId = versionId; scope = 'payment';
       }
+      await this.checkCart(client, request);
       // A new key cannot turn an unresolved mutation into a fresh effect.
       if ((await client.query(`SELECT 1 FROM operation_intents WHERE logical_order_id=$1 AND mutates
         AND status IN ('prepared','processing','unknown')`, [order.id])).rowCount) conflict();
@@ -151,6 +160,7 @@ export class PostgresOrdersPolicy implements OrdersPolicy {
       const intent = (await client.query<Intent>('SELECT * FROM operation_intents WHERE logical_order_id=$1 AND id=$2 FOR UPDATE', [order.id, token.id])).rows[0];
       if (!intent || guard.intent.id !== token.id || intent.revision !== token.revision || intent.fence !== token.fence || intent.status !== 'processing') throw new DomainError('stale_version');
       requireRevision(order, token.revision);
+      await this.checkCart(client, request);
       if (intent.store_id !== request.storeId || intent.integration_version_id !== request.integrationVersionId || intent.tool !== request.operation || intent.args_fingerprint !== request.argsFingerprint
         || intent.operation_key !== (request.operation === 'deliver_event' ? input.event_id : input.operation_key)) conflict();
       const original = await this.guard(client, intent, input);

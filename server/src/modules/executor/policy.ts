@@ -1,7 +1,12 @@
 import type { Intent, IntentStep, IntentToken, OrderContext } from '../../platform/persistence/ports.js';
+import { canonicalPlan, sha256 } from '../plan/index.js';
 import type { OperationName } from '../plan/types.js';
 
+export interface CartOrigin { cartId: string; revision: string; requestFingerprint: string }
+export const executionFingerprint = (input: unknown, cart?: CartOrigin) => sha256(canonicalPlan(cart ? { input, cart } : input));
 export interface PolicyRequest {
+  /** Trusted browser cart snapshot; never accepted in normalized tool input. */
+  cart?: CartOrigin;
   operation: OperationName;
   input: unknown;
   argsFingerprint: string;
@@ -22,7 +27,7 @@ export interface GuardedIntent {
  * complete MUST atomically recheck intent revision/fence and apply its own original
  * snapshot/reservation + saved result + completed status. It must not use current
  * version in place of the intent's version. No network inside either transaction.
- * A missing port always fails closed; executor exposes no browser/MCP HTTP route.
+ * A missing port always fails closed; authenticated adapters cannot select a policy.
  */
 export interface OrdersPolicy {
   prepare(request: PolicyRequest): Promise<GuardedIntent>;
