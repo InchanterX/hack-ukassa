@@ -80,8 +80,11 @@ allowlist/DNS/redirect policy. No network permissions derive from this module.
 
 Schema proof supports local acyclic refs, objects/arrays/scalars, constrained
 enums/consts, unions with proven oneOf exclusivity, intersections of supported
-constraints, and finite one-property const conditional branches. It
-retains outcome/reservation correlation through nested object branches. Every
+constraints, and finite one-property const conditional branches. Conditional
+discriminators must contain only `const`; siblings (including `enum`, `type`,
+string constraints and nested compositions) are unsupported and reject the
+candidate before the effect callback. Proof retains outcome/reservation
+correlation through nested object branches. Every
 possible documented success response must normalize correctly. Unsupported
 schema constructs or constraints that cannot be proven fail closed, including
 external/recursive refs, optional pointer targets and arbitrary correlations

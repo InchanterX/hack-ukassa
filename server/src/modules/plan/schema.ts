@@ -99,6 +99,9 @@ export function variants(schema: Schema, tick: Tick): Schema[] {
       if (entries.length !== 1 || Object.keys(clause.if).some(k => k !== 'properties')) throw new ProofError('Unsupported schema condition');
       const [key, condition] = entries[0] as [string, Schema];
       if (!own(condition, 'const')) throw new ProofError('Only finite const conditions supported');
+      // Selecting by const alone is sound only when it is the entire condition.
+      // A sibling constraint can make it false and select a different branch.
+      if (Object.keys(condition).some(k => k !== 'const')) throw new ProofError('Unsupported condition discriminator constraints');
       result = result.flatMap(s => {
         if (!(s.required ?? []).includes(key)) throw new ProofError('Optional condition is unprovable');
         const values = finite(s.properties?.[key] ?? {});
