@@ -1,0 +1,49 @@
+import { expect, it, vi } from 'vitest';
+import { InvalidPlan, validateEventAck, validatePlan, withValidatedPlan } from './index.js';
+import { copy, fixture, obj, stepRef, str } from './test-fixtures.js';
+
+it('proves EventOperation payment and refund outputs against independent typed schemas', () => {
+  const f = fixture(); f.event();
+  const report = validatePlan(JSON.stringify(f.plan), f.context);
+  expect(report.diagnostics).toEqual([]);
+  expect(report.valid).toBe(true);
+});
+const faults: Record<string, (f: ReturnType<typeof fixture>) => void> = {
+  'missing refund output': f => { delete f.plan.operations.deliver_event.refund_output; },
+  'incomplete payment output': f => { f.plan.operations.deliver_event.output = stepRef('/refund'); },
+  'payment as refund output': f => { f.plan.operations.deliver_event.refund_output = stepRef('/payment'); },
+  'unknown outcome': f => { f.api.components.schemas.BusinessAck.properties.fulfillment_outcome.enum = ['unknown']; f.refresh(); },
+  'untyped order_status only': f => { delete f.api.components.schemas.BusinessAck.properties.fulfillment_outcome; f.api.components.schemas.BusinessAck.required = ['event_id', 'result', 'reservation_status']; delete f.api.components.schemas.BusinessAck.allOf; f.refresh(); },
+  'unproven combinations': f => { delete f.api.components.schemas.BusinessAck.allOf; f.refresh(); },
+  'fulfilled plus released': f => { f.api.components.schemas.BusinessAck.allOf[0].then.properties.reservation_status.const = 'released'; f.refresh(); },
+  'cannot fulfill plus active': f => { f.api.components.schemas.BusinessAck.allOf[0].else.properties.reservation_status.enum = ['active']; f.refresh(); },
+  'missing refusal reason': f => { delete f.api.components.schemas.BusinessAck.allOf[0].else.required; f.refresh(); },
+  'unknown result': f => { f.api.components.schemas.BusinessAck.properties.result.enum.push('accepted'); f.refresh(); },
+  'literal outcome fabrication': f => { f.plan.operations.deliver_event.output = { source: 'object', fields: { event_id: stepRef('/payment/event_id'), result: stepRef('/payment/result'), fulfillment_outcome: { source: 'literal', value: 'fulfilled' }, reservation_status: { source: 'literal', value: 'committed' } } }; },
+  'model event echo': f => { f.plan.operations.deliver_event.refund_output = { source: 'object', fields: { event_id: { source: 'input', path: '/event_id' }, result: stepRef('/refund/result') } }; },
+};
+for (const [name, fault] of Object.entries(faults)) it(`rejects ${name} and suspends the dependent action before HTTP`, () => {
+  const f = fixture(); f.event(); fault(f);
+  const http = vi.fn();
+  expect(() => withValidatedPlan(JSON.stringify(f.plan), f.context, http)).toThrow(InvalidPlan);
+  expect(http).toHaveBeenCalledTimes(0);
+  const report = validatePlan(JSON.stringify(f.plan), f.context);
+  expect(report.capabilities.deliver_event?.enabled ?? false).toBe(false);
+});
+for (const result of ['processed', 'already_processed']) {
+  for (const [outcome, reservation, reason] of [['fulfilled', 'committed', undefined], ['cannot_fulfill', 'released', 'out of stock'], ['cannot_fulfill', 'expired', 'reservation expired']]) it(`accepts observed ${result}/${outcome}/${reservation}`, () => {
+    const event = { type: 'payment.succeeded' as const, event_id: 'paid-A' };
+    const ack = { event_id: 'paid-A', result, fulfillment_outcome: outcome, reservation_status: reservation, ...(reason ? { reason } : {}) };
+    expect(validateEventAck(event, ack)).toBe(true);
+    expect(validateEventAck({ ...event, event_id: 'other' }, ack)).toBe(false);
+  });
+}
+for (const ack of [null, {}, { event_id: 'paid-A', result: 'processed' }, { event_id: 'paid-A', result: 'processed', fulfillment_outcome: 'fulfilled', reservation_status: 'active' }, { event_id: 'paid-A', result: 'processed', fulfillment_outcome: 'cannot_fulfill', reservation_status: 'released' }, { event_id: 'paid-A', result: 'processed', fulfillment_outcome: 'cannot_fulfill', reservation_status: 'expired', reason: '' }]) it(`rejects malformed/unresolved runtime ack ${JSON.stringify(ack)}`, () => {
+  expect(validateEventAck({ type: 'payment.succeeded', event_id: 'paid-A' }, ack)).toBe(false);
+});
+it('keeps refund delivery separate from fulfillment and does not synthesize outage results', () => {
+  const event = { type: 'refund.succeeded' as const, event_id: 'refund-A' };
+  expect(validateEventAck(event, { event_id: 'refund-A', result: 'already_processed' })).toBe(true);
+  expect(validateEventAck(event, { event_id: 'refund-A', result: 'processed', reservation_status: 'committed' })).toBe(false);
+  expect(validateEventAck(event, undefined)).toBe(false);
+});
