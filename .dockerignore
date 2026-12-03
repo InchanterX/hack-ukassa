@@ -6,3 +6,10 @@ node_modules
 !.env.example
 coverage
 HANDOFF.md
+.orchestra
+**/.env*
+**/*.pem
+**/*.key
+**/*.p12
+playwright-report
+test-results
