@@ -8,7 +8,7 @@ async function migrate() {
   try {
     await client.query('SELECT pg_advisory_lock($1)', [1743394241]);
     await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY)');
-    const directory = new URL('../migrations/', import.meta.url);
+    const directory = new URL('../db/migrations/', import.meta.url);
     const files = (await readdir(directory)).filter(f => /^\d+[-_][a-zA-Z0-9_-]+\.sql$/.test(f)).sort();
     for (const file of files) {
       const existing = await client.query('SELECT 1 FROM schema_migrations WHERE name = $1', [file]);

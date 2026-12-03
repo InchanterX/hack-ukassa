@@ -1,0 +1,13 @@
+services:
+  checks:
+    image: node:24.11.1-alpine
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - check_node_modules:/workspace/node_modules
+    environment:
+      CI: "true"
+    entrypoint: ["sh", "dev/checks/entrypoint.sh"]
+    profiles: [check]
+volumes:
+  check_node_modules:

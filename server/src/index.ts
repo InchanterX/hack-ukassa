@@ -6,11 +6,16 @@ import type { ServerModule } from './ports.js';
 async function main() {
   const config = loadConfig();
   const directory = new URL('./modules/', import.meta.url);
-  const files = (await readdir(directory)).filter(f => f.endsWith('.js') && !f.endsWith('.test.js')).sort();
+  const entries = await readdir(directory, { withFileTypes: true });
+  const files = entries.filter(entry => entry.isDirectory()).map(entry => new URL(`${entry.name}/index.js`, directory));
+  files.push(new URL('./platform/runtime/index.js', import.meta.url));
+  // Each owned module opts in by supplying its own index.ts. Missing entrypoints are unavailable.
   const modules: ServerModule[] = [];
-  for (const file of files) {
-    const loaded: { default: ServerModule } = await import(new URL(file, directory).href);
-    if (!loaded.default?.name || typeof loaded.default.register !== 'function') throw new Error(`Invalid module: ${file}`);
+  for (const file of files.sort((a, b) => a.href.localeCompare(b.href))) {
+    try { await import('node:fs/promises').then(fs => fs.access(file)); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
+    const loaded: { default: ServerModule } = await import(file.href);
+    if (!loaded.default?.name || typeof loaded.default.register !== 'function') throw new Error(`Invalid module: ${file.pathname}`);
     modules.push(loaded.default);
   }
   const app = await buildApp(config, modules);

@@ -11,6 +11,15 @@ describe('scaffold boundaries', () => {
     expect(missing.json().error.code).toBe('not_found');
     await app.close();
   });
+  it('registers owned modules and reports a dependency failure without leaking it', async () => {
+    const config = loadConfig({ DATABASE_URL: 'postgres://example/db', REDIS_URL: 'redis://example' });
+    const app = await buildApp(config, [{ name: 'infrastructure', async register(instance) { instance.get('/owned', async () => ({ registered: true })); }, async ready() { throw new Error('private upstream details'); } }]);
+    expect((await app.inject('/owned')).json()).toEqual({ registered: true });
+    const response = await app.inject('/health/ready');
+    expect(response.statusCode).toBe(503);
+    expect(response.body).not.toContain('private upstream details');
+    await app.close();
+  });
   it('rejects invalid startup configuration', () => {
     expect(() => loadConfig({ PUBLIC_ORIGIN: 'http://example.test' })).toThrow();
     expect(() => loadConfig({ PORT: '0' })).toThrow();
