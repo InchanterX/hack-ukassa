@@ -1,13 +1,42 @@
 # Bounded executor
 
-Use `createPostgresExecutor(rawPlan, validationContext, config, pool)` as the
-shared production entrypoint for browser, agent, MCP and worker adapters. It wires
-`PostgresPersistence` and `PostgresOrdersPolicy` to the same pool; adapters do not
-choose a policy through request arguments. `execute(operation,
-input, principal, signal?)` takes an authenticated server context; never construct
-that context from tool/model arguments. Plans must pass the shared semantic
-validator. The lower-level `Executor` constructor supports explicit collaborators
-for component tests. There are no executor HTTP routes.
+The default module now registers the contracted browser prepare/get/cancel routes
+and official SDK `/mcp` initialize/list/call transport. It installs the existing
+shared security runtime: browser mutations require guest cookie + exact Origin;
+MCP requires an owner-bound machine bearer on every request. Exactly five buyer
+tools are listed. Worker events are never buyer tools.
+
+Agent runners use `app.storeTools.forAgent(authenticatedRequest).execute(tool,
+arguments, signal?)`. This production execution boundary binds the owner before
+model arguments enter it and rechecks session/credential liveness on every call.
+It accepts neither a principal nor a policy in model arguments. The full model
+loop and `/api/chat/runs` orchestration remain the agent owner's responsibility.
+
+Every adapter uses `createPostgresExecutor(rawPlan, validationContext, config,
+pool)`, which wires `PostgresPersistence` and `PostgresOrdersPolicy` to the same
+pool. The lower-level `Executor` supports explicit collaborators for component
+tests and server-only worker callers; never construct its principal from inputs.
+Plans must pass the shared semantic validator.
+
+Configure trusted bindings with `createExecutorModule({ bindings, ...securityOptions })`
+or mount a server-only JSON file and set `EXECUTOR_BINDINGS_FILE`. The file shape
+is `{ "plan": "<exact plan JSON>", "validation": { "openapi": "<exact source bytes>",
+"docs": "<exact docs bytes>", "operationPolicy": {} }, "config": { ... } }`.
+`config` is `ExecutorConfig`: store/integration IDs, server URL, destination bounds,
+allowlist, server auth headers and independently reviewed replay evidence. Keep
+credential-bearing bindings in a Secret mount, never browser/model input. Local
+mounts are limited to 5 MiB. Remote sources still use the bounded source fetcher.
+Before each call, the configured integration ID, canonical plan digest, persisted
+plan and source checksum must match PostgreSQL's active version. Missing bindings
+return dependency_unavailable before intent/HTTP effects. Invalid configured
+bindings fail startup; activation of a different bundle requires module restart.
+
+Browser prepare reads its owned persisted cart and selected product identities;
+items/prices cannot be submitted in PrepareRequest. Stale revision is rejected
+before execution. Original browser request/cart revision are included in the
+durable intent fingerprint. Policy preparation/completion lock and recheck the
+cart, so edits while HTTP is in flight cannot apply a stale snapshot. Order
+responses use the existing safe session projection; no database rows are exposed.
 
 Integration owns the active immutable plan/version, reviewed operation policies,
 configured server URL, separate source/destination allowlists and server-only auth.
@@ -53,12 +82,13 @@ and version, with event_id as operation_key. Saving its HTTP result does not app
 the business acknowledgement: the existing worker must call persistence.acknowledge
 with the current lease to atomically update delivery/order/reservation state.
 
-The checkout currently contains no orders/store/agent/MCP adapters. Their owners
-must wire the production factory and authenticated contexts when those modules
-are added; actual browser/MCP routing and credential checks are not verified here.
-The production-policy tests exercise this common entrypoint, real PostgreSQL 17,
-HTTP payloads/effect counts, snapshot/reservation/result rollback, both stale response
-and stale completion windows, payment barriers, owner scope and durable replay.
+Production-policy tests cover both the common executor and the registered browser,
+request-bound agent tools and SDK MCP client against real PostgreSQL 17 + HTTP.
+They assert no HTTP/intent effects for every payment barrier, stale-intent retries,
+stale last responses, cart edits, owner/Origin/credential denial, immutable
+snapshots/reservations, original-key B payloads, crash/lost-reply recovery and
+mounted/missing/inactive bindings. The agent consumer in these tests supplies tool
+calls at the server dispatch seam; it is not evidence of a complete model loop.
 
 Replay is scoped by store/integration/tool/original key and a canonical immutable
 input fingerprint. A completed intent returns the saved result. Completed steps
