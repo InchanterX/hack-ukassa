@@ -1,311 +1,292 @@
-# Historical report recorded in commit 62bf2da. Findings apply to the document versions reviewed at that time.
-summary: Reviewed 4 bounded planning packets.
+summary: Reviewed 5 bounded planning packets.
 blockers:
-- 'part-001: Order edits and payment creation lack a shared rule across versions of
-  the same order. T12 creates a new current version and invalidates consent on edits;
-  state.md and T04/T16 prevent competing attempts only per order_version_id. A guest
-  can therefore have version A pending/unknown, edit and confirm version B, and satisfy
-  the documented guards for another create against the same logical/external order
-  while A may already have charged. Settlement of A also has no specified rule when
-  B is current. The same-version races in T21 do not observe this case. Specify an
-  order-level transactional guard for reprepare/edit/begin/settlement while any prior
-  version has an unresolved or successful payment, preserving old snapshots and financial
-  facts. Add a two-version race/lost-response scenario proving that editing an unresolved
-  purchase cannot create another charge or move the wrong version to paid_confirmed.
-  [plan:task/T12, plan:task/T04, plan:task/T16, plan:task/T21, specification:file/contracts/state.md/1,
-  specification:file/contracts/state.md/2, specification:file/contracts/state.md/3,
-  specification:file/contracts/browser-api.yaml/0, requirements:requirements/R17,
-  requirements:requirements/R20, requirements:requirements/R29, coverage:requirements:requirements/R17->plan:task/T12,
-  coverage:requirements:requirements/R20->plan:task/T16, coverage:requirements:requirements/R29->plan:task/T21]'
-- 'part-001: The supplied normalized store acknowledgement does not define the mandatory
-  late-payment refusal outcome. BusinessAck.result permits only processed/already_processed,
-  order_status is an unconstrained string, and reservation_status independently permits
-  active/released/expired. Thus a schema-valid acknowledgement can represent an unfulfilled
-  order or an uncommitted reservation, while state.md says a matching payment acknowledgement
-  sets paid_confirmed/committed. T15/T17 also require an explicit cannot_fulfill result
-  to produce requires_review, but the supplied typed interface gives consumers no
-  canonical discriminator or rejection mapping for it. Define a normalized fulfilled-versus-cannot_fulfill
-  response (or an explicit typed business error) and its delivery/order/reservation
-  transitions; distinguish temporary failures. Require that processed with an unfulfilled/uncommitted
-  outcome cannot confirm the order. Include observable tests for both the terminal
-  refusal and lost/transient store replies. This finding concerns the supplied schema
-  and state contract; unseen store-mcp prose has not been assumed to provide a missing
-  mapping. [specification:file/contracts/store-tools.schema.json/0, specification:file/contracts/state.md/2,
-  specification:file/contracts/state.md/3, specification:file/contracts/README.md/0,
-  requirements:requirements/R19, requirements:requirements/R21, requirements:requirements/R26,
-  requirements:requirements/R27, plan:task/T15, plan:task/T17, plan:task/T19, coverage:requirements:requirements/R26->plan:task/T15,
-  coverage:requirements:requirements/R27->plan:task/T17]'
-- 'part-001: Machine credential issuance contradicts its OpenAPI response annotation.
-  POST /api/session/mcp-tokens promises to return the clear bearer once and its 201
-  response references MachineCredential, whose required token property is writeOnly:
-  true. In OpenAPI a writeOnly property is intended for requests and should not be
-  returned in responses; generated response types/serializers may omit the only usable
-  credential. T01 generates shared wire types from this contract, and T05/T10 require
-  that credential for authenticated standard MCP calls. Define an explicit issuance
-  response with a response-visible token (while retaining hashed persistence and excluding
-  it from logs); keep password request fields writeOnly. Verify an authenticated issuance
-  returns one usable scoped bearer and that logout/expiry revokes it. [specification:file/contracts/browser-api.yaml/0,
-  plan:task/T01, plan:task/T05, plan:task/T10, requirements:requirements/R09, requirements:requirements/R15,
-  context:plan:task/T01->specification:file/contracts/browser-api.yaml/0, coverage:requirements:requirements/R09->plan:task/T05,
-  coverage:requirements:requirements/R09->plan:task/T10]'
-- 'part-001: unverified: Only the units, relations and baseline text supplied in this
-  frozen packet were reviewed. Index entries alone are not document evidence. In particular
-  full contracts/integration.md, contracts/store-mcp.md, contracts/payment-mcp.md,
-  contracts/ui-agent.md and unassigned SPEC sections were not supplied as units; their
-  detailed semantics, cross-links and compatibility with consumers cannot be verified
-  here.'
-- 'part-001: unverified: The packet contains all T01-T24 task bodies but does not
-  supply plan:defaults or the complete root TasksFile/shared-files policy as reviewed
-  units. Embedded dependencies and owned patterns can be checked; whole-file TasksFile
-  schema compliance and executor treatment of shared files cannot be certified from
-  these units.'
-- 'part-001: unverified: The six original acceptance groups are referenced but not
-  enumerated in the supplied baseline/product excerpt or assigned units. R01-R36 and
-  their listed coverage relations were checked; equivalence to every clause of the
-  unseen original six groups cannot be established.'
-- 'part-001: unverified: No actual provider evidence bundle, authenticated runner
-  access, Live model traces, built images, tests, cluster results or public HTTPS
-  observations are provided in this planning packet. None is claimed passed. At execution
-  T03 remains an unresolved prerequisite until real MCP evidence and sufficient guarantees
-  exist; missing evidence/access blocks checkout and cannot be replaced with fixtures
-  or direct API.'
-- 'part-001: unverified: The relations list supplies only dependency:plan:task/T01->plan:task/T02
-  as an explicit dependency relation. The remaining 33 dependency edges were inspected
-  from the supplied task depends_on fields, without inventing relation IDs. Later
-  integration/build/deploy/acceptance blocks have described handoffs but no supplied
-  executable task definitions, so their complete scheduling/ownership interfaces cannot
-  be independently validated.'
-- 'part-002: The machine-credential issuance response contradicts its schema. POST
-  /api/session/mcp-tokens promises the clear bearer once, but its 201 MachineCredential
-  schema marks the required token property writeOnly: true. OpenAPI writeOnly properties
-  are for requests and should not be returned in responses; T01-generated response
-  types/serializers may therefore omit the credential that T05 must issue and T10
-  requires for standard authenticated MCP calls. The reachable path is an authenticated
-  guest issuing its owner/store-scoped credential, then attempting /mcp access. Define
-  a response-visible token in the issuance response, retain hash-only persistence
-  and log redaction, and verify issuance yields one usable bearer that expires/revokes
-  with its owner session. [specification:file/contracts/browser-api.yaml/0, plan:task/T01,
-  plan:task/T05, plan:task/T10, context:plan:task/T05->specification:file/contracts/browser-api.yaml/0,
-  context:plan:task/T10->specification:file/contracts/browser-api.yaml/0]'
-- 'part-002: The normalized business acknowledgement does not safely distinguish delivery
-  acknowledgement from order fulfillment. BusinessAck accepts matching event_id/result=processed
-  or already_processed together with arbitrary order_status and reservation_status=active/released/expired.
-  T15 and state.md Transactions and concurrency make that matching acknowledgement
-  delivered and set payment ack to paid_confirmed/committed, while Product, state
-  machines and worker-event prose require an explicit late cannot_fulfill to preserve
-  payment and enter requires_review. Thus a store can acknowledge processing a late-payment
-  event without fulfilling or committing its expired reservation, and the prescribed
-  worker transition can falsely confirm fulfillment; there is also no specified discriminated
-  cannot_fulfill outcome/mapping. Define explicit normalized accepted/fulfilled versus
-  cannot_fulfill outcomes and required reservation states, guard paid_confirmed on
-  fulfillment/commit, and test processed-but-unfulfilled, late refusal and lost-response
-  replay. Financial success must remain recorded in every case. [specification:file/contracts/store-tools.schema.json/0,
-  specification:file/contracts/store-mcp.md/1, specification:file/contracts/state.md/2,
-  specification:file/contracts/state.md/3, specification:file/SPEC.md/2, plan:task/T15,
-  plan:task/T17, context:plan:task/T15->specification:file/contracts/state.md/3, context:plan:task/T15->specification:file/contracts/store-mcp.md/1,
-  context:plan:task/T17->specification:file/contracts/state.md/2]'
-- 'part-002: unverified: Review is limited to the frozen baseline, human decisions,
-  61 supplied unit bodies and listed relations. Index entries identify content but
-  do not reveal it. Full task bodies T19–T24, plan:defaults, root TasksFile/shared-files
-  policy, coverage.yaml, full requirement acceptance criteria and remaining brief/PLAN/UNDERSTANDING/SPEC
-  sections are not assigned units. Whole-DAG scheduling, full R01–R36 coverage, exact
-  default-command configuration and references into those unseen bodies cannot be
-  certified.'
-- 'part-002: unverified: All supplied dependency relations were checked against visible
-  depends_on fields. The additional T01→T02 prerequisite is visible in T02.depends_on
-  but is not a supplied relation ID; it was considered without inventing a reviewed
-  relation. Later T19–T24 and integration/build/deploy/acceptance interfaces are described
-  in supplied specification prose, but their executable task definitions and complete
-  ordering/ownership cannot be checked here.'
-- 'part-002: unverified: The six original acceptance groups are referenced but not
-  enumerated in the supplied unit bodies/common product excerpt. Equivalence of the
-  proposed evidence matrix to every original acceptance clause cannot be verified
-  from this packet.'
-- 'part-002: unverified: The payment-MCP external schema/guarantees and actual operator
-  bundle/authorized runner availability are unknown. The packet supplies an explicit
-  evidence/access mechanism, not the evidence itself. T03/R04 must remain blocked
-  at execution until real tools/list, test create_payment and sufficient correlation/idempotency/recovery/authenticity/status/refund/expiry
-  observations exist; fixtures or direct API cannot substitute. This planning review
-  does not assert current credentials, provider compatibility or a passed prerequisite.'
-- 'part-002: unverified: No code execution, component/SQL/browser tests, experiment-commit
-  audit, Live model traces, published images, cluster rollout or public HTTPS observations
-  are part of this review. Their absence is not a claimed failure of implementation,
-  and none is reported as passed. Later Live/release observations remain open; the
-  mandatory early Q1 prerequisite is preserved.'
-- 'part-003: The one-time machine-credential response contradicts its OpenAPI schema.
-  POST /api/session/mcp-tokens promises to return the clear bearer once, but its 201
-  MachineCredential schema marks the required token property writeOnly: true. OpenAPI
-  writeOnly properties should not appear in responses; generated response types/serializers
-  may omit the only usable credential. An authenticated guest then cannot obtain the
-  owner/store-scoped bearer required by /mcp, breaking the standard-client acceptance
-  path. Make the issuance token response-visible in its response schema, preserving
-  hash-only persistence, expiration/revocation and redaction. Verify that issuance
-  returns one usable bearer and that it cannot outlive its owner session. [specification:file/contracts/browser-api.yaml/0,
-  specification:file/contracts/store-mcp.md/0, specification:file/SPEC.md/3, brief:file/brief/02_scope.md/3,
-  plan:task/T21, context:plan:task/T21->specification:file/contracts/browser-api.yaml/0,
-  context:plan:task/T21->specification:file/contracts/store-mcp.md/0]'
-- 'part-003: The acknowledgement contract permits a financial event to be marked processed
-  without confirming fulfillment, but the prescribed payment-ack transition unconditionally
-  sets paid_confirmed/committed. BusinessAck accepts result=processed/already_processed
-  with any order_status and reservation_status=active/released/expired. T15 and state.md
-  Transactions and concurrency make the matching ack delivered and payment ack paid_confirmed/committed;
-  state machines and worker-event prose instead require a late cannot_fulfill outcome
-  to preserve payment and enter requires_review. A store acknowledging receipt/processing
-  of a late payment for an expired reservation can therefore produce false fulfillment
-  confirmation. The normalized cannot_fulfill outcome and its mapping are not defined.
-  Specify distinct fulfillment/commit versus cannot_fulfill outcomes and guards; only
-  confirmed fulfillment may set paid_confirmed/committed. Test processed-but-unfulfilled,
-  explicit late refusal and lost-ack replay, always retaining financial success. [plan:task/T15,
-  specification:file/contracts/store-tools.schema.json/0, specification:file/contracts/store-mcp.md/1,
-  specification:file/contracts/state.md/2, specification:file/contracts/state.md/3,
-  specification:file/SPEC.md/2, brief:file/brief/01_product.md/4, plan:task/T19, plan:task/T21,
-  context:plan:task/T19->specification:file/contracts/store-tools.schema.json/0, context:plan:task/T21->specification:file/contracts/state.md/3,
-  context:plan:task/T21->specification:file/contracts/store-mcp.md/1]'
-- 'part-003: unverified: Scope is the frozen common baseline, human decisions, 72
-  supplied unit bodies and 160 relations. Index entries and baseline component summaries
-  do not expose the remaining full documents. Full task bodies T01/T03–T10/T12/T13/T16/T17,
-  plan:defaults, TasksFile/shared-files policy, coverage.yaml, integration-plan.schema.json
-  and full R01–R36 acceptance definitions are not assigned bodies; their exact fields,
-  coverage and executable contracts cannot be certified.'
-- 'part-003: unverified: T02 depends on unseen T01, T11 on T09, T14 on T13, T15 on
-  T12 and T18 on T17. Those dependencies are visible in assigned task fields but are
-  not listed relation IDs here. The supplied subgraph and overlapping assigned ownership
-  were checked; whole-DAG acyclicity, upstream completion/seams, T03→T16 enforcement
-  and full critical-path independence cannot be verified without those task bodies.
-  The early gate is explicitly preserved by the visible specification/payment contracts.'
-- 'part-003: unverified: Integration/build/deploy/later acceptance handoffs are explicit
-  in the supplied contracts, including release-ref renderer input and their evidence
-  owners. Their executable pipeline definitions, scheduling and report-update permissions
-  are not supplied. The actual plan:defaults CheckCommand fields cannot be compared
-  to the documented validate/component/e2e commands from this part.'
-- 'part-003: unverified: The six original acceptance groups are referenced but not
-  enumerated in the assigned bodies/common product excerpt. T24 requires all six and
-  R01–R36, but exact equivalence to every original acceptance clause cannot be verified.
-  Repository/artifact linkage beyond the supplied brief decision/requirements IDs
-  cannot be established from index digests alone.'
-- 'part-003: unverified: Actual payment-MCP schema/guarantees and operator bundle/authorized
-  runner availability remain unverified. An explicit operator evidence/access mechanism
-  is supplied; this is not evidence that access exists or Q1 passed. At execution,
-  no real bundle/runner/access or insufficient correlation/idempotency/recovery/status/refund/authenticity/expiry
-  guarantees is a blocker for T03/R04 and checkout. Fixtures/direct API cannot substitute;
-  independent work and T24 preparation remain available.'
-- 'part-003: unverified: No experiment audit, code/component/SQL/browser execution,
-  Live model/payment call, image build/publication, cluster deployment or public HTTPS
-  observation was performed. These are planning inputs, not runtime evidence. Their
-  absent results are not passes; final publication/deployment and later acceptance
-  are not demanded before implementation completion, except the explicit early Q1
-  prerequisite.'
-- 'part-004: S5 has incompatible completion criteria. The brief S5 row requires Helm
-  install/upgrade and a public HTTPS session; its packaging table requires cluster
-  smoke and install/upgrade without data loss. UNDERSTANDING likewise puts rollout/public
-  HTTPS and cluster smoke into S5. In contrast, PLAN defines S5/T23 as local checks
-  and T24 as prepared scenarios plus available evidence, with cluster/public acceptance
-  after deploy; the supplied SPEC coverage section assigns the same later owners.
-  Following the older S5 criteria makes implementation completion depend on deployment
-  that the pipeline schedules later, or encourages a false pass without a cluster.
-  Make these brief/requirements S5 clauses explicitly require local checks and executable
-  later scenarios; retain mandatory install/upgrade/PVC/public TLS and Live acceptance
-  under the later owners. Preserve the exceptional real-MCP R04 gate before checkout.
-  [brief:file/brief/04_stack/00_overview.md/4, brief:file/brief/04_stack/00_overview.md/5,
-  requirements:file/UNDERSTANDING.md/9, requirements:file/UNDERSTANDING.md/10, solution:file/PLAN.md/1,
-  solution:file/PLAN.md/6, solution:file/PLAN.md/12, specification:file/SPEC.md/11,
-  decisions:questions/0]'
-- 'part-004: Release-image inputs and publication ownership conflict. The brief S4
-  image inventory requires app/fixtures release digests, its demo overlay requires
-  an image digest, and its risk section assigns registry publication to the operator;
-  UNDERSTANDING repeats these obligations. The solution instead requires source-revision
-  local references with a pending release digest until the pipeline build block performs
-  final build/push and updates inventory/generated manifests. Its operator supplies
-  registry access, not manual OCI publication. SPEC coverage also assigns registry
-  digests to build. Requiring a published app digest during S4/S5 reverses the delivery
-  dependency and can force fabricated digests or an unauthorized manual publication
-  handoff. Align the older tables with explicit local-reference inputs before build,
-  the existing reproducible renderer, and real OCI manifest digests produced by build;
-  retain operator ownership of credentials/environment and deploy ownership of rollout.
-  [brief:file/brief/04_stack/00_overview.md/5, brief:file/brief/04_stack/00_overview.md/9,
-  requirements:file/UNDERSTANDING.md/10, requirements:file/UNDERSTANDING.md/11, solution:components/14,
-  solution:components/15, solution:file/PLAN.md/9, solution:file/PLAN.md/10, specification:file/SPEC.md/11]'
-- 'part-004: The frozen solution’s residual-blocker status conflicts with the supplied
-  specification handoff. PLAN’s residual list and solution risk 8 describe SPEC/tasks/contracts
-  as still uncorrected and direct their owners to move build/deploy/Live obligations
-  and fix tiers. SPEC Alignment handoff explicitly calls that same list historical,
-  describing the state before its correction; SPEC Coverage already states that T24
-  only prepares scenarios/evidence and later blocks own publication and public acceptance.
-  Consumers therefore receive both current and superseded remediation status for the
-  same packet. Refresh the solution residual list to distinguish resolved document
-  corrections, genuinely remaining mismatches, and outstanding external evidence.
-  This finding establishes the conflicting status text only: the missing full task/contract
-  bodies do not permit certifying that every claimed correction actually landed. [solution:file/PLAN.md/14,
-  solution:risks/8, specification:file/SPEC.md/11, specification:file/SPEC.md/14]'
-- 'part-004: unverified: Scope is the 132 assigned bodies, supplied baseline/product
-  excerpt and sealed decisions. Index entries identify additional material but do
-  not expose its contents. No local input document or prior report was used as evidence
-  for findings. There are zero supplied relation IDs; reviewed_relations is empty,
-  not a claim that the actual delivery plan has no dependencies.'
-- 'part-004: unverified: No plan:task/T01–T24 bodies or dependency/context/ownership
-  relations are supplied. Therefore actual depends_on fields, cycles, scheduling,
-  shared-file conflicts, T03→T16 enforcement, independent branches, and executable
-  integration→build→deploy ordering cannot be checked. PLAN’s intended sequence and
-  SPEC’s authoring-validation claims are evidence of stated intent/results, not independently
-  verified DAG coverage. The T1/T2 recommendations in solution:components/19 and solution:file/PLAN.md/8
-  are appropriate in principle; actual task assignments cannot be compared.'
-- 'part-004: unverified: plan:defaults contains nonempty validate/component/e2e commands
-  and the e2e command agrees with the brief/UNDERSTANDING/PLAN interface. scripts/checks/run.sh,
-  Compose, Dockerfiles and runner implementation are not supplied bodies. Host check_env
-  is not by itself proof of a reproducible container check or a mismatch: the unseen
-  script might provide that environment. Command execution, isolation, exit-code propagation,
-  missing-test failure and local CA trust remain implementation obligations.'
-- 'part-004: unverified: Only R01–R36 statements, goals and summaries are available
-  here, not requirements:requirements/R01–R36 acceptance_criteria bodies. Both supplied
-  coverage representations map all 36 IDs identically and without empty task lists;
-  all referenced task IDs appear in the index. This checks mapping consistency only.
-  Exact behavioral sufficiency, each task’s acceptance observability and equivalence
-  to every original request clause cannot be certified. The six acceptance groups
-  are enumerated in UNDERSTANDING/PLAN/SPEC, but the original full request is not
-  supplied.'
-- 'part-004: unverified: Detailed browser/MCP/payment/DSL/state/deployment contract
-  bodies and SPEC sections 1–10/13 are not assigned units. Baseline component summaries
-  do not substitute for their schemas, guards, acknowledgement mapping or wire payloads.
-  Ownership, Origin, SSRF, exact money, consent, unknown outcomes, refund deduplication
-  and lease fencing are stated in the visible plan; their precise interface consistency
-  and enforcement cannot be certified from this part.'
-- 'part-004: unverified: The payment-MCP early prerequisite is explicitly open in
-  solution:file/PLAN.md/13 and solution:risks/0. solution:file/PLAN.md/7 and solution:components/17
-  provide an explicit operator-run redacted bundle or authorized runner with scoped
-  runtime credential injection, including provenance and required observations. No
-  actual bundle, runner access, credentials or provider guarantees are supplied. This
-  is not a Q1 pass: absent access/evidence or inadequate guarantees must block R04/T03
-  and checkout, while independent work continues. Direct API or simulation cannot
-  substitute. Later model/Live/public acceptance remains separately unverified rather
-  than a code-completion prerequisite.'
-- 'part-004: unverified: Repository/artifact IDs are traceable among the supplied
-  plan/specification/current repository and shared decision/requirements references.
-  Requirements and solution reference different historical repository artifacts, and
-  PLAN names an earlier authoring snapshot; those snapshot bodies/diffs are not supplied,
-  so lineage/content continuity cannot be independently checked. Current-tree absence
-  of experiment files does not contradict the solution’s stated availability in Git
-  history. Its partial experiment reads and SPEC’s validator outcomes were not independently
-  reproduced.'
-- 'part-004: unverified: No implementation, SQL/protocol/browser test, experiment
-  audit, Live model/payment call, image build/publication, deployment, public HTTPS
-  or PVC recovery check was executed in this review. Their absence at this planning
-  stage is not a runtime failure or pass. No unseen content or executable full-DAG
-  coverage is claimed.'
+- 'part-001: unverified: Only the supplied unit contents, common baseline and human
+  decisions were substantive review evidence. Index entries supply IDs/headings/digests,
+  not unseen text. Full brief/02_scope.md, brief/04_stack/00_overview.md, UNDERSTANDING.md,
+  PLAN.md, SPEC Security/Financial invariants/Limits and evidence gaps, contracts/integration.md,
+  contracts/payment-mcp.md, contracts/store-mcp.md, contracts/ui-agent.md and coverage.yaml
+  are not supplied as units here; their internal clauses and cross-document consistency
+  cannot be certified. Related task criteria and baseline statements were reviewed
+  without treating their references as the missing documents.'
+- 'part-001: unverified: plan:defaults is indexed but its frozen content is absent.
+  requirements:requirements/R03, specification:file/SPEC.md/10 and specification:file/contracts/deployment.md/5
+  specify the same nonempty e2e command and container check interface, but the actual
+  frozen defaults/check_env/timeout fields cannot be compared. No coverage of an unseen
+  defaults object is claimed.'
+- 'part-001: unverified: Checkout provenance is unresolved: the common baseline names
+  frozen request checkout a150d05960fbec6a28531445b19ea9df2d4c3f4b, while specification:file/SPEC.md/1
+  calls 5680a85cca3c2026cd0f38d11dbd29f90782e0a8 the source checkout. repository:commit_sha
+  has only index metadata in this packet. Their roles/ancestry cannot be verified
+  here, so legitimate successive authoring snapshots cannot be distinguished from
+  an inconsistent source basis; repository provenance is not certified.'
+- 'part-001: unverified: Only the two enumerated dependency relations are claimed
+  in reviewed_relations. The remaining 32 dependency edges were inspected in the supplied
+  task depends_on fields; relations assigned to other packets, or absent from this
+  relation list, were not reviewed as relation objects.'
+- 'part-001: unverified: No actual provider bundle, credentials, experiment export,
+  implementation, executable checks, integration e2e results, registry outputs, cluster
+  or Live/public evidence is supplied. These are not expected proofs for a planning
+  review. The specified R04/T03 mechanism is reviewable, but this report does not
+  close Q1/R04: missing access or insufficient real guarantees must block checkout
+  when T03 executes. Other mandatory Live/release observations remain not_verified
+  until their named later stages.'
+- 'part-002: The mandatory Q1/R04 prerequisite is explicitly unresolved. SPEC.md/13
+  states that no sufficient operator bundle or authorized runner with test profile/network/scoped
+  secret injection has been presented and marks T03 blocked. T03 requires actual tools/list
+  and test tools/call create_payment plus verified correlation, idempotency, lost-response
+  recovery, authenticated status/refunds, callback verification and expiry before
+  checkout. The reachable consequence is that T16 cannot begin checkout implementation,
+  and T17/T18 cannot proceed through their dependency chain; no adapter/fixture result
+  can close this gate. The evidence/access mechanism is adequately specified, but
+  describing it does not supply the missing evidence/access. Supply an operator-run,
+  provenance-checked redacted bundle through the stated attachment/artifact mechanism,
+  or an authorized network runner with scoped runtime test credentials, and satisfy
+  T03. If the actual MCP lacks required guarantees, record the observed missing guarantee
+  and necessary MCP contract change. Continue independent work; do not substitute
+  direct API/mocks, presume Kubernetes Secret access, or claim a live pass. This is
+  the already-declared external prerequisite blocker, not a requirement for premature
+  build/deployment acceptance. [specification:file/SPEC.md/13, plan:task/T03, specification:file/contracts/payment-mcp.md/1,
+  specification:file/contracts/payment-mcp.md/2, context:plan:task/T03->specification:file/SPEC.md/13,
+  context:plan:task/T03->specification:file/contracts/payment-mcp.md/2, dependency:plan:task/T03->plan:task/T16,
+  dependency:plan:task/T16->plan:task/T17, dependency:plan:task/T17->plan:task/T18]'
+- 'part-002: unverified: Substantive evidence is limited to this packet''s 63 unit
+  contents and common baseline/human decisions. Index entries are navigation/digest
+  metadata, not unseen text. Detailed requirements R01-R36, full brief scope/stack,
+  UNDERSTANDING.md, PLAN.md, SPEC Basis/Packaging/Coverage/Authoring validation/Alignment
+  handoff and coverage.yaml are not supplied as units here. Their complete cross-document
+  consistency and full requirement-to-task coverage cannot be certified from summaries
+  or references.'
+- 'part-002: unverified: plan:defaults is indexed but its frozen object is absent.
+  SPEC.md/10 and contracts/deployment.md/5 specify the same nonempty e2e command and
+  Docker/Compose host versus pinned-container check boundary; actual defaults/check_env/timeout
+  fields cannot be compared. No coverage of an unseen defaults object is claimed.'
+- 'part-002: unverified: Only T01-T20 definitions and the 310 enumerated relation
+  objects are supplied. T21-T24 are referenced but their dependencies, ownership,
+  criteria and acceptance execution cannot be checked. The complete delivery DAG,
+  final cross-module verification and T22/T23/T24 completion obligations therefore
+  remain uncertified. T01->T02 and T02->T03 were checked in supplied depends_on fields
+  but are not claimed as listed relation objects. The listed T20 context slice ends
+  at SPEC.md/5; no further T20 relation objects are claimed.'
+- 'part-002: unverified: T01 unavailable typed ports and T10 explicitly unavailable
+  orders guard allow staged interface implementation before T12; this does not prove
+  a functioning assembled prepare/cancel path. Later end-to-end and cross-module validation
+  ownership is described, but unseen T21 criteria and any future implementation/results
+  cannot be verified here.'
+- 'part-002: unverified: No actual payment probe bundle/runner, provider credentials/contract,
+  experiment export, implementation, executable checks, model Live traces, integration
+  e2e results, registry outputs or cluster/public evidence are included. The packet
+  expressly reports missing early R04 evidence/access, recorded as a blocker above;
+  actual provider guarantees remain unverified. Missing later Live/model/refund/public
+  acceptance observations are not premature code-completion blockers and must retain
+  not_verified until executed by their specified owners. No commands from frozen source
+  documents were run and no behavioral tests or live outcomes are claimed.'
+- 'part-003: Q1/R04 is explicitly unresolved: SPEC.md/13 says a sufficient actual
+  operator probe bundle or authorized runner with test profile/network/scoped secret
+  injection has not been presented. The required real tools/list and test tools/call
+  create_payment must establish correlation, idempotency, retries/lost-response recovery,
+  authenticated status/refund discovery, callback verification and expiry before checkout.
+  The evidence/access interface is explicit, but specifying it does not supply the
+  missing evidence or credentials. Consequently checkout cannot start; T18 requires
+  closed Q1 and verified provider mapping, and the visible T18→T21→T23 dependency
+  chain remains blocked. Supply a provenance-checked redacted real probe bundle through
+  the stated attachment/artifact mechanism, or an authorized network runner with scoped
+  runtime test credentials, and close R04 against observed guarantees. If the real
+  MCP is insufficient, record the missing guarantee and necessary MCP contract change.
+  Continue independent work, including T22 and T24 preparation; direct API, synthetic
+  fixtures, presumed Kubernetes Secret access and a later-public-acceptance deferral
+  cannot replace this early prerequisite. This records the declared external blocker,
+  not a demand for premature publication or deployment. [specification:file/SPEC.md/13,
+  specification:file/SPEC.md/9, specification:file/contracts/payment-mcp.md/1, specification:file/contracts/payment-mcp.md/2,
+  plan:task/T18, context:plan:task/T21->specification:file/contracts/payment-mcp.md/1,
+  context:plan:task/T23->specification:file/SPEC.md/13, dependency:plan:task/T18->plan:task/T21,
+  dependency:plan:task/T21->plan:task/T23, plan:task/T24, context:plan:task/T24->specification:file/contracts/payment-mcp.md/2]'
+- 'part-003: unverified: Substantive coverage is limited to the 71 supplied unit contents
+  and common baseline/human decisions. Index entries supply IDs/digests/navigation,
+  not unseen text. Detailed requirements acceptance criteria, brief scope section
+  10 and stack overview, UNDERSTANDING.md, PLAN.md, SPEC Basis/Architecture/Contracts/Coverage/Authoring
+  validation/Alignment handoff and coverage.yaml are not supplied as units. Their
+  complete cross-document consistency and full requirement-to-task coverage cannot
+  be certified from references or baseline summaries.'
+- 'part-003: unverified: Only T11, T14 and T18-T24 task definitions are supplied.
+  T01-T10, T12-T13 and T15-T17 are absent. The visible definitions contain 17 depends_on
+  references: 12 wholly within this slice, all represented by listed dependency relations,
+  and five to unseen T09/T13/T17/T02/T15. Those five predecessors, the full DAG, full
+  ownership overlap analysis, implementation seams, upstream Q1 gating and claimed
+  independent-work paths cannot be independently verified. The stated T03/T16/T17
+  chain is contract evidence, not reviewed task-definition coverage.'
+- 'part-003: unverified: plan:defaults is indexed but its frozen object is absent.
+  SPEC.md/10 and contracts/deployment.md/5 specify the same nonempty e2e command and
+  host Docker/Compose versus pinned-container check boundary; actual defaults/check_env/check-command/timeout
+  fields cannot be compared. T01/T02 scaffold and dependency/lockfile ownership are
+  described but their task definitions are unseen.'
+- 'part-003: unverified: Only the 132 enumerated relation objects are covered. In
+  particular T20 context starts at SPEC.md/8; T11/T14/T18/T19 task bodies were reviewed,
+  but their separate upstream dependency/context relation objects are not included.
+  No coverage of additional relations is claimed. Integration/build/deploy and later
+  acceptance are described owners outside this task slice, not supplied executable
+  pipeline definitions.'
+- 'part-003: unverified: No actual provider bundle/authorized runner/credentials,
+  implementation, experiment export, executable check results, Live model traces,
+  integration e2e artifacts, registry outputs or cluster/public results are supplied.
+  The frozen text explicitly declares missing early R04 evidence/access, recorded
+  as a blocker above; actual provider guarantees remain unverified. Later model/payment/refund/public
+  acceptance observations remain mandatory not_verified until executed by their owners
+  and are not premature code-completion blockers. No behavioral tests, source-document
+  commands or live calls were executed.'
+- 'part-003: unverified: The pre-existing permitted output identified a different
+  part/digest and was not treated as frozen review evidence. Local contract files
+  were not used for substantive conclusions because direct byte hashes did not authenticate
+  the supplied unit representation; no claim about semantic differences follows from
+  that check. The report replaces only the permitted output with this packet identity.
+  HANDOFF.md and questions were not written because the specific write-only output
+  restriction and forbidden .orchestra path take precedence over generic handoff/question
+  instructions; continuation context is contained in this report.'
+- 'part-004: The residual handoff contradicts the supplied downstream status. brief:file/brief/02_scope.md/10
+  says PLAN/solution still contain obsolete instructions to fix already corrected
+  delivery/tiers and must replace them with current defects; it also says universal
+  policy and the alternate fixture still require alignment. In the actual supplied
+  solution:file/PLAN.md/9, the corrections are explicitly closed at the document level
+  and the table already specifies logical-order guards, typed fulfillment, readable
+  credentials and both request-dependent fixtures. solution:file/PLAN.md/6 and solution:components/5
+  already define the second request (two soups, three drinks, delivery, budget including
+  delivery), while solution:components/1, /6 and /8 specify the other corrections.
+  requirements:file/UNDERSTANDING.md/16 likewise calls the document corrections fixed.
+  Thus a downstream implementer or reviewer following the brief is given an incompatible
+  defect list and completion status. Update the residual handoff to reflect these
+  supplied texts and distinguish confirmed remaining defects from unverified external
+  evidence. The brief also alleges concrete defects in state/browser/store schemas
+  and T15/T16, but their contents are absent here: those allegations cannot establish
+  actual schema/task defects or override the opposing completion claims. Resolve them
+  against their frozen units in the responsible review part; do not silently reopen
+  closed delivery/tier work or reduce product scope. [brief:file/brief/02_scope.md/10,
+  solution:file/PLAN.md/9, solution:file/PLAN.md/6, solution:components/1, solution:components/5,
+  solution:components/6, solution:components/8, requirements:file/UNDERSTANDING.md/16]'
+- 'part-004: The frozen text explicitly declares Q1/R04/T03 unresolved: sufficient
+  real payment-MCP results have not been provided. Q1 requires actual tools/list and
+  a real test tools/call create_payment, with verified correlation, idempotency and
+  reliable lost-response reconciliation before checkout implementation. The supplied
+  plan correctly provides an operator-run redacted provenance-checked bundle or an
+  authorized network runner with scoped runtime credential injection; defining that
+  interface does not provide evidence or access. Consequently checkout T16 and work
+  dependent on the verified provider contract remain blocked. Supply and validate
+  the actual bundle or authorized test runner/access through that mechanism, recording
+  the observed guarantees, transport retries, status/refund discovery, callback verification
+  and expiry. If credentials/access are missing, retain the blocker and name the missing
+  access; if guarantees are insufficient, record the necessary MCP contract change.
+  Do not substitute direct API, stubs, presumed Kubernetes Secret access or fabricated
+  Live success. Continue independent work and T24 scenario/report preparation. This
+  is the explicitly declared early prerequisite, not a requirement for published images,
+  rollout or public HTTPS before code completion; the actual task dependency edges
+  cannot be checked in this packet. [decisions:questions/0, requirements:constraints/2,
+  requirements:file/UNDERSTANDING.md/2, requirements:file/UNDERSTANDING.md/10, requirements:file/UNDERSTANDING.md/16,
+  brief:file/brief/04_stack/00_overview.md/5, solution:file/PLAN.md/8, solution:components/18,
+  solution:risks/0]'
+- 'part-004: unverified: Coverage is limited to the 125 supplied units and the common
+  baseline/human decisions. The index contains navigation IDs/digests, not the contents
+  of all indexed units. In particular no plan:task/T01 through plan:task/T24 definitions
+  or relations are supplied. Actual depends_on edges, acyclicity/topological order,
+  Q1 enforcement in the executable DAG, shared-file ownership/serialization and independent
+  T22/T24 scheduling cannot be certified from narrative assertions. reviewed_relations
+  is empty because the packet relations array is empty, not because a graph passed
+  inspection.'
+- 'part-004: unverified: Detailed requirements:requirements/R01 through requirements:requirements/R36
+  acceptance criteria, specification units, wire schemas, coverage.yaml and remaining
+  PLAN sections /13-/15 are absent as assigned content. The baseline provides requirement
+  statements and common invariants only. Claims that every criterion is covered, all
+  six corrections are fixed in the actual schemas/tasks, or 141 acceptance criteria
+  have been validated cannot be independently confirmed. The contradictory brief/schema-status
+  claims are recorded without asserting the unseen schema contents.'
+- 'part-004: unverified: The visible security and state descriptions specify server
+  enforcement, trust boundaries, exact Money, cross-version uniqueness, lock ordering,
+  durable intent/revision/fencing, typed fulfillment outcomes and forbidden effects.
+  This reviews the described contracts only; generated API schemas, actual MCP protocol
+  compatibility, SQL constraints, permission enforcement and runtime isolation are
+  unseen. No additional unsafe implemented interface is proven by this packet.'
+- 'part-004: unverified: No actual provider bundle, authorized runner, credentials,
+  experiment source/export, model trace, code, lockfile, image inventory, Dockerfile,
+  Compose environment, chart, renderer or test artifacts are supplied. The explicit
+  missing early R04 evidence is a blocker above; the other implementation/operational
+  artifacts are planned deliverables, not new planning defects. Historical experiment
+  availability and prior authoring-validation claims were not independently checked.
+  Later Live/model/payment/refund/public HTTPS/PVC observations remain mandatory and
+  not_verified until executed by their owners.'
+- 'part-004: unverified: Only the assigned report was written. The specific output-only/owned-file
+  restriction excludes HANDOFF.md, and .orchestra/** is forbidden, so no handoff file
+  or question JSONL was created. Continuation context is preserved here: reconcile
+  the stale brief handoff, obtain genuine Q1 evidence before checkout, and review
+  missing task/schema/coverage units in their responsible parts. No input was edited,
+  and no source-document command or live check was executed.'
+- 'part-005: The mandatory early Q1/R04 prerequisite is explicitly unresolved. solution:file/PLAN.md/15
+  states that neither a sufficient redacted real-payment-MCP bundle nor results from
+  an authorized runner with test profile, network and scoped secret injection have
+  been provided. solution:file/PLAN.md/14 likewise declares no verified early operator
+  evidence/access. For backend checkout T16, the binding Q1 decision requires genuine
+  tools/list and a real test tools/call create_payment, with verified correlation,
+  idempotent creation and reliable reconciliation after a lost response. Without those
+  guarantees, a money-changing path cannot safely establish whether a lost response
+  created a payment; local fixtures or a presumed provider mapping cannot discharge
+  the prerequisite. Use the baseline operator bundle/authorized-runner mechanism,
+  validate provenance and completeness, and record observed provider mapping, retries,
+  status/refund reads, authenticity and expiry. Missing credentials or access remain
+  a blocker; insufficient guarantees require an explicit necessary MCP contract change.
+  Do not implement dependent checkout against an assumed contract, substitute direct
+  API/mocks or claim a live result. Keep independent implementation, packaging and
+  T24 scenario preparation available. This blocker concerns the declared early prerequisite,
+  not later build publication, deployment or public HTTPS acceptance. [solution:file/PLAN.md/15,
+  solution:file/PLAN.md/14, solution:file/PLAN.md/13, specification:file/SPEC.md/11]'
+- 'part-005: unverified: Scope is exactly the 15 supplied unit contents plus the common
+  baseline/human decisions. The index supplies IDs, headings and digests, not the
+  contents of all indexed documents. No relation IDs exist in the supplied relations
+  array; reviewed_relations is empty because none were supplied, not because a dependency
+  graph passed review.'
+- 'part-005: unverified: plan:task/T01 through plan:task/T24 and plan:defaults are
+  indexed but absent as unit contents. Therefore actual depends_on edges, acyclicity/topological
+  order, Q1/T03-before-T16 enforcement, independent T22/T24 scheduling, executable
+  check commands, stage assignments, tiers and shared-file ownership/serialization
+  cannot be verified. The baseline tier policy is appropriate, but narrative delivery
+  order and coverage references do not establish an executable delivery DAG.'
+- 'part-005: unverified: requirements:requirements/R01 through requirements:requirements/R36
+  detailed criteria are not supplied; only their baseline statements are visible.
+  specification:coverage and specification:file/coverage.yaml/0 agree and list all
+  36 requirements, but the referenced task acceptance criteria are unseen. Full per-clause
+  implementation coverage cannot be certified. solution:file/PLAN.md/13 and specification:file/SPEC.md/11
+  provide observable scenario/evidence obligations rather than actual test results.'
+- 'part-005: unverified: The cross-document correction claims in specification:file/SPEC.md/14
+  cannot establish the contents of unseen browser/store/payment/state contracts, schemas,
+  task definitions or residual brief/requirements handoffs. Visible solution:file/PLAN.md/13-/15
+  and the common baseline already specify the corrected invariants; no contrary unseen
+  text is assumed. The title-only specification:file/SPEC.md/0 and authoring-validation
+  statement specification:file/SPEC.md/12 provide no runtime or independent validation
+  evidence. Authoring restrictions are not treated as product requirements.'
+- 'part-005: unverified: No real provider bundle, credentials, authorized runner results,
+  model traces, application code, SQL, fixtures, tests, Dockerfiles, manifests or
+  build/deploy outputs are supplied. Thus protocol compatibility, enforcement of ownership/origin,
+  SQL lock/constraint/fencing behavior, stock/provider effect counts and live/public
+  acceptance cannot be verified. The explicitly missing early Q1 evidence is the blocker
+  above; remaining planned implementation and later operational observations are not
+  additional planning defects or passes. A same-account/provider isolation guarantee
+  cannot be inferred from narrative test descriptions.'
+- 'part-005: unverified: Only the owned report is updated. The explicit output-only
+  restriction excludes HANDOFF.md, while .orchestra/** is forbidden; no auxiliary
+  handoff or question file is written. Continuation priorities are genuine early Q1
+  evidence and review of missing task/DAG/schema content by their assigned reviewers.
+  Frozen inputs remain unchanged.'
 warnings:
 - Partitioned review covers every inventoried unit and declared relation; it does
   not prove all possible cross-document relationships.
 review:
   method: partitioned
-  source_digest: 4d7d7f0b52b4fd8c69ce590fe2e3a1cc9f1e8b9a74da3df4bf0291a457440db1
+  source_digest: 85a7d72e823a46f18ce266a8ade8041095661c9e9deb594fbe689f97d71f4905
   expected_parts:
   - part-001
   - part-002
   - part-003
   - part-004
+  - part-005
   parts:
   - part_id: part-001
-    packet_digest: d9d3d2dff1a44eeea279a480f4261481ae680616cfe2bc64c1e442d182c74a08
-    task_id: eb59a174-85fd-5395-acc7-d92ce41e799b
+    packet_digest: e8437c195d1f6b34e81d462c7589e9a2a7f278d555e321c446b4ae29d0a36757
+    task_id: e222ac37-1561-5b7f-90b7-8abf1215c0e7
     attempt: 1
     units:
     - plan:task/T01
@@ -372,6 +353,9 @@ review:
     - specification:file/SPEC.md/10
     - specification:file/SPEC.md/3
     - specification:file/SPEC.md/4
+    - specification:file/SPEC.md/7
+    - specification:file/SPEC.md/8
+    - specification:file/SPEC.md/9
     - specification:file/contracts/README.md/0
     - specification:file/contracts/browser-api.yaml/0
     - specification:file/contracts/deployment.md/0
@@ -387,6 +371,7 @@ review:
     - specification:file/contracts/state.md/2
     - specification:file/contracts/state.md/3
     - specification:file/contracts/state.md/4
+    - specification:file/contracts/state.md/5
     - specification:file/contracts/store-tools.schema.json/0
     relations:
     - coverage:requirements:requirements/R01->plan:task/T01
@@ -417,6 +402,8 @@ review:
     - coverage:requirements:requirements/R08->plan:task/T11
     - coverage:requirements:requirements/R09->plan:task/T10
     - coverage:requirements:requirements/R09->plan:task/T05
+    - coverage:requirements:requirements/R09->plan:task/T21
+    - coverage:requirements:requirements/R09->plan:task/T24
     - coverage:requirements:requirements/R10->plan:task/T08
     - coverage:requirements:requirements/R10->plan:task/T10
     - coverage:requirements:requirements/R10->plan:task/T19
@@ -428,6 +415,9 @@ review:
     - coverage:requirements:requirements/R12->plan:task/T12
     - coverage:requirements:requirements/R12->plan:task/T13
     - coverage:requirements:requirements/R12->plan:task/T14
+    - coverage:requirements:requirements/R12->plan:task/T19
+    - coverage:requirements:requirements/R12->plan:task/T21
+    - coverage:requirements:requirements/R12->plan:task/T24
     - coverage:requirements:requirements/R13->plan:task/T04
     - coverage:requirements:requirements/R13->plan:task/T10
     - coverage:requirements:requirements/R13->plan:task/T16
@@ -445,6 +435,8 @@ review:
     - coverage:requirements:requirements/R17->plan:task/T13
     - coverage:requirements:requirements/R17->plan:task/T14
     - coverage:requirements:requirements/R17->plan:task/T16
+    - coverage:requirements:requirements/R17->plan:task/T04
+    - coverage:requirements:requirements/R17->plan:task/T21
     - coverage:requirements:requirements/R18->plan:task/T12
     - coverage:requirements:requirements/R18->plan:task/T16
     - coverage:requirements:requirements/R18->plan:task/T21
@@ -452,21 +444,30 @@ review:
     - coverage:requirements:requirements/R19->plan:task/T12
     - coverage:requirements:requirements/R19->plan:task/T16
     - coverage:requirements:requirements/R19->plan:task/T17
+    - coverage:requirements:requirements/R19->plan:task/T15
+    - coverage:requirements:requirements/R19->plan:task/T19
+    - coverage:requirements:requirements/R19->plan:task/T21
     - coverage:requirements:requirements/R20->plan:task/T03
     - coverage:requirements:requirements/R20->plan:task/T04
     - coverage:requirements:requirements/R20->plan:task/T16
     - coverage:requirements:requirements/R20->plan:task/T17
     - coverage:requirements:requirements/R20->plan:task/T21
+    - coverage:requirements:requirements/R20->plan:task/T12
+    - coverage:requirements:requirements/R20->plan:task/T19
     - coverage:requirements:requirements/R21->plan:task/T04
     - coverage:requirements:requirements/R21->plan:task/T12
     - coverage:requirements:requirements/R21->plan:task/T15
     - coverage:requirements:requirements/R21->plan:task/T17
+    - coverage:requirements:requirements/R21->plan:task/T19
+    - coverage:requirements:requirements/R21->plan:task/T21
     - coverage:requirements:requirements/R22->plan:task/T04
     - coverage:requirements:requirements/R22->plan:task/T18
     - coverage:requirements:requirements/R22->plan:task/T14
     - coverage:requirements:requirements/R23->plan:task/T04
     - coverage:requirements:requirements/R23->plan:task/T15
     - coverage:requirements:requirements/R23->plan:task/T21
+    - coverage:requirements:requirements/R23->plan:task/T17
+    - coverage:requirements:requirements/R23->plan:task/T19
     - coverage:requirements:requirements/R24->plan:task/T16
     - coverage:requirements:requirements/R24->plan:task/T14
     - coverage:requirements:requirements/R24->plan:task/T24
@@ -480,6 +481,8 @@ review:
     - coverage:requirements:requirements/R26->plan:task/T14
     - coverage:requirements:requirements/R26->plan:task/T21
     - coverage:requirements:requirements/R26->plan:task/T24
+    - coverage:requirements:requirements/R26->plan:task/T17
+    - coverage:requirements:requirements/R26->plan:task/T19
     - coverage:requirements:requirements/R27->plan:task/T12
     - coverage:requirements:requirements/R27->plan:task/T17
     - coverage:requirements:requirements/R27->plan:task/T11
@@ -490,6 +493,11 @@ review:
     - coverage:requirements:requirements/R28->plan:task/T24
     - coverage:requirements:requirements/R29->plan:task/T21
     - coverage:requirements:requirements/R29->plan:task/T24
+    - coverage:requirements:requirements/R29->plan:task/T04
+    - coverage:requirements:requirements/R29->plan:task/T12
+    - coverage:requirements:requirements/R29->plan:task/T16
+    - coverage:requirements:requirements/R29->plan:task/T17
+    - coverage:requirements:requirements/R29->plan:task/T19
     - coverage:requirements:requirements/R30->plan:task/T14
     - coverage:requirements:requirements/R31->plan:task/T10
     - coverage:requirements:requirements/R31->plan:task/T14
@@ -528,6 +536,7 @@ review:
     - context:plan:task/T01->specification:file/contracts/state.md/2
     - context:plan:task/T01->specification:file/contracts/state.md/3
     - context:plan:task/T01->specification:file/contracts/state.md/4
+    - context:plan:task/T01->specification:file/contracts/state.md/5
     - context:plan:task/T01->specification:file/contracts/deployment.md/0
     - context:plan:task/T01->specification:file/contracts/deployment.md/1
     - context:plan:task/T01->specification:file/contracts/deployment.md/2
@@ -536,9 +545,24 @@ review:
     - context:plan:task/T01->specification:file/contracts/deployment.md/5
     - context:plan:task/T01->specification:file/contracts/deployment.md/6
     - dependency:plan:task/T01->plan:task/T02
+    - context:plan:task/T02->specification:file/SPEC.md/9
+    - context:plan:task/T02->specification:file/SPEC.md/3
+    - context:plan:task/T02->specification:file/SPEC.md/8
+    - context:plan:task/T02->specification:file/SPEC.md/10
+    - context:plan:task/T02->specification:file/SPEC.md/7
+    - context:plan:task/T02->specification:file/contracts/deployment.md/0
+    - context:plan:task/T02->specification:file/contracts/deployment.md/1
+    - context:plan:task/T02->specification:file/contracts/deployment.md/2
+    - context:plan:task/T02->specification:file/contracts/deployment.md/3
+    - context:plan:task/T02->specification:file/contracts/deployment.md/4
+    - context:plan:task/T02->specification:file/contracts/deployment.md/5
+    - context:plan:task/T02->specification:file/contracts/deployment.md/6
+    - context:plan:task/T02->specification:file/contracts/README.md/0
+    - dependency:plan:task/T02->plan:task/T03
+    - context:plan:task/T03->specification:file/SPEC.md/9
   - part_id: part-002
-    packet_digest: b1fdeeaef6cbc6d36d5b2274e8c50f29d25837982cd2613e720dcb1446e1b540
-    task_id: 185f029e-0129-5b74-be52-81213ffdc5a9
+    packet_digest: bac7ba693c4f595565bb132338ccd891cd655a68740b121f16f569652f5df3f0
+    task_id: 3534c3c0-f322-5fb0-b254-e74ed0e8b74e
     attempt: 1
     units:
     - plan:task/T01
@@ -559,6 +583,8 @@ review:
     - plan:task/T16
     - plan:task/T17
     - plan:task/T18
+    - plan:task/T19
+    - plan:task/T20
     - specification:file/SPEC.md/10
     - specification:file/SPEC.md/13
     - specification:file/SPEC.md/2
@@ -567,7 +593,6 @@ review:
     - specification:file/SPEC.md/5
     - specification:file/SPEC.md/6
     - specification:file/SPEC.md/7
-    - specification:file/SPEC.md/8
     - specification:file/SPEC.md/9
     - specification:file/contracts/README.md/0
     - specification:file/contracts/browser-api.yaml/0
@@ -595,6 +620,7 @@ review:
     - specification:file/contracts/state.md/2
     - specification:file/contracts/state.md/3
     - specification:file/contracts/state.md/4
+    - specification:file/contracts/state.md/5
     - specification:file/contracts/store-mcp.md/0
     - specification:file/contracts/store-mcp.md/1
     - specification:file/contracts/store-tools.schema.json/0
@@ -603,21 +629,6 @@ review:
     - specification:file/contracts/ui-agent.md/2
     - specification:file/contracts/ui-agent.md/3
     relations:
-    - context:plan:task/T02->specification:file/SPEC.md/9
-    - context:plan:task/T02->specification:file/SPEC.md/3
-    - context:plan:task/T02->specification:file/SPEC.md/8
-    - context:plan:task/T02->specification:file/SPEC.md/10
-    - context:plan:task/T02->specification:file/SPEC.md/7
-    - context:plan:task/T02->specification:file/contracts/deployment.md/0
-    - context:plan:task/T02->specification:file/contracts/deployment.md/1
-    - context:plan:task/T02->specification:file/contracts/deployment.md/2
-    - context:plan:task/T02->specification:file/contracts/deployment.md/3
-    - context:plan:task/T02->specification:file/contracts/deployment.md/4
-    - context:plan:task/T02->specification:file/contracts/deployment.md/5
-    - context:plan:task/T02->specification:file/contracts/deployment.md/6
-    - context:plan:task/T02->specification:file/contracts/README.md/0
-    - dependency:plan:task/T02->plan:task/T03
-    - context:plan:task/T03->specification:file/SPEC.md/9
     - context:plan:task/T03->specification:file/SPEC.md/6
     - context:plan:task/T03->specification:file/SPEC.md/13
     - context:plan:task/T03->specification:file/SPEC.md/4
@@ -632,6 +643,7 @@ review:
     - context:plan:task/T03->specification:file/contracts/state.md/2
     - context:plan:task/T03->specification:file/contracts/state.md/3
     - context:plan:task/T03->specification:file/contracts/state.md/4
+    - context:plan:task/T03->specification:file/contracts/state.md/5
     - dependency:plan:task/T02->plan:task/T04
     - context:plan:task/T04->specification:file/SPEC.md/3
     - context:plan:task/T04->specification:file/SPEC.md/6
@@ -641,6 +653,7 @@ review:
     - context:plan:task/T04->specification:file/contracts/state.md/2
     - context:plan:task/T04->specification:file/contracts/state.md/3
     - context:plan:task/T04->specification:file/contracts/state.md/4
+    - context:plan:task/T04->specification:file/contracts/state.md/5
     - context:plan:task/T04->specification:file/contracts/store-tools.schema.json/0
     - context:plan:task/T04->specification:file/contracts/README.md/0
     - dependency:plan:task/T04->plan:task/T05
@@ -653,6 +666,7 @@ review:
     - context:plan:task/T05->specification:file/contracts/state.md/2
     - context:plan:task/T05->specification:file/contracts/state.md/3
     - context:plan:task/T05->specification:file/contracts/state.md/4
+    - context:plan:task/T05->specification:file/contracts/state.md/5
     - context:plan:task/T05->specification:file/contracts/ui-agent.md/0
     - context:plan:task/T05->specification:file/contracts/ui-agent.md/1
     - context:plan:task/T05->specification:file/contracts/ui-agent.md/2
@@ -668,6 +682,12 @@ review:
     - context:plan:task/T06->specification:file/contracts/integration.md/3
     - context:plan:task/T06->specification:file/contracts/integration.md/4
     - context:plan:task/T06->specification:file/contracts/store-tools.schema.json/0
+    - context:plan:task/T06->specification:file/contracts/state.md/0
+    - context:plan:task/T06->specification:file/contracts/state.md/1
+    - context:plan:task/T06->specification:file/contracts/state.md/2
+    - context:plan:task/T06->specification:file/contracts/state.md/3
+    - context:plan:task/T06->specification:file/contracts/state.md/4
+    - context:plan:task/T06->specification:file/contracts/state.md/5
     - dependency:plan:task/T05->plan:task/T07
     - context:plan:task/T07->specification:file/SPEC.md/9
     - context:plan:task/T07->specification:file/SPEC.md/7
@@ -687,6 +707,7 @@ review:
     - context:plan:task/T07->specification:file/contracts/state.md/2
     - context:plan:task/T07->specification:file/contracts/state.md/3
     - context:plan:task/T07->specification:file/contracts/state.md/4
+    - context:plan:task/T07->specification:file/contracts/state.md/5
     - dependency:plan:task/T05->plan:task/T08
     - dependency:plan:task/T06->plan:task/T08
     - context:plan:task/T08->specification:file/SPEC.md/5
@@ -705,6 +726,7 @@ review:
     - context:plan:task/T08->specification:file/contracts/state.md/2
     - context:plan:task/T08->specification:file/contracts/state.md/3
     - context:plan:task/T08->specification:file/contracts/state.md/4
+    - context:plan:task/T08->specification:file/contracts/state.md/5
     - dependency:plan:task/T07->plan:task/T09
     - dependency:plan:task/T08->plan:task/T09
     - context:plan:task/T09->specification:file/SPEC.md/9
@@ -731,6 +753,7 @@ review:
     - context:plan:task/T10->specification:file/contracts/state.md/2
     - context:plan:task/T10->specification:file/contracts/state.md/3
     - context:plan:task/T10->specification:file/contracts/state.md/4
+    - context:plan:task/T10->specification:file/contracts/state.md/5
     - dependency:plan:task/T09->plan:task/T11
     - context:plan:task/T11->specification:file/SPEC.md/2
     - context:plan:task/T11->specification:file/SPEC.md/5
@@ -754,6 +777,7 @@ review:
     - context:plan:task/T12->specification:file/contracts/state.md/2
     - context:plan:task/T12->specification:file/contracts/state.md/3
     - context:plan:task/T12->specification:file/contracts/state.md/4
+    - context:plan:task/T12->specification:file/contracts/state.md/5
     - context:plan:task/T12->specification:file/contracts/browser-api.yaml/0
     - context:plan:task/T12->specification:file/contracts/store-mcp.md/0
     - context:plan:task/T12->specification:file/contracts/store-mcp.md/1
@@ -761,6 +785,7 @@ review:
     - context:plan:task/T12->specification:file/contracts/ui-agent.md/1
     - context:plan:task/T12->specification:file/contracts/ui-agent.md/2
     - context:plan:task/T12->specification:file/contracts/ui-agent.md/3
+    - context:plan:task/T12->specification:file/contracts/store-tools.schema.json/0
     - dependency:plan:task/T12->plan:task/T13
     - context:plan:task/T13->specification:file/SPEC.md/9
     - context:plan:task/T13->specification:file/SPEC.md/2
@@ -778,6 +803,7 @@ review:
     - context:plan:task/T13->specification:file/contracts/state.md/2
     - context:plan:task/T13->specification:file/contracts/state.md/3
     - context:plan:task/T13->specification:file/contracts/state.md/4
+    - context:plan:task/T13->specification:file/contracts/state.md/5
     - dependency:plan:task/T13->plan:task/T14
     - context:plan:task/T14->specification:file/SPEC.md/2
     - context:plan:task/T14->specification:file/SPEC.md/4
@@ -797,6 +823,7 @@ review:
     - context:plan:task/T15->specification:file/contracts/state.md/2
     - context:plan:task/T15->specification:file/contracts/state.md/3
     - context:plan:task/T15->specification:file/contracts/state.md/4
+    - context:plan:task/T15->specification:file/contracts/state.md/5
     - context:plan:task/T15->specification:file/contracts/store-mcp.md/0
     - context:plan:task/T15->specification:file/contracts/store-mcp.md/1
     - context:plan:task/T15->specification:file/contracts/payment-mcp.md/0
@@ -805,6 +832,13 @@ review:
     - context:plan:task/T15->specification:file/contracts/payment-mcp.md/3
     - context:plan:task/T15->specification:file/contracts/payment-mcp.md/4
     - context:plan:task/T15->specification:file/contracts/payment-mcp.md/5
+    - context:plan:task/T15->specification:file/contracts/store-tools.schema.json/0
+    - context:plan:task/T15->specification:file/contracts/integration-plan.schema.json/0
+    - context:plan:task/T15->specification:file/contracts/integration.md/0
+    - context:plan:task/T15->specification:file/contracts/integration.md/1
+    - context:plan:task/T15->specification:file/contracts/integration.md/2
+    - context:plan:task/T15->specification:file/contracts/integration.md/3
+    - context:plan:task/T15->specification:file/contracts/integration.md/4
     - dependency:plan:task/T03->plan:task/T16
     - dependency:plan:task/T15->plan:task/T16
     - context:plan:task/T16->specification:file/SPEC.md/9
@@ -822,6 +856,7 @@ review:
     - context:plan:task/T16->specification:file/contracts/state.md/2
     - context:plan:task/T16->specification:file/contracts/state.md/3
     - context:plan:task/T16->specification:file/contracts/state.md/4
+    - context:plan:task/T16->specification:file/contracts/state.md/5
     - context:plan:task/T16->specification:file/contracts/browser-api.yaml/0
     - dependency:plan:task/T16->plan:task/T17
     - context:plan:task/T17->specification:file/SPEC.md/6
@@ -838,11 +873,20 @@ review:
     - context:plan:task/T17->specification:file/contracts/state.md/2
     - context:plan:task/T17->specification:file/contracts/state.md/3
     - context:plan:task/T17->specification:file/contracts/state.md/4
+    - context:plan:task/T17->specification:file/contracts/state.md/5
     - context:plan:task/T17->specification:file/contracts/browser-api.yaml/0
     - context:plan:task/T17->specification:file/contracts/ui-agent.md/0
     - context:plan:task/T17->specification:file/contracts/ui-agent.md/1
     - context:plan:task/T17->specification:file/contracts/ui-agent.md/2
     - context:plan:task/T17->specification:file/contracts/ui-agent.md/3
+    - context:plan:task/T17->specification:file/contracts/store-tools.schema.json/0
+    - context:plan:task/T17->specification:file/contracts/store-mcp.md/0
+    - context:plan:task/T17->specification:file/contracts/store-mcp.md/1
+    - context:plan:task/T17->specification:file/contracts/integration.md/0
+    - context:plan:task/T17->specification:file/contracts/integration.md/1
+    - context:plan:task/T17->specification:file/contracts/integration.md/2
+    - context:plan:task/T17->specification:file/contracts/integration.md/3
+    - context:plan:task/T17->specification:file/contracts/integration.md/4
     - dependency:plan:task/T17->plan:task/T18
     - context:plan:task/T18->specification:file/SPEC.md/9
     - context:plan:task/T18->specification:file/SPEC.md/6
@@ -851,84 +895,6 @@ review:
     - context:plan:task/T18->specification:file/contracts/payment-mcp.md/0
     - context:plan:task/T18->specification:file/contracts/payment-mcp.md/1
     - context:plan:task/T18->specification:file/contracts/payment-mcp.md/2
-  - part_id: part-003
-    packet_digest: cade30a0f1a92f5978e3d63f36098da05ed4da9ef8f340f9b0d322fa84eb429b
-    task_id: 0fbfe70a-648d-5c7c-876c-6019c753f9c3
-    attempt: 1
-    units:
-    - brief:decision_artifact_id
-    - brief:file/brief/01_product.md/0
-    - brief:file/brief/01_product.md/1
-    - brief:file/brief/01_product.md/2
-    - brief:file/brief/01_product.md/3
-    - brief:file/brief/01_product.md/4
-    - brief:file/brief/01_product.md/5
-    - brief:file/brief/01_product.md/6
-    - brief:file/brief/02_scope.md/0
-    - brief:file/brief/02_scope.md/1
-    - brief:file/brief/02_scope.md/2
-    - brief:file/brief/02_scope.md/3
-    - brief:file/brief/02_scope.md/4
-    - brief:file/brief/02_scope.md/5
-    - brief:file/brief/02_scope.md/6
-    - brief:file/brief/02_scope.md/7
-    - brief:file/brief/04_stack/00_overview.md/0
-    - brief:file/brief/04_stack/00_overview.md/1
-    - brief:repository_artifact_id
-    - brief:requirements_artifact_id
-    - plan:task/T02
-    - plan:task/T11
-    - plan:task/T14
-    - plan:task/T15
-    - plan:task/T18
-    - plan:task/T19
-    - plan:task/T20
-    - plan:task/T21
-    - plan:task/T22
-    - plan:task/T23
-    - plan:task/T24
-    - specification:file/SPEC.md/10
-    - specification:file/SPEC.md/13
-    - specification:file/SPEC.md/2
-    - specification:file/SPEC.md/3
-    - specification:file/SPEC.md/5
-    - specification:file/SPEC.md/6
-    - specification:file/SPEC.md/7
-    - specification:file/SPEC.md/8
-    - specification:file/SPEC.md/9
-    - specification:file/contracts/README.md/0
-    - specification:file/contracts/browser-api.yaml/0
-    - specification:file/contracts/deployment.md/0
-    - specification:file/contracts/deployment.md/1
-    - specification:file/contracts/deployment.md/2
-    - specification:file/contracts/deployment.md/3
-    - specification:file/contracts/deployment.md/4
-    - specification:file/contracts/deployment.md/5
-    - specification:file/contracts/deployment.md/6
-    - specification:file/contracts/integration.md/0
-    - specification:file/contracts/integration.md/1
-    - specification:file/contracts/integration.md/2
-    - specification:file/contracts/integration.md/3
-    - specification:file/contracts/integration.md/4
-    - specification:file/contracts/payment-mcp.md/0
-    - specification:file/contracts/payment-mcp.md/1
-    - specification:file/contracts/payment-mcp.md/2
-    - specification:file/contracts/payment-mcp.md/3
-    - specification:file/contracts/payment-mcp.md/4
-    - specification:file/contracts/payment-mcp.md/5
-    - specification:file/contracts/state.md/0
-    - specification:file/contracts/state.md/1
-    - specification:file/contracts/state.md/2
-    - specification:file/contracts/state.md/3
-    - specification:file/contracts/state.md/4
-    - specification:file/contracts/store-mcp.md/0
-    - specification:file/contracts/store-mcp.md/1
-    - specification:file/contracts/store-tools.schema.json/0
-    - specification:file/contracts/ui-agent.md/0
-    - specification:file/contracts/ui-agent.md/1
-    - specification:file/contracts/ui-agent.md/2
-    - specification:file/contracts/ui-agent.md/3
-    relations:
     - context:plan:task/T18->specification:file/contracts/payment-mcp.md/3
     - context:plan:task/T18->specification:file/contracts/payment-mcp.md/4
     - context:plan:task/T18->specification:file/contracts/payment-mcp.md/5
@@ -937,6 +903,7 @@ review:
     - context:plan:task/T18->specification:file/contracts/state.md/2
     - context:plan:task/T18->specification:file/contracts/state.md/3
     - context:plan:task/T18->specification:file/contracts/state.md/4
+    - context:plan:task/T18->specification:file/contracts/state.md/5
     - context:plan:task/T18->specification:file/contracts/store-mcp.md/0
     - context:plan:task/T18->specification:file/contracts/store-mcp.md/1
     - context:plan:task/T18->specification:file/contracts/browser-api.yaml/0
@@ -969,8 +936,86 @@ review:
     - context:plan:task/T19->specification:file/contracts/deployment.md/4
     - context:plan:task/T19->specification:file/contracts/deployment.md/5
     - context:plan:task/T19->specification:file/contracts/deployment.md/6
+    - context:plan:task/T19->specification:file/contracts/integration-plan.schema.json/0
     - dependency:plan:task/T15->plan:task/T20
     - context:plan:task/T20->specification:file/SPEC.md/5
+  - part_id: part-003
+    packet_digest: 5126e143d77ee9a7056cd51ee87db7c6d50d8e5533a7f6c882a8444b8c95e845
+    task_id: e64791ef-8b81-51da-82c2-7b94abe8493e
+    attempt: 1
+    units:
+    - brief:decision_artifact_id
+    - brief:file/brief/01_product.md/0
+    - brief:file/brief/01_product.md/1
+    - brief:file/brief/01_product.md/2
+    - brief:file/brief/01_product.md/3
+    - brief:file/brief/01_product.md/4
+    - brief:file/brief/01_product.md/5
+    - brief:file/brief/01_product.md/6
+    - brief:file/brief/02_scope.md/0
+    - brief:file/brief/02_scope.md/1
+    - brief:file/brief/02_scope.md/2
+    - brief:file/brief/02_scope.md/3
+    - brief:file/brief/02_scope.md/4
+    - brief:file/brief/02_scope.md/5
+    - brief:file/brief/02_scope.md/6
+    - brief:file/brief/02_scope.md/7
+    - brief:file/brief/02_scope.md/8
+    - brief:file/brief/02_scope.md/9
+    - brief:repository_artifact_id
+    - brief:requirements_artifact_id
+    - plan:task/T11
+    - plan:task/T14
+    - plan:task/T18
+    - plan:task/T19
+    - plan:task/T20
+    - plan:task/T21
+    - plan:task/T22
+    - plan:task/T23
+    - plan:task/T24
+    - specification:file/SPEC.md/10
+    - specification:file/SPEC.md/13
+    - specification:file/SPEC.md/2
+    - specification:file/SPEC.md/5
+    - specification:file/SPEC.md/6
+    - specification:file/SPEC.md/7
+    - specification:file/SPEC.md/8
+    - specification:file/SPEC.md/9
+    - specification:file/contracts/README.md/0
+    - specification:file/contracts/browser-api.yaml/0
+    - specification:file/contracts/deployment.md/0
+    - specification:file/contracts/deployment.md/1
+    - specification:file/contracts/deployment.md/2
+    - specification:file/contracts/deployment.md/3
+    - specification:file/contracts/deployment.md/4
+    - specification:file/contracts/deployment.md/5
+    - specification:file/contracts/deployment.md/6
+    - specification:file/contracts/integration-plan.schema.json/0
+    - specification:file/contracts/integration.md/0
+    - specification:file/contracts/integration.md/1
+    - specification:file/contracts/integration.md/2
+    - specification:file/contracts/integration.md/3
+    - specification:file/contracts/integration.md/4
+    - specification:file/contracts/payment-mcp.md/0
+    - specification:file/contracts/payment-mcp.md/1
+    - specification:file/contracts/payment-mcp.md/2
+    - specification:file/contracts/payment-mcp.md/3
+    - specification:file/contracts/payment-mcp.md/4
+    - specification:file/contracts/payment-mcp.md/5
+    - specification:file/contracts/state.md/0
+    - specification:file/contracts/state.md/1
+    - specification:file/contracts/state.md/2
+    - specification:file/contracts/state.md/3
+    - specification:file/contracts/state.md/4
+    - specification:file/contracts/state.md/5
+    - specification:file/contracts/store-mcp.md/0
+    - specification:file/contracts/store-mcp.md/1
+    - specification:file/contracts/store-tools.schema.json/0
+    - specification:file/contracts/ui-agent.md/0
+    - specification:file/contracts/ui-agent.md/1
+    - specification:file/contracts/ui-agent.md/2
+    - specification:file/contracts/ui-agent.md/3
+    relations:
     - context:plan:task/T20->specification:file/SPEC.md/8
     - context:plan:task/T20->specification:file/SPEC.md/10
     - context:plan:task/T20->specification:file/contracts/deployment.md/0
@@ -985,6 +1030,7 @@ review:
     - context:plan:task/T20->specification:file/contracts/state.md/2
     - context:plan:task/T20->specification:file/contracts/state.md/3
     - context:plan:task/T20->specification:file/contracts/state.md/4
+    - context:plan:task/T20->specification:file/contracts/state.md/5
     - context:plan:task/T20->specification:file/contracts/README.md/0
     - dependency:plan:task/T18->plan:task/T21
     - dependency:plan:task/T19->plan:task/T21
@@ -999,6 +1045,7 @@ review:
     - context:plan:task/T21->specification:file/contracts/state.md/2
     - context:plan:task/T21->specification:file/contracts/state.md/3
     - context:plan:task/T21->specification:file/contracts/state.md/4
+    - context:plan:task/T21->specification:file/contracts/state.md/5
     - context:plan:task/T21->specification:file/contracts/payment-mcp.md/0
     - context:plan:task/T21->specification:file/contracts/payment-mcp.md/1
     - context:plan:task/T21->specification:file/contracts/payment-mcp.md/2
@@ -1012,6 +1059,13 @@ review:
     - context:plan:task/T21->specification:file/contracts/ui-agent.md/1
     - context:plan:task/T21->specification:file/contracts/ui-agent.md/2
     - context:plan:task/T21->specification:file/contracts/ui-agent.md/3
+    - context:plan:task/T21->specification:file/contracts/store-tools.schema.json/0
+    - context:plan:task/T21->specification:file/contracts/integration-plan.schema.json/0
+    - context:plan:task/T21->specification:file/contracts/integration.md/0
+    - context:plan:task/T21->specification:file/contracts/integration.md/1
+    - context:plan:task/T21->specification:file/contracts/integration.md/2
+    - context:plan:task/T21->specification:file/contracts/integration.md/3
+    - context:plan:task/T21->specification:file/contracts/integration.md/4
     - dependency:plan:task/T19->plan:task/T22
     - dependency:plan:task/T20->plan:task/T22
     - context:plan:task/T22->specification:file/SPEC.md/9
@@ -1030,6 +1084,7 @@ review:
     - context:plan:task/T22->specification:file/contracts/state.md/2
     - context:plan:task/T22->specification:file/contracts/state.md/3
     - context:plan:task/T22->specification:file/contracts/state.md/4
+    - context:plan:task/T22->specification:file/contracts/state.md/5
     - context:plan:task/T22->specification:file/contracts/README.md/0
     - dependency:plan:task/T22->plan:task/T23
     - dependency:plan:task/T21->plan:task/T23
@@ -1049,6 +1104,7 @@ review:
     - context:plan:task/T23->specification:file/contracts/state.md/2
     - context:plan:task/T23->specification:file/contracts/state.md/3
     - context:plan:task/T23->specification:file/contracts/state.md/4
+    - context:plan:task/T23->specification:file/contracts/state.md/5
     - context:plan:task/T23->specification:file/contracts/payment-mcp.md/0
     - context:plan:task/T23->specification:file/contracts/payment-mcp.md/1
     - context:plan:task/T23->specification:file/contracts/payment-mcp.md/2
@@ -1085,15 +1141,23 @@ review:
     - context:plan:task/T24->specification:file/contracts/state.md/2
     - context:plan:task/T24->specification:file/contracts/state.md/3
     - context:plan:task/T24->specification:file/contracts/state.md/4
+    - context:plan:task/T24->specification:file/contracts/state.md/5
     - context:plan:task/T24->specification:file/contracts/ui-agent.md/0
     - context:plan:task/T24->specification:file/contracts/ui-agent.md/1
     - context:plan:task/T24->specification:file/contracts/ui-agent.md/2
     - context:plan:task/T24->specification:file/contracts/ui-agent.md/3
+    - context:plan:task/T24->specification:file/contracts/store-tools.schema.json/0
+    - context:plan:task/T24->specification:file/contracts/browser-api.yaml/0
   - part_id: part-004
-    packet_digest: 6185e7e50667250f171fc4dc06c6dda3dfc97f1ce2c52997274fe77216439c53
-    task_id: 35958be4-e395-5a92-9835-26a4c5ce7e05
+    packet_digest: 89e7c0b75b6bae02223d25dadfe24d3b6502d082c340074238cf01fe5a2797aa
+    task_id: 6208c9a3-4ee2-58a8-bae0-fab013813424
     attempt: 1
     units:
+    - brief:file/brief/02_scope.md/10
+    - brief:file/brief/04_stack/00_overview.md/0
+    - brief:file/brief/04_stack/00_overview.md/1
+    - brief:file/brief/04_stack/00_overview.md/10
+    - brief:file/brief/04_stack/00_overview.md/11
     - brief:file/brief/04_stack/00_overview.md/2
     - brief:file/brief/04_stack/00_overview.md/3
     - brief:file/brief/04_stack/00_overview.md/4
@@ -1126,6 +1190,11 @@ review:
     - requirements:assumptions/9
     - requirements:constraints/0
     - requirements:constraints/1
+    - requirements:constraints/10
+    - requirements:constraints/11
+    - requirements:constraints/12
+    - requirements:constraints/13
+    - requirements:constraints/14
     - requirements:constraints/2
     - requirements:constraints/3
     - requirements:constraints/4
@@ -1134,15 +1203,15 @@ review:
     - requirements:constraints/7
     - requirements:constraints/8
     - requirements:constraints/9
-    - requirements:constraints/10
-    - requirements:constraints/11
-    - requirements:constraints/12
-    - requirements:constraints/13
-    - requirements:constraints/14
-    - requirements:constraints/15
-    - requirements:constraints/16
     - requirements:file/UNDERSTANDING.md/0
     - requirements:file/UNDERSTANDING.md/1
+    - requirements:file/UNDERSTANDING.md/10
+    - requirements:file/UNDERSTANDING.md/11
+    - requirements:file/UNDERSTANDING.md/12
+    - requirements:file/UNDERSTANDING.md/13
+    - requirements:file/UNDERSTANDING.md/14
+    - requirements:file/UNDERSTANDING.md/15
+    - requirements:file/UNDERSTANDING.md/16
     - requirements:file/UNDERSTANDING.md/2
     - requirements:file/UNDERSTANDING.md/3
     - requirements:file/UNDERSTANDING.md/4
@@ -1151,10 +1220,6 @@ review:
     - requirements:file/UNDERSTANDING.md/7
     - requirements:file/UNDERSTANDING.md/8
     - requirements:file/UNDERSTANDING.md/9
-    - requirements:file/UNDERSTANDING.md/10
-    - requirements:file/UNDERSTANDING.md/11
-    - requirements:file/UNDERSTANDING.md/12
-    - requirements:file/UNDERSTANDING.md/13
     - requirements:file/questions.yaml/0
     - requirements:goals/0
     - requirements:goals/1
@@ -1169,14 +1234,6 @@ review:
     - solution:brief_artifact_id
     - solution:components/0
     - solution:components/1
-    - solution:components/2
-    - solution:components/3
-    - solution:components/4
-    - solution:components/5
-    - solution:components/6
-    - solution:components/7
-    - solution:components/8
-    - solution:components/9
     - solution:components/10
     - solution:components/11
     - solution:components/12
@@ -1187,9 +1244,21 @@ review:
     - solution:components/17
     - solution:components/18
     - solution:components/19
+    - solution:components/2
+    - solution:components/20
+    - solution:components/3
+    - solution:components/4
+    - solution:components/5
+    - solution:components/6
+    - solution:components/7
+    - solution:components/8
+    - solution:components/9
     - solution:decision_artifact_id
     - solution:file/PLAN.md/0
     - solution:file/PLAN.md/1
+    - solution:file/PLAN.md/10
+    - solution:file/PLAN.md/11
+    - solution:file/PLAN.md/12
     - solution:file/PLAN.md/2
     - solution:file/PLAN.md/3
     - solution:file/PLAN.md/4
@@ -1198,11 +1267,6 @@ review:
     - solution:file/PLAN.md/7
     - solution:file/PLAN.md/8
     - solution:file/PLAN.md/9
-    - solution:file/PLAN.md/10
-    - solution:file/PLAN.md/11
-    - solution:file/PLAN.md/12
-    - solution:file/PLAN.md/13
-    - solution:file/PLAN.md/14
     - solution:repository_artifact_id
     - solution:requirements_artifact_id
     - solution:risks/0
@@ -1214,6 +1278,15 @@ review:
     - solution:risks/6
     - solution:risks/7
     - solution:risks/8
+    relations: []
+  - part_id: part-005
+    packet_digest: 6f9b89722e16839255725fa8b14956ea7afc9e7fde2a56c44b1f2dd01ca738d7
+    task_id: a4179fc1-095d-5413-badc-49de59531d85
+    attempt: 1
+    units:
+    - solution:file/PLAN.md/13
+    - solution:file/PLAN.md/14
+    - solution:file/PLAN.md/15
     - specification:brief_artifact_id
     - specification:coverage
     - specification:decision_artifact_id
