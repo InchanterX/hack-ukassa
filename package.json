@@ -1,0 +1,12 @@
+{
+  "name": "ukassa", "private": true, "version": "0.1.0", "workspaces": ["server", "web", "dev/fixtures"],
+  "engines": {"node": ">=24 <25"},
+  "scripts": {
+    "generate": "mkdir -p server/src/generated && openapi-typescript contracts/browser-api.yaml -o server/src/generated/browser-api.ts && json2ts -i contracts/store-tools.schema.json -o server/src/generated/store-tools.ts && json2ts -i contracts/integration-plan.schema.json -o server/src/generated/integration-plan.ts",
+    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit && tsc -p dev/fixtures/tsconfig.json --noEmit",
+    "build": "npm run generate && npm run typecheck && npm run build --workspaces --if-present",
+    "validate": "npm run build && node dev/checks/schema.mjs",
+    "component": "vitest run"
+  },
+  "devDependencies": {"@types/node":"24.10.1", "@types/pg":"8.15.6", "@types/react":"19.2.7", "@types/react-dom":"19.2.3", "json-schema-to-typescript":"15.0.4", "openapi-typescript":"7.10.1", "typescript":"5.9.3", "vitest":"3.2.4", "yaml":"2.8.1", "ajv":"8.17.1", "ajv-formats":"3.0.1"}
+}
