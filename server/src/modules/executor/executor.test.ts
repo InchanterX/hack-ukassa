@@ -24,6 +24,7 @@ let journal: { path: string; body: any; auth: string | undefined }[], effects: R
 let loseReply: string | undefined, replyOutput: unknown, beforeReply: (() => Promise<void>) | undefined;
 let config: ExecutorConfig;
 let completed: unknown[];
+let replyStatus: number;
 const f = compositeFixture();
 function policy(): OrdersPolicy {
   return {
@@ -58,7 +59,7 @@ describe('durable executor against PostgreSQL 17 and real synthetic store HTTP',
     await pool.query("INSERT INTO principals(id,store_id,kind) VALUES ('guest','store','guest'),('other','store','guest')");
     await pool.query("INSERT INTO integration_versions(id,store_id,source_url,source_checksum,api_version,plan,plan_digest,status) VALUES ('integration','store','https://synthetic.invalid','hash','1','{}','digest','active')");
     await repo.createOrder(owner, 'order');
-    journal = []; effects = {}; replies = new Map(); loseReply = undefined; replyOutput = output(); beforeReply = undefined; completed = [];
+    replyStatus = 200; journal = []; effects = {}; replies = new Map(); loseReply = undefined; replyOutput = output(); beforeReply = undefined; completed = [];
     server = createServer(async (req, res) => {
       const chunks = []; for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
@@ -70,7 +71,7 @@ describe('durable executor against PostgreSQL 17 and real synthetic store HTTP',
       }
       if (beforeReply) await beforeReply();
       if (loseReply === path) { loseReply = undefined; res.destroy(); return; }
-      res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(replies.get(key)));
+      res.statusCode = replyStatus; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(replies.get(key)));
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -100,6 +101,33 @@ describe('durable executor against PostgreSQL 17 and real synthetic store HTTP',
     expect(journal).toHaveLength(2); expect(effects).toEqual({ '/estimate': 1, '/reserve': 1 });
     await expect(executor().execute('prepare_order', { ...input, items: [{ product_id: ' 0001 ', quantity: 3 }] }, owner)).rejects.toMatchObject({ code: 'idempotency_conflict' });
     expect(journal).toHaveLength(2);
+  });
+  it('executes store A as one validated POST with the original operation key', async () => {
+    const a = compositeFixture();
+    a.api.paths['/prepare'] = { post: structuredClone(a.api.paths['/estimate'].post) };
+    a.api.paths['/prepare'].post.operationId = 'prepare_one';
+    a.api.paths['/prepare'].post.responses = structuredClone(a.api.paths['/reserve'].post.responses);
+    a.context.operationPolicy.prepare_one = { purposes: ['prepare'], idempotency: [{ location: 'body', field: 'request_key', evidence: 'synthetic A replay guarantee' }] };
+    a.plan.operations.prepare_order.steps = [structuredClone(a.plan.operations.prepare_order.steps[0])];
+    a.plan.operations.prepare_order.steps[0].operation_id = 'prepare_one';
+    a.plan.operations.prepare_order.output = { source: 'step', step_id: 'quote', path: '' };
+    a.refresh();
+    const run = () => new Executor(JSON.stringify(a.plan), a.context, config, repo, policy()).execute('prepare_order', input, owner);
+    expect(await run()).toEqual(output()); expect(await run()).toEqual(output());
+    expect(journal).toEqual([{ path: '/prepare', body: { items: input.items, request_key: input.operation_key }, auth: 'synthetic-server-auth' }]);
+    expect(effects).toEqual({ '/prepare': 1 });
+  });
+  it('finishes from completed durable steps after a completion crash without POST replay proof', async () => {
+    const crashing = policy(); crashing.complete = async () => { throw new Error('injected completion crash'); };
+    await expect(executor({ ...config, replay: {} }, crashing).execute('prepare_order', input, owner)).rejects.toBeDefined();
+    expect((await rows())[0].status).toBe('unknown');
+    expect(await executor({ ...config, replay: {} }).execute('prepare_order', input, owner)).toEqual(output());
+    expect(journal.map(j => j.path)).toEqual(['/estimate', '/reserve']);
+  });
+  it('rejects undocumented success status before using its payload for another step', async () => {
+    replyStatus = 201;
+    await expect(executor().execute('prepare_order', input, owner)).rejects.toMatchObject({ code: 'upstream_invalid' });
+    expect(journal.map(j => j.path)).toEqual(['/estimate']); expect(completed).toEqual([]);
   });
   it('recovers a lost reserve reply through proven store replay, reuses durable estimate, one reserve effect', async () => {
     loseReply = '/reserve';
@@ -169,12 +197,24 @@ describe('durable executor against PostgreSQL 17 and real synthetic store HTTP',
     ['unknown currency', (out: any) => { out.total.currency = 'XXX'; }],
     ['mixed currency', (out: any) => { out.lines[0].unit_price.currency = 'USD'; }],
     ['inexact lines', (out: any) => { out.lines[0].line_total.minor = '999'; }],
+    ['substituted product', (out: any) => { out.lines[0].product_id = 'different'; }],
+    ['changed quantity', (out: any) => { out.lines[0].quantity = 1; out.lines[0].line_total.minor = '500'; }],
+    ['changed fulfillment', (out: any) => { out.fulfillment.method = 'delivery'; }],
     ['foreign version', (out: any) => { out.version_id = 'foreign'; }],
     ['foreign logical order', (out: any) => { out.logical_order_id = 'foreign'; }],
   ])('does not apply %s store output', async (_label, mutate) => {
     mutate(replyOutput);
     await expect(executor().execute('prepare_order', input, owner)).rejects.toMatchObject({ code: 'upstream_invalid' });
     expect(completed).toEqual([]); expect((await rows())[0].status).toBe('unknown');
+  });
+  it.each(['header', 'query'])('rejects model mappings into declared %s API-key credentials', async location => {
+    const detail = fixture();
+    detail.api.components.securitySchemes = { storeAuth: { type: 'apiKey', in: location, name: 'X-Store-Key' } };
+    detail.api.paths['/products/{id}'].get.parameters.push({ name: 'X-Store-Key', in: location, schema: { type: 'string', minLength: 1 } });
+    detail.plan.operations.get_product.steps[0].request[location === 'header' ? 'headers' : 'query'] = { 'X-Store-Key': { source: 'input', path: '/product_id' } };
+    detail.refresh();
+    expect(() => new Executor(JSON.stringify(detail.plan), detail.context, config, repo)).toThrow('invalid_plan');
+    expect(journal).toEqual([]);
   });
   it('rejects unvalidated URL/auth mappings and runtime URL/auth substitution before effects', async () => {
     const malicious = structuredClone(f.plan); malicious.operations.prepare_order.steps[0].request.headers = { Authorization: { source: 'literal', value: 'model-auth' } };

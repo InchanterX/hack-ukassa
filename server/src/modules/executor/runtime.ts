@@ -27,7 +27,8 @@ export class Budget {
     this.tick();
     if (depth > this.limits.depth) throw new ExecutorError('limit_exceeded');
     if (Array.isArray(value) && value.length > this.limits.arrayItems) throw new ExecutorError('limit_exceeded');
-    if (typeof value === 'number' && !Number.isSafeInteger(value)) throw new ExecutorError('upstream_invalid');
+    if (typeof value === 'string' && Buffer.byteLength(value) > this.limits.bytes) throw new ExecutorError('limit_exceeded');
+    if (typeof value === 'number' && (!Number.isFinite(value) || Number.isInteger(value) && !Number.isSafeInteger(value))) throw new ExecutorError('upstream_invalid');
     if (value && typeof value === 'object') for (const child of Object.values(value)) this.check(child, depth + 1);
   }
   json(raw: string): unknown {
@@ -103,6 +104,19 @@ export function validateOutput(operation: OperationName, output: unknown, input:
   try {
     money(output);
     if (operation === 'prepare_order' || operation === 'get_order') checkOrderMoney(out.lines, out.total);
+    if (operation === 'prepare_order') {
+      const quantities = (items: { product_id: string; variant_id?: string; quantity: number }[]) => {
+        const totals = new Map<string, number>();
+        for (const item of items) {
+          const key = JSON.stringify([item.product_id, item.variant_id ?? null]);
+          const count = (totals.get(key) ?? 0) + item.quantity;
+          if (!Number.isSafeInteger(count)) throw new Error();
+          totals.set(key, count);
+        }
+        return JSON.stringify([...totals].sort(([a], [b]) => a.localeCompare(b)));
+      };
+      if (quantities(input.items) !== quantities(out.lines) || input.fulfillment.method !== out.fulfillment.method) throw new Error();
+    }
     if (operation === 'prepare_order' && (out.local_order_id !== context.local_order_id || out.logical_order_id !== context.logical_order_id || out.version_id !== context.order_version_id || out.integration_version_id !== integrationVersionId || out.reservation.status !== 'active')) throw new Error();
     if ((operation === 'get_order' || operation === 'cancel_order') && out.external_order_id !== input.external_order_id) throw new Error();
     if ((operation === 'get_product' && (out.product.product_id !== input.product_id || input.variant_id !== undefined && out.product.variant_id !== input.variant_id)) || operation === 'price_history' && out.product_id !== input.product_id) throw new Error();
