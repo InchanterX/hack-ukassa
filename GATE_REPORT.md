@@ -1,48 +1,401 @@
 # Gate report
 
-Reviewed 5 bounded planning packets.
+Reviewed 6 bounded planning packets.
 
-- part-001: Reviewed all 84 supplied units and all 186 listed relations (149 coverage, 35 context, 2 dependency) against the common baseline and binding Q1-Q4. No confirmed contradiction, uncovered requirement, unsafe specified interface, or unobservable acceptance obligation was established within this packet. R01-R36 have collective implementation/check/scenario coverage; individual coverage edges contribute parts of compound requirements rather than proving each requirement independently. The 24 task definitions contain 34 dependency edges and form an acyclic graph. One valid order is T01, T02, T06, T03, T04, T19, T05, T07, T08, T09, T10, T11, T12, T13, T15, T14, T16, T20, T17, T22, T18, T24, T21, T23. Shared scaffold/packaging writes are ordered T01 -> T02 -> T22 -> T23; feature ownership is separate. T01 typed ports permit later modules to replace explicitly unavailable seams, with full cross-module checks in T21. T03 and R04 define operator bundle/runner access, real MCP evidence and a fail-closed checkout gate; its transitive dependents are T16/T17/T18/T21/T23, while T22/T24 remain independent. T1 covers critical security, money and concurrency work; no T3 assignment occurs. The logical-order guard, current versus paid version, credential issuance, typed fulfillment/refusal and durable delivery contracts agree with their assigned tasks. Component/SQL/protocol and packaging evidence is distinguished from integration e2e, pipeline build/push, deploy and mandatory later Live/public acceptance. This is planning alignment, not an implementation or runtime acceptance result.
-- part-002: Reviewed all 63 supplied units and all 310 listed relations (290 context, 20 dependency) against the common baseline and binding Q1-Q4. One explicitly unresolved external prerequisite blocks checkout: the frozen specification says sufficient actual payment-MCP evidence/access has not been supplied. No additional confirmed contradiction, unsafe specified interface, missing assigned requirement or unobservable task criterion was established within the supplied content. This review does not certify unseen requirements, defaults or later tasks. T01/T02 establish locked dependencies, generated contracts, unavailable typed ports and container checks; feature ownership is separate and overlapping scaffold writes follow dependencies. T03-T10 cover provider trust, persistence, sessions, plan validation, bounded model/HTTP execution, activation and authenticated MCP; T11-T14 cover operator UI, verified orders/consent, grounded dialogue and conditional widget behavior; T15-T20 cover durable delivery, guarded payments, reconciliation/refunds, fixtures and runtime. Q2 separate operator credentials, Q3 configured deepseek-chat/synthetic demo and Q4 independent retention settings are preserved. Server ownership/Origin checks, readable one-time MCP credentials, exact Money, cross-version payment uniqueness, current versus paid snapshots, fenced intents/leases and typed fulfillment/refusal agree across the reviewed contracts and tasks. Criteria observe forbidden effects, SQL transitions and provider/store counters, including lost-response A/current B races and fulfilled/refused/outage cases. The 20 visible task definitions contain 22 dependency edges, including two not enumerated in this relation slice, and are acyclic. A valid visible order is T01, T02, T06, T04, T19, T05, T07, T08, T09, T10, T11, T12, T13, T14, T15, T20, T03, T16, T17, T18; the prefix before T03 can proceed independently while R04 is unresolved. T03 gates T16, then T17/T18; the reported propagation to unseen T21/T23 cannot be independently checked. T1 covers critical security/money/concurrency work, T2 normal implementation, with no T3 assignments. Implementation/local checks, later integration e2e, pipeline build/push, deploy and mandatory Live/public acceptance have distinct owners. Published images, rollout and public HTTPS are not early code-completion conditions. This is a frozen planning review, not runtime acceptance or authority to change scope.
-- part-003: Reviewed all 71 supplied units and all 132 listed relations (120 context, 12 dependency) against the common baseline, R01-R36 statements and binding human decisions Q1-Q4. One explicitly unresolved prerequisite blocks checkout: the frozen specification states that sufficient real payment-MCP evidence/access has not been provided. No additional confirmed contradiction, unsafe specified interface, missing assigned requirement or unobservable assigned acceptance criterion was established within the supplied content. Brief artifact links agree with the source IDs. The reviewed contracts consistently require server ownership and exact PUBLIC_ORIGIN checks, separate operator authentication, readable one-time scoped MCP credentials, exact Money, immutable order versions, cross-version PostgreSQL payment uniqueness, current versus paid snapshots, fenced intents/leases and separate delivery/fulfillment outcomes. Q3 model configuration/synthetic demo and Q4 independent retention settings are preserved. T11/T14 implement operator/widget behavior against protected server contracts; T18 covers external refunds; T19 supplies deterministic synthetic fault/effect counters; T20 covers local health, redacted logs and graceful recovery; T21 observes SQL/protocol failures and forbidden effects; T22/T23 own independent packaging and final-source checks; T24 prepares later acceptance and reports missing observations honestly. T18/T21 use T1 for money/concurrency; the other assigned tasks use T2, with no critical work assigned to T3. The 12 visible dependency edges agree with supplied depends_on fields, are acyclic and serialize the overlapping T22/T23 owned paths. Conditional on the absent predecessor tasks completing, one valid order is T11, T14, T18, T19, T20, T21, T22, T23, T24; T24 can also follow T22 before T21/T23 and explicitly retain their missing evidence. R04 blocks T18 through its stated closed-Q1/T17 prerequisite, then T21 and T23; independent T22/T24 work remains authorized. All listed context endpoints are present and their assigned obligations agree. The complete upstream DAG cannot be certified because 15 task definitions are absent. Code/local checks, integration e2e, pipeline build/push, deploy and mandatory later Live/public acceptance have distinct owners; published images, rollout and public HTTPS are not early code-completion conditions. This is a frozen planning review, not runtime acceptance or authority to change product scope.
-- part-004: Reviewed all 125 supplied unit contents against the common baseline and binding Q1-Q4, including decision provenance, artifact references, assumptions, constraints, goals, stack, UNDERSTANDING, plan defaults, solution components, supplied PLAN sections and risks. The relations array is empty; no relations were supplied or certified. Two blockers are recorded: a contradictory residual handoff, and the explicitly unresolved early real payment-MCP prerequisite. Apart from the handoff contradiction, the visible normative descriptions preserve the approved full scope and human decisions: backend-controlled ownership/origin, separate local operator authentication, configurable deepseek-chat with synthetic demo data, independent retention, scoped readable one-time MCP credentials, cross-version PostgreSQL financial guard, immutable paid snapshot, fenced intents/leases, and delivery separated from fulfillment. Their specified negative outcomes and DB/provider/stock counters make the described checks observable; actual wire schemas and detailed requirement criteria are outside this slice. The intended delivery sequence is S4 scaffold T01/T02, S5 implementation and local packaging/checks, separate integration e2e, pipeline build/push with real registry digests, deploy, and mandatory later Live/public acceptance. Q1/R04 alone requires real early external evidence before checkout T16 and dependent financial work; independent sessions, integration, orders, UI, outbox, fixtures and packaging may continue. T24 prepares scenarios and reports missing observations honestly. Local source-revision image references are distinguished from release digests. The stated tier assignments reserve T1 for security, money and concurrency, and use T2 for normal work; none assumes T3 is strongest. plan:defaults contains the agreed nonempty e2e command, bounded timeouts and validate/component entry points; its host check environment can launch the described container checks and does not by itself contradict Docker-only host prerequisites. The executable task DAG, actual tier/ownership assignments and full acceptance coverage cannot be verified because no task definitions or dependency relations are supplied. References in the index do not supply their contents. No implementation, live calls, deployment or behavioral tests were evaluated, and no other report or local input was used as substantive frozen evidence.
-- part-005: Reviewed all 15 supplied units against the common baseline and binding Q1-Q4; no relations were supplied. The five specification artifact references match the corresponding frozen source IDs, and new_project matches the stated project basis. The structured specification:coverage and specification:file/coverage.yaml/0 contain the same R01-R36 mappings and name only T01-T24. These are task obligations, not evidence that task acceptance criteria or runtime behavior pass. The assigned evidence matrix preserves full scope, both request-dependent fixtures, readable scoped MCP credentials, cross-version logical-order protection, current/paid version separation, typed delivery/fulfillment outcomes and observable forbidden effects. Its checks distinguish code/components, fixtures, integration e2e, Live model, actual payment MCP and public release, with source/local references, plan tuples, commands, owners and sanitized artifacts. The intended delivery order is scaffold and implementation/local checks, separate integration e2e, pipeline build/push and real registry digests, deploy, then mandatory public/Live acceptance. Published images, rollout and public HTTPS do not gate code completion. The explicit early Q1/R04 exception remains a blocker for checkout because actual sufficient provider evidence/access is declared absent; independent work may continue. The assigned risk and handoff sections otherwise agree with the baseline, including unchanged product scope and no extra approval gates. No other contradiction is established in the visible material. The executable task DAG, detailed acceptance coverage and asserted fixes in other schemas/tasks remain unverified because their content is outside this packet. No implementation or operational acceptance is claimed.
+- part-001: Reviewed all 69 assigned units (T01–T24, R01–R36 and nine supplied specification/contract units), all 158 assigned relations (149 coverage and nine context), and the frozen baseline task_graph/task_defaults against Q1–Q4. No blocker or warning was identified in this material. Coverage relations allocate complementary implementation, component verification and later acceptance obligations; they do not individually establish runtime completion. The graph is executable at the planning level: scaffold/shared-file owners are ordered, module consumers use scaffold seams, critical security/money/concurrency work uses T1, and T03 gates T16 while independent work remains schedulable. The supplied browser/DSL/store schemas and task criteria agree on owner-bound MCP credentials, guarded logical-order versions, exact Money, immutable paid snapshots, typed delivery versus fulfillment and refund separation. T01 bootstrap supplies the default validate/component interface; packaging checks become mandatory in T22/T23. Integration owns tests/e2e, pipeline build owns final build/push/digests, and deploy owns deployment. The real payment-MCP prerequisite remains pending; no external check or implementation is certified.
+- part-002: Reviewed all 56 assigned units and 172 assigned relations against the frozen baseline and Q1–Q4. No contradiction, unsafe interface or missing observable acceptance obligation was identified in this material. T01–T12 have bounded ownership, positive estimates, appropriate T1/T2 assignments and observable positive/negative checks. Scaffold ports permit early consumers to remain explicitly unavailable until their state-owning modules exist; MCP/HTTP paths must use the shared orders guard. The supplied contracts agree on separate guest/operator/machine authorization, exact Money, immutable order versions, cross-version payment uniqueness, durable intents/fencing, atomic paid-version/outbox settlement, typed delivery versus fulfillment and independent refund state. The supplied baseline task_graph is acyclic and retains T03 before T16 while independent work remains schedulable; structural_findings reports no graph defects. T01 bootstraps default checks, packaging checks activate in T22/T23, integration owns tests/e2e, pipeline build owns publication/digests and deploy owns deployment. The real Q1/R04 check is a pending prerequisite with a concrete operator evidence/access mechanism, not a passed check or an unplanned global defect. This conclusion covers the supplied task bodies and relations only; it does not certify indexed-only task bodies or runtime results.
+- part-003: Reviewed all 54 assigned unit bodies and 181 assigned relations against the common baseline and binding Q1–Q4 decisions. No concrete contradiction, unsafe interface, missing requirement or unobservable acceptance obligation was identified in this assigned material. T02/T03 and T12–T20 agree with the supplied contracts on server ownership and authorization, exact Money, request-specific shopping policy, immutable current/paid versions, cross-version payment barriers, durable intents and fencing, persist-before-network ordering, verified atomic settlement/outbox, typed delivery versus fulfillment, external-refund guards and independent retention. Acceptance criteria identify negative cases and observable state/payload/effect counters; the assigned T1/T2 choices match their responsibilities. The frozen task_graph is acyclic and enforces T03 before T16; T17/T18/T21/T23 inherit that gate while independent orders/UI/outbox/fixtures/packaging and T24 preparation remain reachable. The real Q1/R04 probe is an explicitly planned pending prerequisite, not a passed check or a global DAG defect. Container check bootstrap, later integration e2e, pipeline build/push/digests, deployment and mandatory later Live/public acceptance have distinct owners. This review certifies neither indexed-only document/task bodies nor implementation or runtime results.
+- part-004: Reviewed all 60 assigned units and 117 assigned relations against the frozen common baseline and binding Q1–Q4 decisions. No concrete contradiction, unsafe interface, missing obligation or unobservable acceptance criterion was found in the assigned material. Brief artifact references match the supplied source identities. T11/T14/T18–T24 agree with their supplied contracts on separate operator rights, owner/origin checks, exact Money, request-specific shopping policy, current versus paid snapshots, cross-version payment barriers, durable recovery, refund deduplication/caps, and typed delivery versus fulfillment. Acceptance checks include forbidden effects, real-PostgreSQL state, immutable payloads, and provider/stock counters rather than UI text alone; assigned tiers fit the stated responsibilities. The frozen task_graph is acyclic and gates T16 on T03; T18/T21/T23 inherit that gate, while T19/T20/T22 and T24 preparation remain reachable independently. The assigned dependency relations match that graph; T23 follows every feature-code branch through T21/T22, while T24 explicitly permits missing T21/T23 results. Scaffold/check bootstrap, independent packaging, final local verification, integration e2e, pipeline build/push/digests, deploy and mandatory later acceptance have explicit boundaries. The real Q1/R04 check has an operator evidence/access mechanism and remains pending; it is not a completed check or an executable-plan defect. Review coverage excludes indexed-only unit bodies and all implementation/runtime results.
+- part-005: Reviewed all 116 assigned unit bodies against the frozen common baseline and binding Q1–Q4; no relations were assigned. No concrete contradiction, missing product obligation, unsafe interface or unobservable acceptance criterion was found in this material. Requirements constraints and UNDERSTANDING preserve the sealed decision identity, local operator authentication, configured deepseek-chat profile, independent retention settings and mandatory real payment MCP route. Brief scope and solution components agree on owner/origin/bearer boundaries, declarative validated integration, request-specific shopping policy, exact Money, the cross-version PostgreSQL financial guard, original paid snapshot, atomic settlement/outbox, typed delivery versus fulfillment, external refunds and recovery. Acceptance observations include forbidden effects, database state, immutable payloads and provider/stock counters, and separate fixtures from Live results. Artifact references and repository identity agree with the supplied source identities and current_repository. The baseline task_graph is acyclic, includes every T01–T24 node, gates T16 on T03 and T15, and transitively gates T17/T18/T21/T23 on T03; independent integration/orders/UI/outbox/fixtures work and T22/T24 preparation remain reachable. The supplied structural_findings are empty. S4/S5 prepare and locally verify artifacts; integration owns browser e2e, pipeline build owns final build/push/registry digests, deploy owns rollout, and mandatory public/Live acceptance follows. The explicitly planned Q1/R04 evidence/access prerequisite remains pending. These conclusions do not certify indexed-only task, contract or requirement-acceptance bodies.
+- part-006: Reviewed all 35 assigned unit bodies against the frozen baseline and binding Q1–Q4; relations is empty. No concrete contradiction, missing obligation, unsafe planned interface or unobservable acceptance criterion was found within that scope. PLAN sections 2–6 and risks 2–5/8 agree on server ownership/origin checks, exact Money, request-specific shopping policy, a logical-order financial barrier across versions, insert-before-I/O, original paid_version, fenced recovery and typed delivery versus fulfillment. PLAN sections 10–13 specify artifact owners, ports/probes/resources/storage, secret inventories, reproducible TLS checks and observable database/provider/stock effects; fixture and Live evidence are distinguished. The two supplied coverage representations are identical, include every R01–R36, and reference only T01–T24 nodes present in the baseline graph; this establishes mapping consistency, not sufficiency of unseen task ACs. Supplied specification artifact references match the source identities, and new_project agrees with the baseline. PLAN section 9 agrees with baseline tier assignments. The frozen task_graph is acyclic with no missing dependency targets; structural_findings is empty. It requires T03 and T15 before T16 and carries T03 transitively into T17/T18/T21/T23. T22/T24 remain reachable without T03. PLAN sections 1/7/10–15 preserve implementation and local checks, then integration e2e, pipeline build/push/digests, deployment and mandatory later Live/public acceptance. Q1 remains the explicit early exception: T03 has a concrete operator evidence/access mechanism and remains pending before checkout. No runtime or external check is claimed passed; claims about corrections in indexed-only contracts/task bodies are not independently certified.
 
 ## Blockers
 
-- part-001: unverified: Only the supplied unit contents, common baseline and human decisions were substantive review evidence. Index entries supply IDs/headings/digests, not unseen text. Full brief/02_scope.md, brief/04_stack/00_overview.md, UNDERSTANDING.md, PLAN.md, SPEC Security/Financial invariants/Limits and evidence gaps, contracts/integration.md, contracts/payment-mcp.md, contracts/store-mcp.md, contracts/ui-agent.md and coverage.yaml are not supplied as units here; their internal clauses and cross-document consistency cannot be certified. Related task criteria and baseline statements were reviewed without treating their references as the missing documents.
-- part-001: unverified: plan:defaults is indexed but its frozen content is absent. requirements:requirements/R03, specification:file/SPEC.md/10 and specification:file/contracts/deployment.md/5 specify the same nonempty e2e command and container check interface, but the actual frozen defaults/check_env/timeout fields cannot be compared. No coverage of an unseen defaults object is claimed.
-- part-001: unverified: Checkout provenance is unresolved: the common baseline names frozen request checkout a150d05960fbec6a28531445b19ea9df2d4c3f4b, while specification:file/SPEC.md/1 calls 5680a85cca3c2026cd0f38d11dbd29f90782e0a8 the source checkout. repository:commit_sha has only index metadata in this packet. Their roles/ancestry cannot be verified here, so legitimate successive authoring snapshots cannot be distinguished from an inconsistent source basis; repository provenance is not certified.
-- part-001: unverified: Only the two enumerated dependency relations are claimed in reviewed_relations. The remaining 32 dependency edges were inspected in the supplied task depends_on fields; relations assigned to other packets, or absent from this relation list, were not reviewed as relation objects.
-- part-001: unverified: No actual provider bundle, credentials, experiment export, implementation, executable checks, integration e2e results, registry outputs, cluster or Live/public evidence is supplied. These are not expected proofs for a planning review. The specified R04/T03 mechanism is reviewable, but this report does not close Q1/R04: missing access or insufficient real guarantees must block checkout when T03 executes. Other mandatory Live/release observations remain not_verified until their named later stages.
-- part-002: The mandatory Q1/R04 prerequisite is explicitly unresolved. SPEC.md/13 states that no sufficient operator bundle or authorized runner with test profile/network/scoped secret injection has been presented and marks T03 blocked. T03 requires actual tools/list and test tools/call create_payment plus verified correlation, idempotency, lost-response recovery, authenticated status/refunds, callback verification and expiry before checkout. The reachable consequence is that T16 cannot begin checkout implementation, and T17/T18 cannot proceed through their dependency chain; no adapter/fixture result can close this gate. The evidence/access mechanism is adequately specified, but describing it does not supply the missing evidence/access. Supply an operator-run, provenance-checked redacted bundle through the stated attachment/artifact mechanism, or an authorized network runner with scoped runtime test credentials, and satisfy T03. If the actual MCP lacks required guarantees, record the observed missing guarantee and necessary MCP contract change. Continue independent work; do not substitute direct API/mocks, presume Kubernetes Secret access, or claim a live pass. This is the already-declared external prerequisite blocker, not a requirement for premature build/deployment acceptance. [specification:file/SPEC.md/13, plan:task/T03, specification:file/contracts/payment-mcp.md/1, specification:file/contracts/payment-mcp.md/2, context:plan:task/T03->specification:file/SPEC.md/13, context:plan:task/T03->specification:file/contracts/payment-mcp.md/2, dependency:plan:task/T03->plan:task/T16, dependency:plan:task/T16->plan:task/T17, dependency:plan:task/T17->plan:task/T18]
-- part-002: unverified: Substantive evidence is limited to this packet's 63 unit contents and common baseline/human decisions. Index entries are navigation/digest metadata, not unseen text. Detailed requirements R01-R36, full brief scope/stack, UNDERSTANDING.md, PLAN.md, SPEC Basis/Packaging/Coverage/Authoring validation/Alignment handoff and coverage.yaml are not supplied as units here. Their complete cross-document consistency and full requirement-to-task coverage cannot be certified from summaries or references.
-- part-002: unverified: plan:defaults is indexed but its frozen object is absent. SPEC.md/10 and contracts/deployment.md/5 specify the same nonempty e2e command and Docker/Compose host versus pinned-container check boundary; actual defaults/check_env/timeout fields cannot be compared. No coverage of an unseen defaults object is claimed.
-- part-002: unverified: Only T01-T20 definitions and the 310 enumerated relation objects are supplied. T21-T24 are referenced but their dependencies, ownership, criteria and acceptance execution cannot be checked. The complete delivery DAG, final cross-module verification and T22/T23/T24 completion obligations therefore remain uncertified. T01->T02 and T02->T03 were checked in supplied depends_on fields but are not claimed as listed relation objects. The listed T20 context slice ends at SPEC.md/5; no further T20 relation objects are claimed.
-- part-002: unverified: T01 unavailable typed ports and T10 explicitly unavailable orders guard allow staged interface implementation before T12; this does not prove a functioning assembled prepare/cancel path. Later end-to-end and cross-module validation ownership is described, but unseen T21 criteria and any future implementation/results cannot be verified here.
-- part-002: unverified: No actual payment probe bundle/runner, provider credentials/contract, experiment export, implementation, executable checks, model Live traces, integration e2e results, registry outputs or cluster/public evidence are included. The packet expressly reports missing early R04 evidence/access, recorded as a blocker above; actual provider guarantees remain unverified. Missing later Live/model/refund/public acceptance observations are not premature code-completion blockers and must retain not_verified until executed by their specified owners. No commands from frozen source documents were run and no behavioral tests or live outcomes are claimed.
-- part-003: Q1/R04 is explicitly unresolved: SPEC.md/13 says a sufficient actual operator probe bundle or authorized runner with test profile/network/scoped secret injection has not been presented. The required real tools/list and test tools/call create_payment must establish correlation, idempotency, retries/lost-response recovery, authenticated status/refund discovery, callback verification and expiry before checkout. The evidence/access interface is explicit, but specifying it does not supply the missing evidence or credentials. Consequently checkout cannot start; T18 requires closed Q1 and verified provider mapping, and the visible T18→T21→T23 dependency chain remains blocked. Supply a provenance-checked redacted real probe bundle through the stated attachment/artifact mechanism, or an authorized network runner with scoped runtime test credentials, and close R04 against observed guarantees. If the real MCP is insufficient, record the missing guarantee and necessary MCP contract change. Continue independent work, including T22 and T24 preparation; direct API, synthetic fixtures, presumed Kubernetes Secret access and a later-public-acceptance deferral cannot replace this early prerequisite. This records the declared external blocker, not a demand for premature publication or deployment. [specification:file/SPEC.md/13, specification:file/SPEC.md/9, specification:file/contracts/payment-mcp.md/1, specification:file/contracts/payment-mcp.md/2, plan:task/T18, context:plan:task/T21->specification:file/contracts/payment-mcp.md/1, context:plan:task/T23->specification:file/SPEC.md/13, dependency:plan:task/T18->plan:task/T21, dependency:plan:task/T21->plan:task/T23, plan:task/T24, context:plan:task/T24->specification:file/contracts/payment-mcp.md/2]
-- part-003: unverified: Substantive coverage is limited to the 71 supplied unit contents and common baseline/human decisions. Index entries supply IDs/digests/navigation, not unseen text. Detailed requirements acceptance criteria, brief scope section 10 and stack overview, UNDERSTANDING.md, PLAN.md, SPEC Basis/Architecture/Contracts/Coverage/Authoring validation/Alignment handoff and coverage.yaml are not supplied as units. Their complete cross-document consistency and full requirement-to-task coverage cannot be certified from references or baseline summaries.
-- part-003: unverified: Only T11, T14 and T18-T24 task definitions are supplied. T01-T10, T12-T13 and T15-T17 are absent. The visible definitions contain 17 depends_on references: 12 wholly within this slice, all represented by listed dependency relations, and five to unseen T09/T13/T17/T02/T15. Those five predecessors, the full DAG, full ownership overlap analysis, implementation seams, upstream Q1 gating and claimed independent-work paths cannot be independently verified. The stated T03/T16/T17 chain is contract evidence, not reviewed task-definition coverage.
-- part-003: unverified: plan:defaults is indexed but its frozen object is absent. SPEC.md/10 and contracts/deployment.md/5 specify the same nonempty e2e command and host Docker/Compose versus pinned-container check boundary; actual defaults/check_env/check-command/timeout fields cannot be compared. T01/T02 scaffold and dependency/lockfile ownership are described but their task definitions are unseen.
-- part-003: unverified: Only the 132 enumerated relation objects are covered. In particular T20 context starts at SPEC.md/8; T11/T14/T18/T19 task bodies were reviewed, but their separate upstream dependency/context relation objects are not included. No coverage of additional relations is claimed. Integration/build/deploy and later acceptance are described owners outside this task slice, not supplied executable pipeline definitions.
-- part-003: unverified: No actual provider bundle/authorized runner/credentials, implementation, experiment export, executable check results, Live model traces, integration e2e artifacts, registry outputs or cluster/public results are supplied. The frozen text explicitly declares missing early R04 evidence/access, recorded as a blocker above; actual provider guarantees remain unverified. Later model/payment/refund/public acceptance observations remain mandatory not_verified until executed by their owners and are not premature code-completion blockers. No behavioral tests, source-document commands or live calls were executed.
-- part-003: unverified: The pre-existing permitted output identified a different part/digest and was not treated as frozen review evidence. Local contract files were not used for substantive conclusions because direct byte hashes did not authenticate the supplied unit representation; no claim about semantic differences follows from that check. The report replaces only the permitted output with this packet identity. HANDOFF.md and questions were not written because the specific write-only output restriction and forbidden .orchestra path take precedence over generic handoff/question instructions; continuation context is contained in this report.
-- part-004: The residual handoff contradicts the supplied downstream status. brief:file/brief/02_scope.md/10 says PLAN/solution still contain obsolete instructions to fix already corrected delivery/tiers and must replace them with current defects; it also says universal policy and the alternate fixture still require alignment. In the actual supplied solution:file/PLAN.md/9, the corrections are explicitly closed at the document level and the table already specifies logical-order guards, typed fulfillment, readable credentials and both request-dependent fixtures. solution:file/PLAN.md/6 and solution:components/5 already define the second request (two soups, three drinks, delivery, budget including delivery), while solution:components/1, /6 and /8 specify the other corrections. requirements:file/UNDERSTANDING.md/16 likewise calls the document corrections fixed. Thus a downstream implementer or reviewer following the brief is given an incompatible defect list and completion status. Update the residual handoff to reflect these supplied texts and distinguish confirmed remaining defects from unverified external evidence. The brief also alleges concrete defects in state/browser/store schemas and T15/T16, but their contents are absent here: those allegations cannot establish actual schema/task defects or override the opposing completion claims. Resolve them against their frozen units in the responsible review part; do not silently reopen closed delivery/tier work or reduce product scope. [brief:file/brief/02_scope.md/10, solution:file/PLAN.md/9, solution:file/PLAN.md/6, solution:components/1, solution:components/5, solution:components/6, solution:components/8, requirements:file/UNDERSTANDING.md/16]
-- part-004: The frozen text explicitly declares Q1/R04/T03 unresolved: sufficient real payment-MCP results have not been provided. Q1 requires actual tools/list and a real test tools/call create_payment, with verified correlation, idempotency and reliable lost-response reconciliation before checkout implementation. The supplied plan correctly provides an operator-run redacted provenance-checked bundle or an authorized network runner with scoped runtime credential injection; defining that interface does not provide evidence or access. Consequently checkout T16 and work dependent on the verified provider contract remain blocked. Supply and validate the actual bundle or authorized test runner/access through that mechanism, recording the observed guarantees, transport retries, status/refund discovery, callback verification and expiry. If credentials/access are missing, retain the blocker and name the missing access; if guarantees are insufficient, record the necessary MCP contract change. Do not substitute direct API, stubs, presumed Kubernetes Secret access or fabricated Live success. Continue independent work and T24 scenario/report preparation. This is the explicitly declared early prerequisite, not a requirement for published images, rollout or public HTTPS before code completion; the actual task dependency edges cannot be checked in this packet. [decisions:questions/0, requirements:constraints/2, requirements:file/UNDERSTANDING.md/2, requirements:file/UNDERSTANDING.md/10, requirements:file/UNDERSTANDING.md/16, brief:file/brief/04_stack/00_overview.md/5, solution:file/PLAN.md/8, solution:components/18, solution:risks/0]
-- part-004: unverified: Coverage is limited to the 125 supplied units and the common baseline/human decisions. The index contains navigation IDs/digests, not the contents of all indexed units. In particular no plan:task/T01 through plan:task/T24 definitions or relations are supplied. Actual depends_on edges, acyclicity/topological order, Q1 enforcement in the executable DAG, shared-file ownership/serialization and independent T22/T24 scheduling cannot be certified from narrative assertions. reviewed_relations is empty because the packet relations array is empty, not because a graph passed inspection.
-- part-004: unverified: Detailed requirements:requirements/R01 through requirements:requirements/R36 acceptance criteria, specification units, wire schemas, coverage.yaml and remaining PLAN sections /13-/15 are absent as assigned content. The baseline provides requirement statements and common invariants only. Claims that every criterion is covered, all six corrections are fixed in the actual schemas/tasks, or 141 acceptance criteria have been validated cannot be independently confirmed. The contradictory brief/schema-status claims are recorded without asserting the unseen schema contents.
-- part-004: unverified: The visible security and state descriptions specify server enforcement, trust boundaries, exact Money, cross-version uniqueness, lock ordering, durable intent/revision/fencing, typed fulfillment outcomes and forbidden effects. This reviews the described contracts only; generated API schemas, actual MCP protocol compatibility, SQL constraints, permission enforcement and runtime isolation are unseen. No additional unsafe implemented interface is proven by this packet.
-- part-004: unverified: No actual provider bundle, authorized runner, credentials, experiment source/export, model trace, code, lockfile, image inventory, Dockerfile, Compose environment, chart, renderer or test artifacts are supplied. The explicit missing early R04 evidence is a blocker above; the other implementation/operational artifacts are planned deliverables, not new planning defects. Historical experiment availability and prior authoring-validation claims were not independently checked. Later Live/model/payment/refund/public HTTPS/PVC observations remain mandatory and not_verified until executed by their owners.
-- part-004: unverified: Only the assigned report was written. The specific output-only/owned-file restriction excludes HANDOFF.md, and .orchestra/** is forbidden, so no handoff file or question JSONL was created. Continuation context is preserved here: reconcile the stale brief handoff, obtain genuine Q1 evidence before checkout, and review missing task/schema/coverage units in their responsible parts. No input was edited, and no source-document command or live check was executed.
-- part-005: The mandatory early Q1/R04 prerequisite is explicitly unresolved. solution:file/PLAN.md/15 states that neither a sufficient redacted real-payment-MCP bundle nor results from an authorized runner with test profile, network and scoped secret injection have been provided. solution:file/PLAN.md/14 likewise declares no verified early operator evidence/access. For backend checkout T16, the binding Q1 decision requires genuine tools/list and a real test tools/call create_payment, with verified correlation, idempotent creation and reliable reconciliation after a lost response. Without those guarantees, a money-changing path cannot safely establish whether a lost response created a payment; local fixtures or a presumed provider mapping cannot discharge the prerequisite. Use the baseline operator bundle/authorized-runner mechanism, validate provenance and completeness, and record observed provider mapping, retries, status/refund reads, authenticity and expiry. Missing credentials or access remain a blocker; insufficient guarantees require an explicit necessary MCP contract change. Do not implement dependent checkout against an assumed contract, substitute direct API/mocks or claim a live result. Keep independent implementation, packaging and T24 scenario preparation available. This blocker concerns the declared early prerequisite, not later build publication, deployment or public HTTPS acceptance. [solution:file/PLAN.md/15, solution:file/PLAN.md/14, solution:file/PLAN.md/13, specification:file/SPEC.md/11]
-- part-005: unverified: Scope is exactly the 15 supplied unit contents plus the common baseline/human decisions. The index supplies IDs, headings and digests, not the contents of all indexed documents. No relation IDs exist in the supplied relations array; reviewed_relations is empty because none were supplied, not because a dependency graph passed review.
-- part-005: unverified: plan:task/T01 through plan:task/T24 and plan:defaults are indexed but absent as unit contents. Therefore actual depends_on edges, acyclicity/topological order, Q1/T03-before-T16 enforcement, independent T22/T24 scheduling, executable check commands, stage assignments, tiers and shared-file ownership/serialization cannot be verified. The baseline tier policy is appropriate, but narrative delivery order and coverage references do not establish an executable delivery DAG.
-- part-005: unverified: requirements:requirements/R01 through requirements:requirements/R36 detailed criteria are not supplied; only their baseline statements are visible. specification:coverage and specification:file/coverage.yaml/0 agree and list all 36 requirements, but the referenced task acceptance criteria are unseen. Full per-clause implementation coverage cannot be certified. solution:file/PLAN.md/13 and specification:file/SPEC.md/11 provide observable scenario/evidence obligations rather than actual test results.
-- part-005: unverified: The cross-document correction claims in specification:file/SPEC.md/14 cannot establish the contents of unseen browser/store/payment/state contracts, schemas, task definitions or residual brief/requirements handoffs. Visible solution:file/PLAN.md/13-/15 and the common baseline already specify the corrected invariants; no contrary unseen text is assumed. The title-only specification:file/SPEC.md/0 and authoring-validation statement specification:file/SPEC.md/12 provide no runtime or independent validation evidence. Authoring restrictions are not treated as product requirements.
-- part-005: unverified: No real provider bundle, credentials, authorized runner results, model traces, application code, SQL, fixtures, tests, Dockerfiles, manifests or build/deploy outputs are supplied. Thus protocol compatibility, enforcement of ownership/origin, SQL lock/constraint/fencing behavior, stock/provider effect counts and live/public acceptance cannot be verified. The explicitly missing early Q1 evidence is the blocker above; remaining planned implementation and later operational observations are not additional planning defects or passes. A same-account/provider isolation guarantee cannot be inferred from narrative test descriptions.
-- part-005: unverified: Only the owned report is updated. The explicit output-only restriction excludes HANDOFF.md, while .orchestra/** is forbidden; no auxiliary handoff or question file is written. Continuation priorities are genuine early Q1 evidence and review of missing task/DAG/schema content by their assigned reviewers. Frozen inputs remain unchanged.
+None.
 
 ## Warnings
 
 - Partitioned review covers every inventoried unit and declared relation; it does not prove all possible cross-document relationships.
+
+## Verification gaps
+
+None.
+
+## Pending prerequisites (not executed)
+
+- key: T03
+  condition: Before checkout implementation T16 begins, T03 must validate actual test-shop
+    YooKassa MCP tools/list and tools/call create_payment evidence and establish sufficient
+    correlation, idempotent creation, lost-response recovery, transport retry boundaries,
+    authenticated status/refund discovery, notification verification and separate
+    payment expiry. Missing evidence/access or insufficient guarantees keeps T03 open
+    and T16 blocked; independent work may continue. Direct API and synthetic MCP fixtures
+    cannot discharge Q1/R04.
+  verification_task: T03
+  required_before:
+  - T16
+  mechanism: The operator runs scripts/payment-probe/** against the authorized real
+    test MCP and supplies a redacted Orchestra attachment/artifact bundle, or provides
+    an authorized network runner with an explicit test profile and scoped runtime
+    secret injection/file mount. T03 checks provenance/completeness and SHA-256 file
+    manifest, time/source/probe/SDK/transport versions, endpoint/profile, actual schemas
+    and correlated inputs/results/repeat/lost-response traces while preserving IDs/keys/Money/status
+    without secrets/cookies. A checksum alone is not Live proof. T03 records the actual
+    mapping and guarantee boundaries in docs/contracts/payment-observed.md and identifies
+    any missing artifact/access or necessary MCP contract change; application Kubernetes
+    Secret access is not assumed.
+  evidence:
+  - brief:file/brief/01_product.md/5
+  - brief:file/brief/02_scope.md/10
+  - brief:file/brief/02_scope.md/8
+  - brief:file/brief/04_stack/00_overview.md/5
+  - context:plan:task/T03->specification:file/contracts/payment-mcp.md/1
+  - context:plan:task/T03->specification:file/contracts/payment-mcp.md/2
+  - context:plan:task/T16->specification:file/contracts/payment-mcp.md/1
+  - context:plan:task/T16->specification:file/contracts/payment-mcp.md/2
+  - context:plan:task/T23->specification:file/contracts/payment-mcp.md/1
+  - context:plan:task/T23->specification:file/contracts/payment-mcp.md/2
+  - coverage:requirements:requirements/R04->plan:task/T03
+  - decisions:questions/0
+  - dependency:plan:task/T03->plan:task/T16
+  - plan:task/T03
+  - plan:task/T16
+  - requirements:assumptions/2
+  - requirements:assumptions/8
+  - requirements:constraints/2
+  - requirements:file/UNDERSTANDING.md/10
+  - requirements:requirements/R04
+  - requirements:requirements/R36
+  - solution:components/18
+  - solution:file/PLAN.md/1
+  - solution:file/PLAN.md/13
+  - solution:file/PLAN.md/14
+  - solution:file/PLAN.md/15
+  - solution:file/PLAN.md/7
+  - solution:file/PLAN.md/8
+  - solution:risks/0
+  - specification:file/SPEC.md/11
+  - specification:file/SPEC.md/13
+  - specification:file/SPEC.md/14
+  - specification:file/SPEC.md/9
+  - specification:file/contracts/payment-mcp.md/1
+  - specification:file/contracts/payment-mcp.md/2
+  - specification:file/contracts/payment-mcp.md/5
+  status: pending
+  source_parts:
+  - part-001
+  - part-002
+  - part-003
+  - part-004
+  - part-005
+  - part-006
+  observations:
+  - Before checkout implementation T16 begins, T03 must validate actual authorized
+    test-shop YooKassa MCP tools/list and tools/call create_payment evidence and its
+    observed adapter mapping. Evidence must establish correlation, idempotent creation,
+    lost-response recovery, SDK/transport/proxy retry boundaries, authenticated status,
+    refund discovery/completeness, notification verification and separate payment
+    expiry. Missing access/evidence or inadequate guarantees leaves T03 open and dependent
+    financial work blocked; independent work continues. Direct API and synthetic fixtures
+    cannot satisfy Q1/R04.
+  - Before checkout implementation T16 begins, T03 must validate actual authorized
+    test-shop YooKassa MCP tools/list and tools/call create_payment evidence and its
+    observed adapter mapping. Evidence must establish stable local/provider correlation,
+    idempotent creation, lost-response recovery, SDK/transport/proxy retry boundaries,
+    authenticated status, refund discovery/completeness, notification verification
+    and separate payment expiry. Missing evidence/access or insufficient guarantees
+    leaves this prerequisite pending and its dependent financial work blocked; independent
+    work continues. Direct API and synthetic fixtures cannot satisfy Q1/R04.
+  - Before checkout implementation T16 begins, T03 must validate actual test-shop
+    YooKassa MCP tools/list and tools/call create_payment evidence and establish sufficient
+    correlation, idempotent creation, lost-response recovery, transport retry boundaries,
+    authenticated status/refund discovery, notification verification and separate
+    payment expiry. Missing evidence/access or insufficient guarantees keeps T03 open
+    and T16 blocked; independent work may continue. Direct API and synthetic MCP fixtures
+    cannot discharge Q1/R04.
+  - Before checkout implementation T16 begins, T03 must validate actual test-shop
+    YooKassa MCP tools/list and tools/call create_payment evidence establishing stable
+    local-attempt/provider correlation, idempotent creation and argument-conflict
+    behavior, SDK/transport/proxy retry boundaries, lost-response recovery without
+    a second effect, authenticated status/refund reconciliation, callback verification
+    and separate payment expiry. Missing evidence/access or insufficient guarantees
+    blocks dependent financial implementation while independent work continues. Direct
+    API, mocks, historical experiments and a successful-payment screenshot cannot
+    satisfy Q1/R04.
+  - Before checkout implementation T16 starts, T03 must validate actual authorized
+    test-shop YooKassa MCP tools/list and tools/call create_payment evidence establishing
+    stable attempt/provider correlation, idempotent creation, transport/SDK retry
+    boundaries, lost-response recovery without a second effect, trustworthy status/refund
+    reconciliation, notification authenticity and separate payment expiry. Missing
+    evidence/access or insufficient guarantees leaves dependent financial implementation
+    blocked; independent work continues. Direct API or mock results cannot satisfy
+    Q1/R04.
+  - Before checkout implementation T16, T03 must validate actual test-shop YooKassa
+    MCP tools/list and tools/call create_payment evidence establishing correlation,
+    idempotent creation, lost-response recovery, transport/SDK/proxy retry boundaries,
+    authenticated status and refund discovery, notification verification and separate
+    payment expiry. Missing evidence/access or insufficient guarantees keeps T03 open
+    and T16 and its dependent financial work blocked; independent work continues.
+    Direct API and synthetic fixtures do not satisfy Q1/R04.
+  - The operator either runs scripts/payment-probe/** in an authorized environment
+    against the real test MCP and supplies a redacted bundle through an Orchestra
+    attachment/artifact, or supplies an explicitly identified authorized network runner/test
+    profile with scoped runtime credentials via protected file mount/secret injection.
+    Application Kubernetes Secret access is not assumed. T03 verifies operator provenance,
+    completeness and a SHA-256 file manifest, time/source revision, probe/SDK/transport
+    versions, nonsecret endpoint/profile, actual tools/list schemas and tools/call
+    inputs/results/traces for every required guarantee, including refund pagination/discovery.
+    Redaction preserves stable ID/key relationships and exact Money/statuses while
+    excluding secrets/cookies/sensitive payment-link parameters. Hashes establish
+    integrity rather than authenticity of provider calls. T03 records the observed
+    external mapping in docs/contracts/payment-observed.md with docs/evidence/payment/**
+    references, or identifies the missing access/artifact or required MCP contract
+    change. The frozen graph enforces T03 before T16 and transitively before T17/T18/T21/T23;
+    it leaves T22/T24 preparation reachable.
+  - The operator runs scripts/payment-probe/** against the authorized real test MCP
+    and supplies a redacted Orchestra attachment/artifact bundle, or provides an authorized
+    network runner with an explicit test profile and scoped runtime secret injection/file
+    mount. T03 checks provenance/completeness and SHA-256 file manifest, time/source/probe/SDK/transport
+    versions, endpoint/profile, actual schemas and correlated inputs/results/repeat/lost-response
+    traces while preserving IDs/keys/Money/status without secrets/cookies. A checksum
+    alone is not Live proof. T03 records the actual mapping and guarantee boundaries
+    in docs/contracts/payment-observed.md and identifies any missing artifact/access
+    or necessary MCP contract change; application Kubernetes Secret access is not
+    assumed.
+  - The operator runs scripts/payment-probe/** against the authorized real test MCP
+    and supplies a redacted Orchestra attachment/artifact bundle, or provides an authorized
+    network runner with an explicit test profile and scoped runtime secret injection/protected
+    file mount. T03 verifies operator provenance, completeness and a SHA-256 file
+    manifest covering time/source/probe/SDK/transport versions, nonsecret endpoint/profile,
+    actual tools/list schema and correlated tools/call inputs/results/repeat/lost-response
+    traces. Redaction preserves stable IDs/keys/Money/status without credentials/cookies/sensitive
+    payment URLs. A checksum alone is not Live proof. T03 records the actual mapping
+    and guarantee boundaries in docs/contracts/payment-observed.md and identifies
+    any missing artifact/access or necessary MCP contract change. Application Kubernetes
+    Secret access is not assumed; elapsed time never closes the gate.
+  - The operator runs scripts/payment-probe/** against the authorized real test MCP
+    and supplies a redacted bundle through an Orchestra attachment/artifact, or provides
+    an authorized network runner with an explicit allowed test profile and scoped
+    runtime secret injection/protected file mount. T03 verifies operator provenance,
+    completeness and the SHA-256 file manifest covering time/source revision/probe/SDK/transport
+    versions, nonsecret endpoint/profile, actual tools/list schemas and correlated
+    tools/call inputs/results/repeat/lost-response traces for every required guarantee.
+    Redaction preserves stable local attempt/key/provider IDs, exact Money/status
+    and recovery/effect observations without secrets, cookies or sensitive payment
+    URLs. Checksums alone do not prove a real invocation. T03 records the actual mapping
+    and guarantee boundaries in docs/contracts/payment-observed.md with docs/evidence/payment/**
+    references, and identifies each missing access/artifact or necessary MCP contract
+    change. Application Kubernetes Secret access is not assumed; elapsed time cannot
+    close the gate.
+  - The operator runs scripts/payment-probe/** against the authorized real test MCP
+    and supplies a redacted bundle through an Orchestra attachment/artifact, or supplies
+    an authorized network runner with an explicit allowed test profile and scoped
+    runtime secret injection/protected file mount. T03 verifies operator provenance,
+    completeness and a SHA-256 file manifest covering time/source revision/probe/SDK/transport
+    versions, nonsecret endpoint/profile, actual tools/list schemas and tools/call
+    inputs/results/traces for every required guarantee, including repeats and lost-response
+    recovery without a second effect. Redaction preserves stable local attempt/key/provider
+    IDs, exact Money/status and recovery observations without credentials, cookies,
+    dialogues or sensitive payment links; a checksum alone does not prove a real invocation.
+    T03 records the actual mapping and guarantee boundaries in docs/contracts/payment-observed.md
+    with docs/evidence/payment/** references, and identifies each missing access/artifact
+    or necessary MCP contract change. Application Kubernetes Secret access is not
+    assumed; elapsed time never closes the gate. The baseline T16 dependency on T03
+    enforces the gate and transitively blocks T17/T18/T21/T23.
+  - The operator runs scripts/payment-probe/** in an authorized environment against
+    the real test MCP and supplies a redacted bundle through an Orchestra attachment/artifact,
+    or supplies an authorized network runner with an explicit test profile and scoped
+    runtime credentials through protected file mount/secret injection. Application
+    Kubernetes Secret access is not assumed. T03 verifies provenance, completeness
+    and the SHA-256 file manifest, including time/source/probe/SDK/transport versions,
+    nonsecret endpoint/profile, actual tools/list schemas and tools/call inputs/results/traces
+    for correlation, idempotency/retries, lost-response recovery, statuses/refunds,
+    callback verification and expiry. Redaction preserves stable ID/key relationships,
+    Money and statuses without credentials/cookies. A checksum or single payment screenshot
+    alone cannot establish the guarantees. Record the observed mapping in docs/contracts/payment-observed.md
+    with docs/evidence/payment/** references, and identify any missing artifact/access
+    or necessary MCP contract change. The frozen graph requires T03 before T16 and
+    carries the gate through T17/T18/T21/T23; it does not gate independent T22/T24
+    preparation.
+
+
+## Review scope notes
+
+- reason: outside_packet
+  message: Only the units and relations listed in this report were reviewed. The larger
+    index identifies other assignments; indexed-only source bodies and context/dependency
+    relations are not claimed as reviewed. In particular, specification:file/contracts/state.md/0
+    supplies only its heading; no conclusion here certifies the unseen state sections.
+    The frozen baseline task_graph was inspected as supplied, without extending reviewed_relations
+    to indexed-only edges. Historical checkout SHAs in prose do not replace baseline
+    current_repository.commit_sha 777d1ce2dc0f3285496b0e84e71b0700816030ec.
+  source_parts:
+  - part-001
+- reason: future_runtime
+  message: R01/R03/R06/R10/R11/R15/R24/R28/R29/R33/R36 retain mandatory later integration,
+    Live model/payment/refund, public HTTPS and cluster/PVC acceptance. T07/T09/T13
+    prepare model scenarios; T24 prepares and labels available evidence; T23 verifies
+    final source locally. These obligations remain unverified until their designated
+    blocks run. Their absence at this frozen planning review does not require published
+    images, rollout or public HTTPS before code completion. This boundary does not
+    defer the early Q1/R04 gate represented by T03.
+  source_parts:
+  - part-001
+- reason: not_requested
+  message: This is a frozen-document alignment review. No application code, input
+    document, provider probe, integration suite, image publication or deployment was
+    changed or executed. The single permitted report path takes precedence over generic
+    instructions to create additional handoff/question files.
+  source_parts:
+  - part-001
+- reason: outside_packet
+  message: Reviewed only the assigned unit bodies and relations enumerated here, plus
+    the supplied common baseline and human decisions. The larger unit/relation index
+    is navigation, not evidence that indexed-only content was reviewed. T13–T24 bodies
+    and other packets are outside this review; their absence is not a defect. The
+    whole task_graph and task_defaults were available as frozen baseline inputs, but
+    indexed-only edges are not added to reviewed_relations. Historical SHAs in prose
+    do not replace current_repository.commit_sha 777d1ce2dc0f3285496b0e84e71b0700816030ec.
+  source_parts:
+  - part-002
+- reason: future_runtime
+  message: Implementation, PostgreSQL/concurrency/component checks, integration e2e,
+    Live model generation/dialogue, actual consent-gated MCP payment/refunds and later
+    Helm/public HTTPS/PVC observations remain future evidence. Prepared scenarios,
+    fixture results and historical experiments cannot establish Live success. Published
+    app images, registry release digests, rollout and public HTTPS are not S4/S5 code-completion
+    prerequisites; designated build/deploy and later acceptance own them. The real
+    early Q1/R04 evidence gate remains required before checkout and is tracked separately
+    below.
+  source_parts:
+  - part-002
+- reason: not_requested
+  message: This is a frozen-document review, not implementation or operational verification.
+    No input was edited and no provider probe, application check, image build/publication
+    or deployment was executed. Only the assigned alignment-part.yaml is written;
+    the explicit single-output restriction takes precedence over generic HANDOFF.md/question-file
+    instructions.
+  source_parts:
+  - part-002
+- reason: outside_packet
+  message: Coverage is limited to the assigned unit bodies and relations listed here,
+    plus the supplied common baseline and human decisions. The full index is navigation;
+    indexed-only task/document bodies and other packets have not been reviewed and
+    their absence is not a defect. Whole-graph conclusions use only the frozen task_graph
+    and structural_findings, not unseen task acceptance criteria. Historical checkout/experiment
+    SHAs in prose do not replace the frozen current_repository.commit_sha 777d1ce2dc0f3285496b0e84e71b0700816030ec.
+  source_parts:
+  - part-003
+- reason: future_runtime
+  message: Actual implementation/component/SQL/protocol/packaging results, integration
+    browser e2e, Live model generation/dialogue and activated A/B plans, consent-gated
+    actual test MCP payments/refunds, and post-deploy Helm/public HTTPS/PVC observations
+    remain future evidence. Loki collection/search applies only when an existing target
+    is available. Prepared scenarios, historical experiments and synthetic fixtures
+    do not prove Live success. Final published images and registry digests belong
+    to pipeline build; rollout belongs to deploy, with mandatory public acceptance
+    afterward. These are not S4/S5 code-completion conditions. The early real Q1/R04
+    check before T16 remains mandatory and pending as recorded in prerequisites.
+  source_parts:
+  - part-003
+- reason: not_requested
+  message: This assignment is frozen-document alignment review, not application implementation
+    or operational verification. No application checks, provider probes, builds, publication
+    or deployment were executed; no frozen input was edited. Only the prescribed alignment-part.yaml
+    is written. The explicit single-output restriction takes precedence over generic
+    HANDOFF.md and question-file instructions.
+  source_parts:
+  - part-003
+- reason: outside_packet
+  message: Coverage comprises only the 60 supplied unit bodies and 117 supplied relations
+    listed in this report, compared with the common baseline and human decisions.
+    The broader unit/relation index provides navigation, not reviewed content; other
+    reviewers own the remaining packets. Graph conclusions use the frozen baseline
+    task_graph and structural_findings, without certifying unseen task bodies or coverage
+    mappings. Historical checkout/experiment SHAs in prose do not replace current_repository.commit_sha
+    777d1ce2dc0f3285496b0e84e71b0700816030ec.
+  source_parts:
+  - part-004
+- reason: future_runtime
+  message: Implementation/component/SQL/protocol/packaging results, integration browser
+    e2e, Live model generation/dialogue and activated A/B plans, consent-gated actual
+    test MCP payments/external refunds, and post-deploy Helm/public HTTPS/PVC observations
+    remain future evidence. Existing-Loki collection/search applies only when available;
+    safe stdout remains required. Prepared scenarios, historical experiments and synthetic
+    fixtures do not establish a Live pass. Pipeline build owns final build/push/real
+    registry manifest digests and deployment derivatives; deploy owns rollout. Publication,
+    rollout and public HTTPS are later obligations rather than S4/S5 code-completion
+    conditions. The early real Q1/R04 prerequisite before T16 remains mandatory and
+    pending.
+  source_parts:
+  - part-004
+- reason: not_requested
+  message: This task reviews frozen planning evidence; it does not implement the application
+    or execute provider probes, application checks, builds, publication or deployment.
+    Only the prescribed alignment-part.yaml is written. The specific single-output/owned-path
+    restriction takes precedence over generic instructions to write HANDOFF.md or
+    question files. No input document is edited, and no new approval gate is introduced.
+  source_parts:
+  - part-004
+- reason: outside_packet
+  message: Coverage is limited to the 116 supplied unit bodies and their comparison
+    with the common baseline and human decisions. relations is empty; relation_index
+    and the broader unit index provide navigation, not reviewed relation or unit bodies.
+    Other packets are assigned to other reviewers. DAG conclusions use only the frozen
+    baseline task_graph and structural_findings; detailed task criteria, coverage
+    mappings and wire schemas are not certified here. Historical checkout a150d05960fbec6a28531445b19ea9df2d4c3f4b
+    and experiment fa0422e3278e9a02dc1fe5ec4b44b4127f707c52 in prose do not replace
+    the reviewed repository identity 777d1ce2dc0f3285496b0e84e71b0700816030ec.
+  source_parts:
+  - part-005
+- reason: future_runtime
+  message: Application implementation, component/SQL/protocol checks, local image
+    and packaging runs, experiment audit T06, integration browser e2e, Live model
+    compatibility/generation/dialogue and activated A/B plans, actual consent-gated
+    MCP payments/refunds, registry digests and post-deploy Helm/public HTTPS/PVC observations
+    remain future evidence. Existing-Loki checks apply when available. Scenario descriptions,
+    synthetic fixtures, historical experiments and readiness are not proof of those
+    results. Published images, rollout and public HTTPS are later obligations rather
+    than code-completion conditions; the early Q1/R04 payment check remains the explicit
+    exception before T16.
+  source_parts:
+  - part-005
+- reason: not_requested
+  message: This assignment is a frozen planning review, not application implementation
+    or execution of provider probes, builds, publication or deployment. Only the prescribed
+    alignment-part.yaml is written; the specific single-output and owned-path restriction
+    precludes generic HANDOFF.md and question-file writes. No source document is edited
+    or new approval gate introduced.
+  source_parts:
+  - part-005
+- reason: outside_packet
+  message: Review covers the 35 supplied unit bodies and their comparison with the
+    common baseline/human decisions. The supplied relations array is empty, so reviewed_relations
+    is empty; relation_index and the broader unit index are navigation, not additional
+    reviewed bodies. Detailed task ACs, wire schemas and other documents are assigned
+    elsewhere. In particular, SPEC Alignment handoff assertions of cross-document
+    corrections are compared here with the supplied PLAN/baseline, without certifying
+    unseen task/contract contents. The experiment SHA in PLAN section 1 is historical
+    and does not replace current_repository 777d1ce2dc0f3285496b0e84e71b0700816030ec.
+  source_parts:
+  - part-006
+- reason: future_runtime
+  message: PostgreSQL constraints/locks/fencing, provider guarantees, experiment audit
+    T06, local builds/role runs/recovery, TLS runner behavior, integration browser
+    e2e, Live model generation/dialogue and A/B activation, product payment/refund
+    flows and post-deploy Helm/HTTPS/PVC acceptance remain future observations. Existing-Loki
+    checks apply when available. Coverage entries and scenario descriptions are obligations,
+    not runtime passes. Final registry digests belong to pipeline build, deployment
+    to deploy; published images, rollout and public HTTPS are not S4/S5 completion
+    prerequisites. The mandatory early T03 check is separately recorded as pending.
+  source_parts:
+  - part-006
+- reason: not_requested
+  message: This assignment requests frozen alignment analysis only. It does not authorize
+    implementation, input repairs, execution of embedded commands, external probes,
+    publication or deployment. The specific instruction to write only the owned alignment-part.yaml
+    takes precedence over generic HANDOFF.md/question-file maintenance; no additional
+    files are written.
+  source_parts:
+  - part-006
+
