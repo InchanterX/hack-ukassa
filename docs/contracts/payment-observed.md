@@ -13,7 +13,7 @@ component tests, checksums and screenshots cannot satisfy that prerequisite.
 
 ## Available implementation
 
-Implementation revision: `b40c11f8a5b4ff502780a63ccdd9090ba4c35fee`.
+Implementation revision: `763cb802c02313ef42e24c33281be4ad8d6f94ca`.
 
 - `scripts/payment-probe/probe.mjs` supports an operator-run or authorized-runner
   capture using an explicit HTTPS/test profile and private scoped credential
@@ -37,6 +37,14 @@ Implementation revision: `b40c11f8a5b4ff502780a63ccdd9090ba4c35fee`.
   refund's ID/payment link/Money/status preserved in the actual result. An
   operator summary alone is insufficient. References can address decoded fields
   inside original MCP text JSON without replacing the original envelope.
+  Create evidence now links the request key and `inputCorrelation` to the
+  returned correlation/ID/Money/status of the same successful `create_payment`.
+  Repeat evidence requires distinct ordered calls with identical arguments and
+  a returned original identity from the original create or its mapped recovery
+  before replay. A single repeated result or detached summary cannot establish
+  both identities. Recovery must follow its correlated lost create; changed
+  arguments, keys and zero-network conflict outcomes must share actual source
+  events. Duplicated roles and partial argument objects are rejected.
   Status ID/correlation/Money/status must likewise share one successful result
   of the mapped reconcile tool, with unique role references. Recovery ID and
   correlation must share a successful read of that same mapped tool. Detached
@@ -84,7 +92,7 @@ from session, dialogue or reservation settings.
 | Required observation | Actual result | Specific missing artifact |
 | --- | --- | --- |
 | Real test MCP discovery/create | not_verified | Trusted-receipt bundle with complete tools/list schema and successful tools/call create_payment input/result. |
-| Stable correlation and idempotent repeat | not_verified | Same key/correlation/payment-ID traces plus independently sourced effect counts before/after repeat. Equal Money alone is insufficient. |
+| Stable correlation and idempotent repeat | not_verified | Two distinct ordered create calls with identical whole arguments, original/repeated returned identity (or original mapped recovery before replay), and independently sourced effect counts before/after repeat. Equal Money alone is insufficient. |
 | Lost response and recovery | not_verified | Recorded loss boundary, unknown application result, authenticated lookup of the same attempt, and one effect after recovery/replay. |
 | SDK/transport/proxy retry boundaries | not_verified | Real transport request counts and proxy retry policy/observations. Local retry blocking and SDK configuration do not prove upstream behavior. |
 | Same key with changed arguments | local regression passed; provider behavior not_verified | Probe/adapter reject changed local input before I/O. Still need external observed behavior documented independently. |
