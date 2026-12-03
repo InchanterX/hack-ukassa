@@ -85,6 +85,6 @@ export function validatePaymentSnapshot(snapshot: PaymentSnapshot, attempt: Paym
   if (!snapshot.verification || !['authenticated_read', 'authenticated_callback'].includes(snapshot.verification.method) ||
       !/^sha256:[a-f0-9]{64}#[A-Za-z0-9_.:-]+$/.test(snapshot.verification.evidenceRef)) invalid();
   if (snapshot.paymentUrl !== undefined) httpsUrl(snapshot.paymentUrl, options.paymentHosts);
-  if (snapshot.expiresAt !== undefined && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(snapshot.expiresAt) || !Number.isFinite(Date.parse(snapshot.expiresAt)))) invalid();
+  if (snapshot.expiresAt !== undefined && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(snapshot.expiresAt) || (!Number.isFinite(Date.parse(snapshot.expiresAt)) || new Date(snapshot.expiresAt).toISOString().slice(0, 19) !== snapshot.expiresAt.slice(0, 19)))) invalid();
   return structuredClone(snapshot);
 }

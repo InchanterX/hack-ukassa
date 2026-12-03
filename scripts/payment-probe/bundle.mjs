@@ -6,7 +6,7 @@ export const probeVersion = '1.0.0';
 export const sha256 = value => createHash('sha256').update(value).digest('hex');
 const fail = message => { throw new Error(message); };
 const text = value => typeof value === 'string' && value.length > 0 && value.length <= 512;
-const date = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(value) && Number.isFinite(Date.parse(value));
+const date = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 19) === value.slice(0, 19);
 export async function writeBundle(directory, metadata, files, secrets = []) {
   const entries = {};
   for (const [name, value] of Object.entries(files)) {
@@ -73,11 +73,13 @@ export async function inspectBundle(directory, receipt) {
   }
   const lists = trace.filter(event => event.layer === 'sdk' && event.method === 'tools/list' && event.outcome === 'result' && Array.isArray(event.result?.tools));
   require(lists.length > 0, 'missing real MCP tools/list result');
+  require(lists.some(event => !event.result.nextCursor), 'incomplete tools/list pagination');
+  for (const list of lists) require(trace.some(event => event.layer === 'http' && event.callId === list.id && event.rpc?.method === 'tools/list'), 'missing correlated SDK/HTTP list trace');
   require(lists.some(event => event.result.tools.some(tool => tool.name === 'create_payment' && tool.inputSchema?.type === 'object')), 'create_payment absent from observed schema');
   const calls = trace.filter(event => event.layer === 'sdk' && event.method === 'tools/call');
   require(calls.some(event => event.params?.name === 'create_payment' && event.outcome === 'result' && !event.result?.isError), 'missing successful tools/call create_payment');
   for (const call of calls) {
-    require(lists.some(list => list.result.tools.some(tool => tool.name === call.params?.name)), 'call tool missing from observed tools/list');
+    require(lists.some(list => Date.parse(list.time) <= Date.parse(call.time) && list.result.tools.some(tool => tool.name === call.params?.name)), 'call tool missing from prior observed tools/list');
     if (call.outcome === 'local_conflict') {
       require(call.networkRequests === 0 && !trace.some(event => event.layer === 'http' && event.callId === call.id), 'changed args reached network');
     } else {

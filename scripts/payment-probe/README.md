@@ -1,0 +1,167 @@
+# Real payment MCP evidence
+
+T03 is open and T16 checkout is blocked. No external bundle, endpoint, authorized
+network runner, permitted test store/profile or scoped credential mount was
+provided. Application Kubernetes Secrets are not an authoring credential source.
+These scripts prepare capture/ingestion; they do not prove a provider contract.
+
+Use the existing operator artifact/attachment channel, or an already authorized
+network runner. No new approval flow or alternate payment route is introduced.
+Run with Node 24 and the repository's locked dependencies (`npm ci`). The probe
+uses the pinned `@modelcontextprotocol/sdk` Streamable HTTP client. Other actual
+transports/authentication mechanisms require an observed change to this probe;
+there is no direct API or fixture fallback.
+
+## Operator runner
+
+Keep profile, secret, capture and review directories outside the checkout. Use a
+clean committed checkout so `sourceRevision` identifies the probe source. The
+operator's private profile JSON must contain:
+
+| Field | Required meaning |
+| --- | --- |
+| `endpoint` | Explicit authorized HTTPS MCP endpoint, no credentials/query/fragment. Never published. |
+| `endpointLabel` | Nonsecret service label, no URL or credentials. |
+| `profile` | `{mode:"test", id:<permitted profile>, storeId:<test store>}`. The label alone is not proof that credentials are test-scoped. |
+| `origin` | `{kind:"operator-run" or "authorized-runner", runnerId, authorizationRef}`. Reference existing runner/operator authorization, never its secret. |
+| `proxyPolicyRef` | Artifact documenting actual proxy retries, timeouts, redirects and boundaries. A label alone is not proof. |
+| `authorizedTools` | Exact explicitly authorized tool names, including `create_payment` and actual observed read/refund tools. No automatic execution from tool descriptions. |
+| `timeoutMs` | Integer 100–60000 per request; at most 50 explicit steps. |
+| `steps` | Operator-authored calls described below. An empty array captures discovery only, which is incomplete evidence. |
+
+A step has `id` (unique lowercase letters/digits/hyphens), `tool`, exact
+`arguments`, and an optional public `scenario` label. Every `create_payment`
+step must provide `binding:{keyPointer,correlationPointer}`: JSON pointers into
+the **actual** arguments identifying the stable key and correlation. No external
+argument names, metadata, idempotency headers or signature scheme are assumed.
+Use the actual tools/list schema. The probe refuses calls absent from that list.
+Changed arguments under the same key produce `local_conflict` before network;
+identical repetitions occur only as separate explicit operator steps.
+
+The supported credential file is a regular nonsymlink private file (0600 or
+0400), containing only `{"bearerToken": <scoped runtime value>}`. Its value is
+read in-process, never passed in arguments or exported. Mount it read-only via
+the authorized runner's secret mechanism. Supply a test-store/tool-scoped grant;
+no cluster/Secret lookup occurs. If actual MCP auth differs, supply its contract
+and adapt the probe within scope; do not broaden credentials or guess headers.
+
+```sh
+node scripts/payment-probe/probe.mjs /run/payment/profile.json /run/secrets/payment-probe.json /run/payment/capture
+```
+
+The native fetch wrapper restricts requests to the configured endpoint, forces
+`redirect:error`, bounds each request, records JSON-RPC requests/HTTP outcomes,
+and blocks any second SDK tools/call POST under one step. SDK SSE reconnection
+has `maxRetries:0`; OAuth retry is not configured. This is a local boundary,
+not proof about upstream SDK/proxy/provider guarantees. The recorded boundary
+must be compared with the authorized runner's proxy/provider traces.
+
+To inject a lost response, set `fault:"drop-response"` on an explicit create
+step. After receiving HTTP headers the probe discards the response and throws;
+it does not decode or trust that result. The application outcome is `unknown`.
+Subsequent explicit authenticated read/recovery and repeat steps must demonstrate
+one actual effect via independent provider/MCP ledger evidence. A discarded HTTP
+200, a repeated equal amount, or a single returned ID is insufficient. No
+automatic recovery tool or additional create is selected by the script.
+
+A completed capture contains `trace.json` and a SHA-256 manifest. The probe
+suppresses raw failures; failed setup/transport is exit 2, never proof of absence
+of an effect. If a capture cannot be sealed, preserve private runner diagnostics
+in the operator environment and supply a separately redacted failure artifact.
+
+## Supplement and seal observations
+
+Supply a separate redacted review directory with `trace.json` (additional real
+provider effect-count, proxy, callback and reservation observations),
+`observations.json`, and `mapping.json`. Supplementary events use unique IDs,
+UTC `time`, a descriptive `layer`, a nonsecret source/artifact reference and the
+actual redacted source result. Keep the underlying artifact in the trusted
+channel; normalized self-assertions do not prove provider behavior.
+
+Each observations property has:
+
+```json
+{
+  "outcome": "observed",
+  "explanation": "Describe what the referenced real observation establishes and its limits",
+  "refs": [{"role": "role below", "eventId": "actual-trace-event", "pointer": "/result/actual-field", "value": "exact referenced value"}]
+}
+```
+
+These roles are **local evidence vocabulary**, never assumed MCP wire fields.
+Pointers must match actual schema/input/result/trace values. Embedded MCP text
+JSON remains a redacted string; point to that string or attach its decoded,
+source-linked record, preserving the original and its reference.
+
+| Property | Required referenced roles |
+| --- | --- |
+| `correlation` | `key`, `correlation`, `providerPaymentId`, `money`, `status` |
+| `idempotency` | `originalKey`, `repeatedKey`, `originalProviderId`, `repeatedProviderId`, `effectsBefore`, `effectsAfter` |
+| `changed-args` | `originalArgs`, `changedArgs`, `outcome`, `networkRequests` |
+| `lost-response` | `lostOutcome`, `recoveredKey`, `recoveredCorrelation`, `recoveredProviderId`, `effectsBefore`, `effectsAfter` |
+| `retry-boundaries` | `proxyPolicyRef` |
+| `status` | `providerPaymentId`, `correlation`, `money`, `status`, `authentication` |
+| `refunds` | `partialRefundId`, `fullRefundId`, `partialMoney`, `fullMoney`, `status`, `completeness`, `pagination`, `missedNotificationRecovery`, `authentication` |
+| `callback-authenticity` | `genuineOutcome`, `fakeOutcome`, `mismatchedOutcome`, `authentication` |
+| `payment-expiry` | `paymentExpiresAt`, `reservationExpiresAt` |
+
+Effect counts are independently observed counts for the same attempt/key before
+the original create and after repetition/recovery; their difference must be one.
+Read traces must show correlation and exact Money, not an amount-based search.
+Refund evidence must include external partial/full results, pagination exhaustion
+and recovery after a missed callback. Refund creation is not exposed by this
+probe or the buyer adapter. Use operator-supported external test operations.
+Callback traces must show valid verification (or authenticated-read wakeup),
+forged payload rejection/wakeup with no snapshot, and mismatched ID/Money rejection.
+Payment expiry must originate in the provider and be observed separately from
+the store reservation deadline; it must never be copied from session/reserve TTL.
+
+`mapping.json` has `create`, `reconcile`, `refunds`, `verifyNotification` entries.
+Each entry records actual `tool`, `authenticationEvidence` (artifact reference),
+and `fields` keyed by normalized capability, each `{eventId,pointer}`. Callback
+mapping may identify the actual authenticated-read tool if callbacks are wakeups;
+a native signature contract requires actual verification traces and an extension
+to the mapping checker if it uses no tool. Nothing assumes direct API metadata,
+headers, signatures, decimal conversions or refund completeness.
+
+```sh
+node scripts/payment-probe/seal.mjs /run/payment/capture /run/payment/review /run/payment/bundle
+```
+
+Sealing verifies the original trace hash and redacted supplementary files,
+recomputes SHA-256 for every file, and preserves source/probe/SDK/transport/profile.
+It does not manufacture observations. Review all redaction before attachment:
+credentials, cookies, signatures, token fields and full URL paths/queries are
+removed; stable IDs/keys, exact Money/currency/status and nonsecret URL hosts
+remain. Arbitrary unknown secrets in free text still require operator review.
+Secret overlap with a protected correlation field fails capture instead of
+silently destroying the correlation.
+
+## Attachment ingestion and provenance
+
+Transmit the final directory through the normal Orchestra attachment/artifact
+mechanism. The trusted receiver supplies a **separate** receipt with
+`manifestSha256`, `profileId`, `runnerId`, `artifactRef` and
+`channel:"orchestra-attachment"` or `"authorized-runner-artifact"`. These values
+must come from that channel, not an untrusted file inside the bundle. This is a
+trust boundary, not a cryptographic signature scheme. The current CLI accepts
+that trusted receipt file; it cannot authenticate an attachment service itself.
+
+```sh
+node scripts/payment-probe/ingest.mjs /run/payment/bundle /run/payment/trusted-receipt.json
+```
+
+Exit 2 means invalid/incomplete evidence. Exit 0 means only
+`complete_for_mapping_review`, always `checkout:false`. Ingestion checks receipt
+binding, metadata, exact file inventory/hashes, safe regular filenames/files,
+size limits, redaction, real MCP list/call structure, referenced values, repeated
+identity, one-effect counts, loss boundary, changed-args rejection, retry counts,
+status/refund/callback/expiry coverage and mapping references. It cannot prove
+that an untrusted report is live merely because its hashes agree. An operator
+must supply real authenticated traces and their trusted provenance; ordinary
+contract review then binds those observations in `payment-observed.md` and the
+adapter. The script never switches capabilities or writes a verified flag.
+
+No supplied evidence means T03 stays open, T16 blocked and financial ACs remain
+unverified. Sessions, integration, orders, UI, outbox, fixtures, packaging and T24
+preparation continue independently.
