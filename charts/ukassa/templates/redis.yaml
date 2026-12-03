@@ -18,7 +18,7 @@ spec:
       containers:
         - name: redis
           image: {{ .Values.redis.image | quote }}
-          command: [sh, -c, 'exec redis-server --requirepass "$REDIS_PASSWORD"']
+          command: [sh, -c, 'printf "requirepass %s\n" "$REDIS_PASSWORD" | exec redis-server -']
           env:
             - name: REDIS_PASSWORD
               valueFrom: {secretKeyRef: {name: {{ .Values.redis.secret }}, key: password}}

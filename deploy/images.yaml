@@ -6,4 +6,4 @@ images:
   - {role: redis, ref: 'redis:7.4.5-alpine'}
   - {role: proxy, ref: 'caddy:2.10.2-alpine'}
   - {role: e2e, ref: 'mcr.microsoft.com/playwright:v1.57.0-noble'}
-  - {role: renderer, ref: 'alpine/helm:3.19.2'}
+  - {role: renderer, ref: 'alpine/helm:3.17.3'}
