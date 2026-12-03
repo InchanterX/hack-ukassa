@@ -58,7 +58,8 @@ TypeScript, Node.js 24 LTS, Fastify, React/Vite; npm workspaces `server`, `web`,
 `dev/fixtures`, один корневой package-lock.json. Точные совместимые patch versions
 и upstream image refs закрепляются в scaffold/implementation. Финальные
 app/fixtures registry digests выдаёт штатный build-блок; до него используются
-явные локальные source-revision refs, без фиктивных digest. Одна non-root production image обслуживает UI/API/MCP на 8080;
+явные локальные source-revision refs, без фиктивных digest. Одна non-root
+production image обслуживает UI/API/MCP на 8080;
 worker работает в каждой replica этого модульного монолита. PostgreSQL 17 —
 источник истины; Redis 7.4 — допускающий потерю кеш и distributed limiter.
 
@@ -250,7 +251,8 @@ T2 — обычную реализацию остальных задач; T3 —
 project_id `ukassa`; `coverage.yaml` имеет вид `{coverage: {R01: [T01, ...]}}`.
 Зависимости новые, локальные этому DAG; параллельные owned_files не пересекаются.
 context_refs каждой задачи называют раздел SPEC и конкретный контракт.
-Каталожные knowledge/skill refs не выбраны оператором и автоматически не добавлены.
+В task context сохранены только выбранные оператором architecture-patterns@2
+и codebase-design@1; автоматически выбранных knowledge/skill refs нет.
 Оценки — предварительные минуты работы, не обещание срока.
 
 Непустой `defaults.e2e` — объект CheckCommand с командой:
@@ -320,9 +322,23 @@ authoring-раунда в R36/constraints не становятся требов
 Шесть групп: Helm/HTTPS/права; два OpenAPI/Live/MCP; диалог/резерв/согласие/
 реальная оплата/событие; повторы/unknown/цены/отказы/reload; возвраты/restart/
 Redis; условный UI/отказ режимов/stdout/Loki. Отсутствие runtime evidence
-означает `not_verified/blocked`, не pass. Авторинг проверяет строгий TasksFile,
-циклы/ownership, coverage, ссылки и wire schemas; итог этих проверок фиксируется
-после исполнения. Приложение, Docker/Helm, Live и tests/e2e здесь не запускались.
+означает `not_verified/blocked`, не pass.
+
+### Authoring validation
+
+В этом раунде `orchestra_contracts.tasks_dag.load_tasks_file(strict=True)`
+проверил 24 задачи, локальность зависимостей/циклы, параллельное ownership и
+shared files. Отдельно проверены точное покрытие R01–R36, task/context refs и
+SPEC anchors, только выбранные catalog refs, стадии S4/S5, непустой e2e
+интерфейс и доступность независимых задач/T24 при открытом T03.
+JSON Schema Draft202012Validator (jsonschema 4.24.1) проверил обе схемы;
+openapi-spec-validator 0.8.0 — OpenAPI 3.1 с внешними schema references.
+Положительные/отрицательные примеры проверили Money/prepare/quantity/refund
+linkage, конечные DSL expressions, исходный operation key и двухшаговый B plan.
+Семантические route/reference ordering/currency/overflow и runtime guarantees
+остаются проверками будущих T04/T06/T08. Изменённые tracked paths ограничены
+owned файлами, git diff --check проходит. Приложение, Docker/Helm, Live и
+tests/e2e здесь не запускались.
 
 ## Limits and evidence gaps
 
@@ -355,6 +371,8 @@ deploy — deployment. Без внешнего evidence результат block
 Изменения разрешены только SPEC/contracts/tasks/coverage; PLAN.md/solution.yaml
 уже задают целевые границы, их исторический список остаточных расхождений
 описывает состояние до этой коррекции и не является новым заданием на код.
+Владелец PLAN/solution должен обновить этот исторический список при штатном
+alignment; текущая задача не имеет ownership этих файлов.
 Для штатного alignment/человеческого Gate Conductor остаются внешние evidence:
 достаточный операторский MCP bundle/runner до checkout (блокирующий R04),
 полный аудит экспериментальных исходников T06, Live модель/планы A/B и
