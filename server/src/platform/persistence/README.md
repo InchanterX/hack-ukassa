@@ -36,12 +36,13 @@ Durable principal rows outlive guest credentials/conversations. Only dialogue-ow
 
 Currency exponents are deliberately explicit: RUB/USD/EUR=2, JPY=0, KWD=3. Add a migration and registry entry together to support another currency. JSON Money contains nonnegative integer **strings**; PostgreSQL int8 remains the pg driver's default string, with no global numeric parser. External IDs are opaque text. A confirmed total may include fulfillment; only an explicit store charges breakdown allows a derived total equality check.
 
-Run the repository checks with PostgreSQL available on the check network:
+Run the repository checks directly:
 
 ```sh
-docker compose -p ukassa-check up -d postgres
 sh scripts/checks/run.sh validate
 sh scripts/checks/run.sh component
 ```
 
-`postgres.test.ts` uses real independent connections and unique temporary schemas, then drops only those schemas. It fails explicitly if PostgreSQL is unavailable; it never silently skips. It accepts `PERSISTENCE_TEST_DATABASE_URL` / `DATABASE_URL` when invoked directly in another authorized runner. The existing `run.sh` does not forward these variables and starts checks with `--no-deps`, so compose PostgreSQL must already be running. Tests added after implementation cover clean/upgrade/repeat migration, real transient-handshake retry, failed DDL/marker rollback, lock waits, A/B barrier race and independent order progress, scope denial/composite FK, consent/revalidation, intent/step fencing, late A settlement, injected rollback, refund race/cap, leases/outcomes and non-cascading cleanup. Reopening connections is tested; physical PostgreSQL/PVC restart and Redis flush belong to integration verification.
+`postgres.test.ts` uses real independent connections and unique temporary schemas, then drops only those schemas. It accepts `PERSISTENCE_TEST_DATABASE_URL` / `DATABASE_URL` when invoked directly; an unavailable explicitly configured database fails without fallback. With no explicit URL it first tries compose PostgreSQL. Because `run.sh` starts checks with `--no-deps`, an unavailable compose database starts an isolated PostgreSQL 17 cluster on loopback in a temporary directory instead. In the disposable root Alpine check container, missing binaries are installed from the Alpine `postgresql17` package (repository network access required). Other runners need PostgreSQL 17 binaries or an explicit URL. The temporary server runs without root privileges, is stopped at teardown, and its directory is removed; shared databases/volumes are never stopped or removed. Setup failures remain failures, with no silent skip or substitute database.
+
+Tests added after implementation cover clean/upgrade/repeat migration, real transient-handshake retry, failed DDL/marker rollback, lock waits, A/B barrier race and independent order progress, scope denial/composite FK, consent/revalidation, intent/step fencing, late A settlement, injected rollback, refund race/cap, leases/outcomes and non-cascading cleanup. Reopening connections is tested; physical PostgreSQL/PVC restart and Redis flush belong to integration verification.
