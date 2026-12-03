@@ -24,11 +24,11 @@ function local(signal: AbortSignal, deadline: Date): void {
   if (signal.aborted) throw new ModelError('canceled');
 }
 /** Bound waiting even if a provider/tool ignores abort. Its durable intent remains recoverable. */
-async function bounded<T>(work: Promise<T>, signal: AbortSignal, deadline: Date): Promise<T> {
+async function bounded<T>(work: () => Promise<T>, signal: AbortSignal, deadline: Date): Promise<T> {
   local(signal, deadline);
   let rejectAbort: (() => void) | undefined;
   try {
-    return await Promise.race([work, new Promise<never>((_, reject) => {
+    return await Promise.race([Promise.resolve().then(() => { local(signal, deadline); return work(); }), new Promise<never>((_, reject) => {
       rejectAbort = () => reject(new ModelError(Date.now() >= deadline.getTime() ? 'time_limit' : 'canceled'));
       signal.addEventListener('abort', rejectAbort, { once: true });
       if (signal.aborted) rejectAbort();
@@ -72,7 +72,7 @@ export class ModelService {
         await checkpoint(true);
         const reservation = await this.budget.reserve(owner, run, prepared.inputTokens, prepared.outputTokens);
         await checkpoint();
-        const completion = await bounded(this.client.send(prepared, controller.signal), controller.signal, run.deadline);
+        const completion = await bounded(() => this.client.send(prepared, controller.signal), controller.signal, run.deadline);
         await this.budget.settle(owner, run, reservation, completion.usage);
         if (completion.usage && (completion.usage.input > reservation.input || completion.usage.output > reservation.output)) throw new ModelError('model_output_limit');
         await checkpoint();
@@ -87,7 +87,7 @@ export class ModelService {
           await checkpoint(true);
           const tool = request.tools!.find(tool => tool.name === call.function.name)!;
           let outcome: ToolOutcome;
-          try { outcome = await bounded(tool.execute(args, { signal: controller.signal, beforeEffect: () => checkpoint() }), controller.signal, run.deadline); }
+          try { outcome = await bounded(() => tool.execute(args, { signal: controller.signal, beforeEffect: () => checkpoint() }), controller.signal, run.deadline); }
           catch (error) {
             if (controller.signal.aborted || error instanceof ModelError) throw error;
             throw new ModelError('tool_failed');

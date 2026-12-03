@@ -1,7 +1,7 @@
 import { ModelError } from './errors.js';
 export interface ToolCall { id: string; type: 'function'; function: { name: string; arguments: string } }
 export interface Message { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | null; tool_calls?: ToolCall[]; tool_call_id?: string }
-const sensitive = /^(authorization|proxy.authorization|cookie|set.cookie|password|secret|api.?key|access.?token|refresh.?token|credential|headers|session.?id|principal.?id|store.?authorization)$/i;
+const sensitive = /(?:authorization|cookie|password|secret|api.?key|token|credential|headers)|^(session.?id|principal.?id)$/i;
 /** Defense in depth. Callers must still project normalized data, never pass raw request/HTTP objects. */
 export class MessageBoundary {
   private readonly secrets: string[];
@@ -12,7 +12,8 @@ export class MessageBoundary {
   text(value: string): string {
     let clean = value;
     for (const secret of this.secrets) clean = clean.split(secret).join('[REDACTED]');
-    return clean.replace(/\b[gom]_[A-Za-z0-9_-]{43}\b/g, '[REDACTED]')
+    return clean.replace(/"(?:authorization|cookie|set-cookie|api[_-]?key|password|secret|(?:access_|refresh_)?token)"\s*:\s*"(?:\\.|[^"\\])*"/gi, '"redacted":"[REDACTED]"')
+      .replace(/\b[gom]_[A-Za-z0-9_-]{43}\b/g, '[REDACTED]')
       .replace(/\bBearer\s+[^\s";,}]+/gi, 'Bearer [REDACTED]')
       .replace(/(?:__Host-ukassa-[a-z]+|authorization|set-cookie|cookie|api[_-]?key|password|secret|access_token)\s*[:=]\s*[^\r\n]+/gi, '[REDACTED]');
   }
@@ -27,7 +28,13 @@ export class MessageBoundary {
   messages(messages: readonly Message[]): Message[] {
     return messages.map(message => {
       if (!['system', 'user', 'assistant', 'tool'].includes(message.role) || (message.content !== null && typeof message.content !== 'string')) throw new ModelError('invalid_request');
-      const clean: Message = { role: message.role, content: message.content === null ? null : this.text(message.content) };
+      let content = message.content === null ? null : this.text(message.content);
+      if (message.content !== null && /^\s*[\[{]/.test(message.content)) {
+        let parsed: unknown;
+        try { parsed = JSON.parse(message.content); } catch { /* Plain untrusted text remains text. */ }
+        if (parsed !== undefined) content = JSON.stringify(this.data(parsed));
+      }
+      const clean: Message = { role: message.role, content };
       if (message.role === 'tool') {
         if (!message.tool_call_id) throw new ModelError('invalid_request');
         clean.tool_call_id = this.text(message.tool_call_id);
