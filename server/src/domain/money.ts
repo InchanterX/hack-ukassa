@@ -47,7 +47,7 @@ export class Money {
     if (this.currency !== other.currency) throw new DomainError('currency_mismatch');
   }
 }
-export interface MoneyLine { quantity: number; unit_price: MoneyJSON; line_total: MoneyJSON; product_id: string; variant_id?: string }
+export interface MoneyLine { name: string; quantity: number; unit_price: MoneyJSON; line_total: MoneyJSON; product_id: string; variant_id?: string }
 /** No coercion, trimming, case folding, UUID parsing or numeric conversion of upstream IDs. */
 export function externalId(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0) throw new DomainError('state_conflict');

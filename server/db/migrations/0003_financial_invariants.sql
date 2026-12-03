@@ -11,6 +11,7 @@ DECLARE line jsonb; price numeric; quantity numeric; line_sum numeric := 0; char
 BEGIN
   FOR line IN SELECT * FROM jsonb_array_elements(NEW.lines) LOOP
     IF jsonb_typeof(line->'product_id') IS DISTINCT FROM 'string' OR length(line->>'product_id')=0
+      OR jsonb_typeof(line->'name') IS DISTINCT FROM 'string' OR length(line->>'name')=0
       OR (line ? 'variant_id' AND (jsonb_typeof(line->'variant_id') IS DISTINCT FROM 'string' OR length(line->>'variant_id')=0))
       OR jsonb_typeof(line->'quantity') IS DISTINCT FROM 'number' OR (line->>'quantity') !~ '^[1-9][0-9]*$'
       OR jsonb_typeof(line->'unit_price'->'minor') IS DISTINCT FROM 'string'
