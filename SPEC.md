@@ -300,7 +300,7 @@ T2 — обычную реализацию остальных задач; T3 —
 
 ## Verification
 
-`tasks.yaml` строго соответствует установленному `TasksFile` version 1,
+`tasks.yaml` сохраняет supplied структуру `TasksFile` version 1,
 project_id `ukassa`; `coverage.yaml` имеет вид `{coverage: {R01: [T01, ...]}}`.
 Зависимости новые, локальные этому DAG; параллельные owned_files не пересекаются.
 context_refs каждой задачи называют раздел SPEC и конкретный контракт.
@@ -379,18 +379,27 @@ Redis; условный UI/отказ режимов/stdout/Loki. Отсутст
 
 ### Authoring validation
 
-В этом раунде `orchestra_contracts.tasks_dag.load_tasks_file(strict=True)`
-проверил 24 задачи, локальность зависимостей/циклы, параллельное ownership и
-shared files. Отдельно проверены точное покрытие R01–R36, task/context refs и
-SPEC anchors, только выбранные catalog refs, стадии S4/S5, непустой e2e
-интерфейс и доступность независимых задач/T24 при открытом T03.
-JSON Schema Draft202012Validator (jsonschema 4.24.1) проверил обе схемы;
-openapi-spec-validator 0.8.0 — OpenAPI 3.1 с внешними schema references.
-Положительные/отрицательные примеры проверили Money/prepare/quantity/refund
-linkage, конечные DSL expressions, исходный operation key и двухшаговый B plan.
-Семантические route/reference ordering/currency/overflow и runtime guarantees
-остаются проверками будущих T04/T06/T08. Изменённые tracked paths ограничены
-owned файлами, git diff --check проходит. Приложение, Docker/Helm, Live и
+Текущая проверка документов: YAML с отклонением повторных ключей; version 1 /
+project_id ukassa, обязательные task fields, положительные estimates, refs,
+полное покрытие R01–R36 и существующие task IDs. Локальный DAG пересчитан по
+текущим producer/consumer связям и последовательному ownership T01→T02→T22→T23;
+проверены циклы, transitive prerequisites и все пары параллельных owned globs.
+Q1 блокирует T16/T17/T18/T21/T23; независимые задачи и T24 достижимы без T03.
+Стадии только S4/S5, каталожные refs только operator-selected, execution states
+не перенесены. E2e interface непустой, packaging checks явно заданы T22/T23.
+
+Обе JSON Schema проверяются Draft202012Validator, OpenAPI 3.1 —
+openapi-spec-validator с локальными внешними refs. Положительные/отрицательные
+примеры проверяют Money, event logical/version IDs, все сочетания payment
+outcome, отдельный RefundAck, EventOperation outputs, одноразовый response token
+и writeOnly request password, current B/paid A browser state. Alias equality,
+FK/locks/revision/fencing и real provider guarantees требуют runtime проверок
+T04/T06/T08/T12/T15–T21, JSON Schema сама их не доказывает.
+
+`orchestra_contracts` в текущей среде отсутствует; исторический вызов его
+strict loader не объявляется повторённым. Проверка supplied структуры/DAG
+выполнена отдельными явными assertions. Изменённые tracked paths ограничены
+owned файлами; git diff --check проходит. Приложение, Docker/Helm, Live и
 tests/e2e здесь не запускались.
 
 ## Limits and evidence gaps
@@ -416,19 +425,42 @@ deploy — deployment. Без внешнего evidence результат block
 каталога, SaaS tenant-management, создание refund агентом, реальные деньги в demo,
 отдельная установка Loki и cluster bootstrap. Отсутствие необязательных товарных
 данных не исключает обязательную проверку соответствующего UI поведения.
-Историческое ограничение R36 на артефакты requirements-раунда описывает прошлый
-результат; этот раунд создаёт только предписанные SPEC/contracts/tasks/coverage.
+Ограничения authoring-раундов не становятся требованиями продукта; текущие
+R01–R36 и весь первый выпуск сохраняются.
 
 ### Alignment handoff
 
-Изменения разрешены только SPEC/contracts/tasks/coverage; PLAN.md/solution.yaml
-уже задают целевые границы, их исторический список остаточных расхождений
-описывает состояние до этой коррекции и не является новым заданием на код.
-Владелец PLAN/solution должен обновить этот исторический список при штатном
-alignment; текущая задача не имеет ownership этих файлов.
-Для штатного alignment/человеческого Gate Conductor остаются внешние evidence:
-достаточный операторский MCP bundle/runner до checkout (блокирующий R04),
-полный аудит экспериментальных исходников T06, Live модель/планы A/B и
-продуктовые платежи/возвраты, реальные build outputs и последующая публичная
-Helm/HTTPS/PVC приёмка. Их отсутствие не сокращает scope и не означает pass.
-Новый approval gate не вводится.
+Все шесть замечаний сверены с текущими owned документами; повтор одного дефекта
+в нескольких review-parts учитывается один раз, без новых продуктовых задач.
+Это документное согласование, не готовое приложение или runtime pass.
+
+| Пункт | Текущее исправление / сохранённое решение | Наблюдаемые задачи |
+| --- | --- | --- |
+| 1. Logical-order guard | Доработаны Financial invariants, state/payment/browser/store contracts: logical-order index и общий guard, current/paid IDs, lock order, durable intents/revision/fencing. | T04/T08/T10/T12/T16/T17/T19/T21: A lost reply → edit/confirm B → begin denied → late success A, current=B/paid=A/event+reserve A; reprepare A denied до HTTP, гонки tabs/replicas. |
+| 2. Delivery ≠ fulfillment | Доработаны Product/state/store schemas/mapping и worker ACs; BusinessAck typed outcomes, отдельный RefundAck и EventOperation mappings. | T06/T14/T15/T17/T19/T21: fulfilled+committed; terminal cannot_fulfill+released/expired+reason сохраняет succeeded/delivered/paid_version; outage retry, malformed ack не paid_confirmed, DB/stock counters. |
+| 3. One-time token | MachineCredential.token required и без writeOnly; OperatorLogin.password writeOnly, hash-only/no logs. | T05/T10/T21: issuance → standard HTTP MCP initialize/list/call → expiry/revoke credential/session. |
+| 4. Delivery order и Q1 | Уже согласованные delivery boundaries/tiers/operator bundle/runner сохранены. S4/S5 не требуют registry digest/rollout/public HTTPS; реальный Q1 до checkout обязателен. | T03 остаётся ранней prerequisite; T02/T22/T23 — локальные packaging, T24 независим от T03; build/push → deploy → поздняя обязательная приёмка. |
+| 5. Residual handoff | Coverage/SPEC/ACs отражают текущие исправления; прежние residual списки PLAN/solution описывают состояние до этой коррекции. | R01–R36/шесть групп сохранены; отсутствие runtime evidence при планировании не создаёт новый дефект/задачу и не означает pass. |
+| 6. Universal assistant | Product/ui-agent/T12/T13/T19/T21 фиксируют policy текущего запроса и два fixtures с разными товарами/количествами/бюджетом/получением. | T12/T13/T19/T21/T24: пицца/2 кваса/pickup/1200 RUB и супы/3 морса/delivery/1800 RUB; unknown ingredients/overbudget denied. |
+
+**Закрыто в owned документах:** четыре действительных финансовых/schema/policy
+расхождения из frozen residual списков исправлены; уже исправленные delivery/tiers
+не переоткрыты. Оставшихся известных противоречий между этими owned контрактами
+не выявлено. Реализация всех 24 задач ещё впереди.
+
+**Входные документы:** requirements/brief/PLAN/solution не изменялись. Их утверждённые
+R01–R36/Q1–Q4 и продуктовый scope сохранены. Residual списки PLAN/solution и
+исторические комментарии brief/UNDERSTANDING о version-only index, writeOnly token,
+ack и policy теперь устарели; штатный alignment их владельцев должен отметить
+закрытие по этой таблице. Это учёт состояния документов, не новая задача продукта.
+Другого изменения frozen product inputs для решения шести замечаний не требуется.
+
+**Открытые доказательства:** достаточный операторский real MCP bundle либо
+авторизованный runner с тестовым профилем/сетью/scoped secret injection пока не
+представлен — конкретный blocker R04/T03 до checkout. Нужны реальные list/call и
+correlation/idempotency/retries/recovery/status/refunds/authenticity/expiry evidence
+по payment-mcp.md. Независимые работы и T24 продолжаются. Полный аудит
+эксперимента T06, Live модель/планы A/B, продуктовый MCP payment/refunds,
+настоящие build digests и поздняя Helm/HTTPS/PVC/Loki при наличии приёмка остаются
+обязательными not_verified до своего исполнения. Прямой API/stub не заменяет MCP.
+Новых approval gates и сокращения scope нет.

@@ -328,6 +328,7 @@ tasks:
   - contracts/store-tools.schema.json
   - requirements.yaml
   - DECISIONS.md
+  - contracts/state.md
 - id: T07
   title: 'S5: configurable model client and durable execution budgets'
   context:
@@ -592,6 +593,7 @@ tasks:
   - contracts/ui-agent.md
   - requirements.yaml
   - DECISIONS.md
+  - contracts/store-tools.schema.json
 - id: T13
   title: 'S5: bounded shopping dialogue with grounded tool outcomes'
   context:
@@ -909,6 +911,7 @@ tasks:
   - contracts/deployment.md
   - requirements.yaml
   - DECISIONS.md
+  - contracts/integration-plan.schema.json
 - id: T20
   title: 'S5: health, safe stdout correlation and graceful worker lifecycle'
   context:

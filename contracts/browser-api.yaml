@@ -1245,6 +1245,27 @@ components:
             anyOf:
             - required: [paid_snapshot]
             - required: [business_ack]
+      - if:
+          properties:
+            status:
+              enum: [paid_pending_business, paid_confirmed, requires_review]
+        then:
+          properties:
+            paid_version_id:
+              type: string
+      - if:
+          properties:
+            status:
+              const: paid_confirmed
+        then:
+          required: [business_ack]
+          properties:
+            business_ack:
+              properties:
+                fulfillment_outcome:
+                  const: fulfilled
+                reservation_status:
+                  const: committed
     State:
       type: object
       additionalProperties: false
