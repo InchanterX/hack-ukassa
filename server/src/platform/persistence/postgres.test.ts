@@ -161,13 +161,16 @@ describe('PostgreSQL durable state contracts', () => {
     const token = { id:started.id, revision:started.revision, fence:started.fence };
     await repo.saveStep(owner,'order',token,{ id:'step',stepId:'POST-1',derivedKey:'stable/POST-1',argsFingerprint:'step-args',status:'prepared',result:null });
     await expect(repo.saveStep(owner,'order',token,{ id:'step',stepId:'POST-1',derivedKey:'different',argsFingerprint:'step-args',status:'prepared',result:null })).rejects.toMatchObject({ code:'idempotency_conflict' });
+    // A validated store may namespace the same original key by HTTP operation.
+    await repo.saveStep(owner,'order',token,{ id:'step-2',stepId:'POST-2',derivedKey:'stable/POST-1',argsFingerprint:'reserve-args',status:'prepared',result:null });
+    expect((await pool.query('SELECT step_id,derived_key FROM operation_steps ORDER BY step_id')).rows).toEqual([{step_id:'POST-1',derived_key:'stable/POST-1'},{step_id:'POST-2',derived_key:'stable/POST-1'}]);
     const claimed = await repo.fenceIntent(worker,'order',token);
     expect(claimed.fence).toBe('2');
     await expect(repo.finishIntent(owner,'order',token,'completed',{ external_order_id:'late' })).rejects.toMatchObject({ code:'stale_version' });
     const current = { ...token, fence:claimed.fence };
     await repo.saveStep(worker,'order',current,{ id:'step',stepId:'POST-1',derivedKey:'stable/POST-1',argsFingerprint:'step-args',status:'completed',result:{external_order_id:' 001 '} });
     await repo.finishIntent(worker,'order',current,'completed',{external_order_id:' 001 '});
-    expect((await pool.query('SELECT derived_key,result FROM operation_steps')).rows[0]).toEqual({derived_key:'stable/POST-1',result:{external_order_id:' 001 '}});
+    expect((await pool.query("SELECT derived_key,result FROM operation_steps WHERE step_id='POST-1'")).rows[0]).toEqual({derived_key:'stable/POST-1',result:{external_order_id:' 001 '}});
     await repo.beginAttempt(owner,'order',begin('attempt','A','2'));
     await expect(repo.prepareIntent(owner,'order',intent('reserve-A','2'))).rejects.toMatchObject({ code:'state_conflict' });
     expect((await pool.query('SELECT count(*) FROM operation_intents')).rows[0].count).toBe('1');
@@ -327,7 +330,7 @@ describe('PostgreSQL durable state contracts', () => {
     try {
       await runMigrations({connectionString:forwarded.href,schema,timeoutMs:5000,retryMs:1});
       expect(connections).toBeGreaterThanOrEqual(2);
-      expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('4');
+      expect((await pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count).toBe('5');
     } finally {
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve,reject) => proxy.close(error => error ? reject(error) : resolve()));
