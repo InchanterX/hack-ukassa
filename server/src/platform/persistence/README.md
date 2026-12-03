@@ -1,0 +1,47 @@
+# Durable state API
+
+PostgreSQL 17 owns durable state, uniqueness and financial invariants. `PostgresPersistence` implements `PersistencePort`; domain Money and state types live in `../../domain`. SQL migrations are ordered and discovered by the scaffold entrypoint.
+
+## Consumers
+
+- Construct `OwnerContext` from authenticated server state. Never trust model/browser/tool owner or store arguments. Foreign/missing orders return the same `not_found`. Financial workers use a narrow store-scoped `ServiceContext`, independent of guest expiry. Operator authorization is provided by its own module; this API does not provide an operator bypass.
+- `createOrder` allocates a separate purchase only after the orders module has established explicit new intent. IDs alone are not authorization to create a new purchase.
+- `saveVersion` accepts a validated store snapshot and its canonical fingerprint. It creates a new immutable version, reservation state, increments revision and requires new current-version consent. Editing current B preserves payment A and its financial state. Consent facts remain immutable; begin only accepts consent for current.
+- Call store `get_order` outside SQL. Compute/compare the fingerprint of the complete checked snapshot (lines, fulfillment, total/currency, store/integration version and original reservation). Pass its original version/revision/fingerprint/amount to `beginAttempt`. It rechecks persisted consent, ownership, revision, exact money, reservation window, active mutation intents and the order-wide payment barrier under the shared lock. Recheck remaining reservation time immediately before provider send as well.
+- `beginAttempt` commits attempt/key/correlation/expected money and a reconciliation job before returning. Only `inserted=true` represents new work. `inserted=false` never authorizes another create; recover the previous outcome first. Timeout/crash is unknown (created is also recoverable), never proof of failed creation. Provider adapters own verified status/evidence/correlation and safe replay policy.
+- Persist an intent **before** any mutating store request. `prepareIntent` binds the scoped key/fingerprint and increments logical revision. Reprepare/cancel of a guarded reservation fails before network. Persist each step's stable binding, fingerprint, status and result with `saveStep`. Perform HTTP outside the call. Apply results using the returned intent revision/fence. A takeover increments fence; edits invalidate stale responses. An unknown intent remains unresolved and blocks begin for its version/reservation; reconciliation must preserve/resolve its effect before preparing replacement work. An existing prepared step/intent is not permission to resend an unsafe POST.
+- `applyVerifiedSuccess` requires adapter-verified provider identity, correlation, amount/currency and evidence reference. It atomically preserves succeeded, paid version A and one immutable A outbox event while current B remains unchanged. Duplicate verified callbacks are no-ops. It does not authenticate provider data itself.
+- `applyVerifiedRefund` persists externally discovered refunds, not agent-created refunds. Original payment lock, scoped provider refund identity, currency, irreversible success and captured cap apply. Success and its stable outbox event commit together; refund never makes an order unpaid or removes the payment barrier.
+- Use `withLogicalOrder` for feature-specific SQL transitions, including verified canceled/failed-to-create and unknown outcomes. Its SQL-only callback locks logical order first, then attempts/children. Do not do HTTP/MCP/model/cache I/O inside this callback. Raw SQL is a trusted internal escape hatch, not a public query endpoint.
+- `claim` locks logical orders first with `SKIP LOCKED`, then due/expired jobs, increments fencing token, and commits before returning. Only the current unexpired token can ack/retry. Payment acknowledgements atomically update delivery and original paid reservation/order; typed terminal refusal becomes review, timeout remains retry. Refund ack updates delivery only. Persist a bounded jittered delay using `retryDelayMs`; unfinished jobs have no deletion TTL or retry cutoff.
+
+## Migration entrypoint integration
+
+The existing **unowned** `server/src/migrate.ts` already discovers the SQL files, wraps each migration and holds advisory lock `1743394241`. It still connects only once. The entrypoint owner should replace its implementation with:
+
+```ts
+import { runMigrations } from './platform/persistence/index.js';
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
+runMigrations({ connectionString: process.env.DATABASE_URL }).catch(() => {
+  console.error('Migration failed');
+  process.exitCode = 1;
+});
+```
+
+The owned runner retries database readiness with a bounded deadline, uses that same advisory lock and supports clean/upgrade/repeat runs. It resolves SQL both from source and `server/dist/platform/persistence`. No credentials are logged. No entrypoint outside ownership was changed.
+
+## Schema choices and tests
+
+Durable principal rows outlive guest credentials/conversations. Only dialogue-owned rows and credential/usage records cascade from cleanup; finances/jobs reference durable principals/orders. Versions, consents, attempt identity, operation bindings and event payloads are immutable. Separate enums prevent state conflation. Deferred triggers reject partial succeeded/paid/event or refund/event commits even from direct SQL callers. Payment amount/currency has a composite FK to its immutable version.
+
+Currency exponents are deliberately explicit: RUB/USD/EUR=2, JPY=0, KWD=3. Add a migration and registry entry together to support another currency. JSON Money contains nonnegative integer **strings**; PostgreSQL int8 remains the pg driver's default string, with no global numeric parser. External IDs are opaque text. A confirmed total may include fulfillment; only an explicit store charges breakdown allows a derived total equality check.
+
+Run the repository checks with PostgreSQL available on the check network:
+
+```sh
+docker compose -p ukassa-check up -d postgres
+sh scripts/checks/run.sh validate
+sh scripts/checks/run.sh component
+```
+
+`postgres.test.ts` uses real independent connections and unique temporary schemas, then drops only those schemas. It fails explicitly if PostgreSQL is unavailable; it never silently skips. It accepts `PERSISTENCE_TEST_DATABASE_URL` / `DATABASE_URL` when invoked directly in another authorized runner. The existing `run.sh` does not forward these variables and starts checks with `--no-deps`, so compose PostgreSQL must already be running. Tests added after implementation cover clean/upgrade/repeat migration, lock waits, A/B barrier race and independent order progress, scope denial/composite FK, consent/revalidation, intent/step fencing, late A settlement, injected rollback, refund race/cap, leases/outcomes and non-cascading cleanup. Reopening connections is tested; physical PostgreSQL/PVC restart and Redis flush belong to integration verification.
