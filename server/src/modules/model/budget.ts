@@ -104,6 +104,8 @@ export class PostgresBudget implements BudgetPort {
       const account = (await client.query('SELECT tokens,cost_pico_usd FROM model_budget_accounts WHERE session_id=$1', [owner.sessionId])).rows[0];
       this.capacity(BigInt(account.tokens), BigInt(account.cost_pico_usd));
       if (step) {
+        if (BigInt(account.tokens) >= BigInt(this.config.limits.sessionTokens)) throw new ModelError('session_tokens');
+        if (BigInt(account.cost_pico_usd) >= this.config.limits.sessionPicoUsd) throw new ModelError('session_cost');
         if (row.steps >= this.config.limits.steps) throw new ModelError('step_limit');
         await client.query('UPDATE model_runs SET steps=steps+1 WHERE id=$1', [run.id]);
       }

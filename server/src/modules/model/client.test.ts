@@ -68,6 +68,15 @@ describe('production HTTP transport offline', () => {
     for (const secret of [env.SCOPED_MODEL_KEY, env.STORE_API_TOKEN, cookie]) expect(wire).not.toContain(secret);
     expect(wire).not.toContain('headers');
   });
+  it('strips unknown credential fields from JSON text and normalized nested results', async () => {
+    const client = new OpenAICompatibleClient(loadModelConfig(env), env);
+    const context = { products: [{ name: 'Synthetic soup', price_minor: '35000', cookie: 'unknown-cookie' }], authorization: 'unknown-auth', nested: { token: 'unknown-token', api_key: 'unknown-key', result_id: 'result' } };
+    const prepared = client.prepare({ ...request(), messages: [{ role: 'user', content: JSON.stringify(context) }] });
+    await client.send(prepared, signal());
+    const messages = received[0].body.messages;
+    expect(JSON.parse(messages.at(-1).content)).toEqual({ products: [{ name: 'Synthetic soup', price_minor: '35000' }], nested: { result_id: 'result' } });
+    expect(JSON.stringify(messages)).not.toContain('unknown-');
+  });
   it('supports configurable root, versioned and full completion URLs without silently changing the profile', () => {
     for (const [url, path] of [['https://example.test', '/v1/chat/completions'], ['https://example.test/v1/', '/v1/chat/completions'], ['https://example.test/chat/completions', '/chat/completions']]) {
       expect(loadModelConfig({ ...env, MODEL_URL: url, MODEL_NAME: 'custom-profile' })).toMatchObject({ endpoint: `https://example.test${path}`, model: 'custom-profile' });
