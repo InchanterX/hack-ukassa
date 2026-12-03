@@ -3,7 +3,7 @@
 ## Basis
 
 Проект `ukassa`, режим `new_project`, исходный checkout
-`aece4a7f05680b929227adb587f14107dce009dd`. Авторитетны
+`5680a85cca3c2026cd0f38d11dbd29f90782e0a8`. Авторитетны
 [requirements.yaml](requirements.yaml), [brief](brief/01_product.md),
 [scope](brief/02_scope.md), [PLAN.md](PLAN.md) и [DECISIONS.md](DECISIONS.md).
 Все R01–R36 обязательны; четыре sealed answers revision 5 от
@@ -27,7 +27,15 @@ HTTPS origin. Backend публикует нормализованный MCP ма
 OpenAPI A/B без пересборки. Один магазин на установку, store ID присутствует
 в данных, кеше и авторизации.
 
-Основной запрос: «Собери заказ на двоих до 1 200 ₽. Нужна пицца без грибов и
+Ассистент извлекает состав, количества, бюджет и поддерживаемое получение из
+текущего запроса покупателя, проверяет по данным магазина и уточняет только
+обязательные недостающие условия. Пицца/два кваса/pickup/1200 RUB — приёмочный
+fixture, не постоянная policy. Второй fixture: «Два овощных супа без сельдерея
+и три морса, доставка, до 1800 ₽». Он требует проверки состава, 2 супа/3 морса,
+delivery и подтверждённого итога с доставкой ≤180000 копеек RUB, без подстановки
+товаров/получения первого примера. Меняются все четыре параметра (R12).
+
+Исходный приёмочный запрос: «Собери заказ на двоих до 1 200 ₽. Нужна пицца без грибов и
 по квасу каждому. Самовывоз.» Агент получает актуальный состав из магазина,
 выбирает проверенную пиццу и ровно два кваса, передаёт pickup, уточняет только
 обязательное. Магазин подтверждает позиции, итог ≤120000 копеек RUB и резерв.
@@ -42,10 +50,13 @@ OpenAPI A/B без пересборки. Один магазин на устан
 После повторной проверки магазина backend сохраняет попытку до сети и получает
 проверенную ссылку «Оплатить в ЮKassa» настоящим MCP create_payment.
 
-Достоверный финансовый успех и outbox фиксируются атомарно. До подтверждения
+Достоверный финансовый успех, paid_version исходной попытки и outbox фиксируются атомарно. До подтверждения
 магазина: «Оплата получена, оформление заказа завершается». Worker доставляет
-тот же event_id до processed/already_processed, завершает существующий резерв
-без второго списания остатков. Reload восстанавливает историю/корзину/статусы.
+тот же event_id; processed/already_processed подтверждает доставку. Только
+явный fulfilled+committed оплаченной версии даёт paid_confirmed и завершает
+существующий резерв без второго списания остатков. cannot_fulfill с reason и
+released/expired даёт delivered/requires_review, сохраняя succeeded/paid_version;
+outage/lost ack требует retry. Reload восстанавливает историю/корзину/статусы.
 Потерянный ответ означает unknown, блокирует новый платёж и отмену до сверки;
 UI: «Проверяем результат операции. Статус обновится после подтверждения».
 Поздняя неисполняемая оплата сохраняется с requires_review, доступным сотруднику.
@@ -122,6 +133,11 @@ persistence-задаче. Публичные TS-типы генерируютс�
 даёт отказ, клиентские Forwarded/X-Forwarded-* доверие не меняют.
 MCP bearer отдельно ограничен владельцем/store/сроком; нельзя назначить себе
 чужой principal. Provider callback имеет отдельный фактически доказанный контракт.
+Same-origin выдача возвращает обязательные одноразовые token/expires_at/scope;
+response token не writeOnly, request OperatorLogin.password остаётся writeOnly.
+В БД только хеш, token не логируется и повторно не читается. Штатный HTTP MCP
+клиент выполняет initialize/list/call в scope владельца; после expiry/revoke
+credential либо сессии получает отказ. Cookie не заменяет bearer (R09).
 Проверка владельца обязательна для dialogue/result/cart/order/attempt/refund.
 Гостевая cookie никогда не даёт операторских прав; SSO не добавляется (Q2).
 
@@ -139,20 +155,53 @@ URL/секрет/заголовки авторизации не приходят
 десятичные строки. Decimal strings разбираются точно; binary floating point
 не участвует в финансовых решениях. Внешние ID не изменяются.
 
-Согласие привязано к immutable order version; перед оплатой get_order и повторная
-проверка владельца, состава, суммы, валюты, store version и expires_at.
-DB transaction фиксирует attempt/key/correlation до MCP I/O. Уникальность для
-created/pending/unknown/succeeded на order version исключает вторую активную
-попытку и новое списание после успеха между replicas. Network I/O не удерживает
-SQL row locks. Timeout/crash не доказывают failed_to_create. Новая попытка только
-после достоверного терминального исхода и полной повторной проверки.
+Каждая immutable version связана с logical_order_id. local_order_id — wire-имя
+того же серверного ID; current_version_id и nullable paid_version_id раздельны.
+Attempt хранит logical_order_id и исходный order_version_id, связанные FK.
+Partial unique index на payment_attempts(logical_order_id) для
+created/pending/unknown/succeeded запрещает второй create по всем версиям и
+replicas. Succeeded сохраняет барьер, включая refund. Самостоятельная новая
+покупка требует нового logical order ID и отдельного согласия; сервер не выдаёт
+ID для обхода барьера. Новая попытка того же заказа только после доказанного
+canceled/failed_to_create и полной проверки версии/согласия/резерва.
+
+Edit/reprepare/confirm/begin/settlement используют общий guard: lock logical
+order, затем attempt/дочерние записи. Edit/confirm B не удаляют attempt A,
+не меняют сумму/key и не переносят оплату. Reprepare, меняющий/освобождающий
+резерв A при барьере, получает state_conflict до изменяющего HTTP. Durable
+mutating intent сохраняется под тем же lock; begin запрещён до его завершения,
+если он затрагивает проверяемую версию/резерв. Проверяются связь version/intent
+с logical order и revision/fencing позднего ответа. Network I/O вне SQL locks.
+
+Begin делает get_order вне SQL, затем под guard повторяет owner/current consent/
+fingerprint/состав/Money/store version/expires_at/barrier/intent проверки.
+Commit attempt/key/correlation/исходной версии предшествует MCP I/O.
+Timeout/crash означает unknown; SDK/proxy/worker не повторяют create вне
+доказанного безопасного контракта. Неполная выборка не доказывает отсутствие
+создания, равная сумма не доказывает корреляцию. Reconciliation не создаёт платёж.
 
 Только достоверные provider ID/correlation/amount/currency/status меняют деньги.
 Frontend, redirect, текст модели и покупателя не подтверждают успех. Проверка
 callbacks не предполагает наличие подписи; фактический MCP может потребовать
 аутентифицированное server-to-server чтение. В одной транзакции: verified
-succeeded + paid_pending_business + immutable outbox. Worker с lease/fencing
-доставляет тот же event_id/payload; delivered только после processed/already_processed.
+succeeded + paid_version_id=attempt.order_version_id + paid_pending_business +
+immutable outbox исходной версии. Settlement берёт logical-order lock, затем
+attempt lock; current=B не меняется при late success A. Worker с lease/fencing
+доставляет тот же event_id/payload, сверяет event/version/reservation; delivered
+по валидному processed/already_processed. Ack и state transitions атомарны.
+Типизированные outcomes и их schema/mapping едины по state.md:
+
+| Наблюдение по оплаченной версии | Доставка | Оплата / заказ / резерв |
+| --- | --- | --- |
+| fulfilled + committed | delivered | succeeded / paid_confirmed / committed существующего резерва, без второго stock effect. |
+| cannot_fulfill + released либо expired + reason | delivered, терминально | succeeded / requires_review, paid_version сохранена; решение сотрудника. |
+| Outage/timeout/lost ack/нет решения | needs_retry / сверка | succeeded / paid_pending_business, прежние event_id/payload, без фиктивного отказа. |
+| Неполный/противоречивый outcome, чужой event/version | Ошибка контракта, сверка/разбор | Не переводить в paid_confirmed/committed, не стирать успех. |
+
+Свободный order_status не заменяет fulfillment_outcome. Mapping реального API
+обязателен; недоказуемый outcome приостанавливает зависимое действие. Terminal
+cannot_fulfill не повторяется бесконечно. RefundAck завершает только refund
+delivery и не подтверждает исполнение покупки.
 Refund success + refund outbox тоже атомарны, ID unique, payment row lock
 ограничивает сумму successful refunds суммой списания.
 
@@ -160,6 +209,10 @@ Refund success + refund outbox тоже атомарны, ID unique, payment row
 в state.md. Поздняя оплата не стирается истечением резерва. Unknown сначала
 сверяется; отмена освобождает только достоверно неоплаченный резерв.
 Потеря Redis, сессии или переписки не удаляет и не останавливает деньги/jobs.
+Наблюдаемый R20/R29 сценарий: A send/lost reply → edit/confirm B → begin B denied
+→ late success A. Current=B, paid=A, снимок/резерв/outbox A, один provider payment.
+Отдельно reprepare резерва A отклоняется до HTTP. Проверяются гонки tabs/replicas/
+edit/reprepare/confirm/begin/settlement/restart по DB rows/payload/effect counters.
 
 ## Configuration
 

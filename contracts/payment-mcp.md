@@ -68,7 +68,7 @@ R04 остаётся blocker, checkout не начинается. Недоста
 | Метод | Вход | Результат |
 | --- | --- | --- |
 | capabilities() | server config + observed contract evidence | verified/unverified и ссылки на probe; correlation/idempotency/recovery/status/refunds/authenticity/expiry guarantees. Checkout requires all mandatory guarantees. |
-| create(attempt) | persisted local attempt/order/version IDs, immutable Money, server return URL, stable key/correlation | created {providerPaymentId, validatedPaymentUrl, correlation, status, expiresAt?} либо definiteNotCreated с доказательством либо unknown. Передаваемые MCP поля — только фактически подтверждённый mapping. |
+| create(attempt) | persisted attempt/logical_order_id/immutable order_version_id, Money, server return URL, stable key/correlation | created {providerPaymentId, validatedPaymentUrl, correlation, status, expiresAt?} либо definiteNotCreated с доказательством либо unknown. Передаваемые MCP поля — только фактически подтверждённый mapping. |
 | reconcile(attempt) | persisted key/correlation/provider ID при наличии | verified payment snapshot либо unresolved; отсутствие в неполной выборке — unresolved. Не создаёт новый платёж. |
 | refunds(payment, cursor?) | verified provider payment ID и сохранённый cursor | verified refund snapshots/cursor/completeness. Pagination/completeness доказаны контрактом; пропущенное уведомление восполняется scan/job. |
 | verifyNotification(request) | raw callback в ограниченном размере, server config | verified snapshot либо wakeup for authenticated reconcile либо rejected; никаких изменений денег по непроверенному payload. |
@@ -84,8 +84,10 @@ Return URL принадлежит PUBLIC_ORIGIN, переход по нему н
 ## Use and trust
 
 Checkout выполняет get_order и проверки state.md; attempt commit раньше сети.
-Один active/succeeded attempt на версию между replicas, double click возвращает
-существующее состояние/ссылку. Opening link не вызывает create повторно.
+Один created/pending/unknown/succeeded attempt на logical_order_id по всем версиям
+и replicas: partial unique index и общий logical-order guard из state.md.
+Double click той же версии возвращает существующее состояние/ссылку; begin B
+при барьере A получает state_conflict, не новый create. Opening link не вызывает create повторно.
 Unknown останавливает новую попытку/cancel, сохраняет durable reconcile job.
 Текст UI точно задан в ui-agent.md. Failed_to_create только при доказанном
 отсутствии создания. SDK/proxy retries выключены, кроме доказанного безопасного
@@ -100,12 +102,27 @@ refund связывается с payment/order, дедуплицируется �
 create отсутствует. Late success сохраняется; невозможность fulfillment даёт
 requires_review без автоматического refund.
 
+Edit/reprepare/confirm/begin/settlement берут logical-order lock, затем attempt/
+дочерние записи. Begin после внешнего get_order повторяет owner/current consent/
+fingerprint/Money/reserve/barrier/intent проверки и commit attempt до сети.
+Reprepare не меняет резерв A при барьерной попытке; durable intent/revision/fencing
+защищают поздние ответы, конфликт отклоняется до изменяющего HTTP. Settlement
+под тем же guard атомарно сохраняет succeeded + paid_version=A +
+paid_pending_business + outbox(A), не подменяя current=B. Сеть вне SQL.
+Refund не снимает succeeded barrier. Новая самостоятельная покупка требует
+нового logical order ID и отдельного согласия, без автоматического обхода.
+Payment event ack только доставляет событие; fulfillment/reserve outcome
+обрабатывается по таблице state.md, не по свободному order_status.
+
 ## Observable validation
 
 Probe и component checks показывают exact match Money/correlation, unknown при
 потере ответа после эффекта, отсутствие второго provider create, rejected fake
 callback, recovery без browser, внешние partial/full refunds и missed notification.
 Concurrent DB tests проверяют refund sum cap, duplicate IDs, success/outbox rollback.
+Проверяется A send/lost reply → edit/confirm B → begin B denied → late success A:
+current=B, paid=A, event/reserve A, один provider effect. Отдельно reprepare
+резерва A отклоняется до HTTP; гонки tabs/replicas/restart не обходят guard.
 T16/T17/T18 после успешной ранней T03 реализуют production-путь и проходят
 offline PG/component/protocol checks на verified contract mapping. Реальный
 test MCP trace после consent и внешние возвраты — отдельные обязательные
