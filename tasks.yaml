@@ -474,12 +474,12 @@ tasks:
   depends_on: [T13]
   owned_files: [web/src/widget/**]
   acceptance_criteria:
-  - Light responsive CSS-variable theme includes accent/bg/border/text/status/radius; header Assistant/ЮKassa local logo/cart/checkout
+  - Light responsive CSS-variable theme includes accent/bg/border/text/status/radius; header «Ассистент»/ЮKassa local logo/cart/checkout
     disables empty actions. Narrow layout and internal card/comparison scrolling have no overflow.
   - Bottom composer grows to three lines then scrolls; cart quantity edits use chat and closing restores same dialogue/history/scroll.
   - Cards show Money/link and available description/image/discount with image placeholder; comparison needs comparable characteristics,
     graph needs enabled flag and verified dated history/currency. With/without data and flag-off component cases pass.
-  - Saved version card provides confirm/decline; stale/ambiguous/changed version cannot pay. Validated ЮKassa link appears
+  - Saved version card provides confirm/decline; stale/ambiguous/changed version cannot pay. Validated «Оплатить в ЮKassa» link appears
     after server consent; reopening never creates payment.
   - Waiting/success/canceled/unknown use distinct text/icons and ui-agent.md exact messages; review/refund Money/status display.
     Reload/polling is authoritative; redirect only refreshes and unsafe external text/URLs/media never execute.

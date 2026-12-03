@@ -142,7 +142,7 @@ index payment_attempts(logical_order_id) для created/pending/unknown/succeede
 Edit/reprepare/confirm/begin/settlement берут lock logical order, затем attempt/
 children. B/consent не меняют attempt A/key/Money/paid version. Reprepare резерва A
 при барьере отклонён до HTTP. Durable intent/revision/fencing защищают mutation
-и поздний ответ; begin ждёт завершения затрагивающего version/reserve intent.
+и поздний ответ; begin отклоняется до завершения затрагивающего version/reserve intent.
 Network I/O вне SQL. Begin: внешний get_order → под lock повтор owner/current
 consent/version/fingerprint/Money/store version/reserve/barrier/intent проверок →
 commit attempt/key/correlation/исходной версии → MCP. Timeout/crash — unknown;
