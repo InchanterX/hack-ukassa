@@ -43,7 +43,8 @@ Verification uses the repository's pinned Node 24.11.1 image through Compose.
 A temporary COMPOSE_FILE override changes only the dependency volume name to
 `t03-payment-check-kdw1mg`, avoiding other tasks' npm ci. Source is streamed as in
 the configured dispatcher. No repository manifest/configuration, shared dependency
-volume or shared network was changed.
+volume or shared network was changed. The task-owned dependency volume and
+temporary archive/override/logs were removed after checks.
 
 | Executed command | Scope | Actual outcome |
 | --- | --- | --- |
