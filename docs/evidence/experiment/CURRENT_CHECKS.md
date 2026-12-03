@@ -1,7 +1,9 @@
 # Current T06 verification — 2026-12-03
 
-Implementation revision: `3f28691` (attempt 2, following the prior implementation
-and evidence at `1c78d05`). Conditional discriminator siblings now fail closed;
+Implementation revision: `eb7c9bf` (attempt 3, following the conditional proof fix
+at `3f28691` and evidence at `7ac01a8`). Applicable OpenAPI `default` responses now
+participate in success proof; complete `2XX` or all 100 explicit success statuses
+make default error-only. Conditional discriminator siblings still fail closed;
 the supported condition contains only `const`. `current-source.sha256` identifies
 the exact owned TypeScript sources and runtime smoke script checked in the Node24
 copied checkout. Documentation-only commits after that run do not change these
@@ -14,13 +16,13 @@ python3 docs/evidence/experiment/provenance.py --check
 
 | Executed command / scope | Actual outcome |
 | --- | --- |
-| `sh scripts/checks/run.sh validate` | Repeated in attempt 2 at 21:02:25 UTC: environment/setup failure, exit 2. Daemon bind mount did not expose this checkout, `sh: can't open 'dev/checks/entrypoint.sh': No such file or directory`. No application validation ran through this wrapper. |
-| `sh scripts/checks/run.sh component` | Repeated at 21:02:26 UTC: same environment/setup failure, exit 2. Not a behavioral RED or pass. |
-| Node24 copied checkout, before the guard: `npx vitest run server/src/modules/plan/events.test.ts` | Behavioral RED, exit 1: all 16 new tests failed because `withValidatedPlan` did not throw; 30 existing event tests passed. Each adversarial source schema independently accepts fulfilled+released under complete AJV semantics. |
-| Same Node24 checkout, after the guard: `npx vitest run server/src/modules/plan` | Pass: 122 tests / 3 files, exit 0. All new cases reject with step/field diagnostics, disabled deliver_event and zero effect callback calls. |
-| Same checkout, `sh dev/checks/entrypoint.sh validate` | Pass: locked `npm ci`, contract generation, all workspace typechecks/builds and JSON Schema compilation. |
-| Same checkout, `npm run component` | Pass: 128 tests / 7 files, exit 0. Of these, 122 exercise plan behavior; six are existing scaffold/consumer/build tests. Run at 21:04:55 UTC. Existing Fastify FSTDEP023 deprecation warnings occurred in scaffold app tests. No assertions were skipped/weakened. |
-| Same checkout, `npm prune --omit=dev && node docs/evidence/experiment/runtime-smoke.mjs` | Pass on Node v24.11.1: module imports and valid JSON plan validates after pruning. YAML package is absent; YAML source returns its explicit unavailable-decoder diagnostic before the effect seam (effects=0). |
+| `sh scripts/checks/run.sh validate` | Repeated in attempt 3 at 21:10:55 UTC: environment/setup failure, exit 2. Daemon bind mount did not expose this checkout, `sh: can't open 'dev/checks/entrypoint.sh': No such file or directory`. No application validation ran through this wrapper. |
+| `sh scripts/checks/run.sh component` | Repeated at 21:10:57 UTC: same environment/setup failure, exit 2. Not a behavioral RED or pass. |
+| Node24 copied checkout, before the fix: `npx vitest run server/src/modules/plan/events.test.ts` | Behavioral RED at 21:11:21 UTC, exit 1: 13 failed / 49 passed. Twelve unsafe-default tests failed because `withValidatedPlan` did not throw; the valid default-only response was rejected as undocumented. All 46 existing event tests and three positive new cases passed. |
+| Same Node24 checkout, after the fix: `npx vitest run server/src/modules/plan` | Pass at 21:11:51 UTC: 138 tests / 3 files, exit 0. Unsafe defaults reject with output/source field diagnostics, disabled deliver_event and zero effect callback calls. |
+| Same checkout, `sh dev/checks/entrypoint.sh validate` | Pass, exit 0: locked `npm ci`, contract generation, all workspace typechecks/builds and JSON Schema compilation. |
+| Same checkout, `npm run component` | Pass at 21:13:20 UTC: 144 tests / 7 files, exit 0. Of these, 138 exercise plan behavior; six are existing scaffold/consumer/build tests. Existing Fastify FSTDEP023 deprecation warnings occurred in scaffold app tests. No assertions were skipped/weakened. |
+| Same checkout, `npm prune --omit=dev && node docs/evidence/experiment/runtime-smoke.mjs` | Pass on Node v24.11.1, exit 0: module imports and valid JSON plan validates after pruning. YAML package is absent; YAML source returns its explicit unavailable-decoder diagnostic before the effect seam (effects=0). |
 | `python3 docs/evidence/experiment/provenance.py --check` | Pass: all 125 historical source blob hashes/sizes and lock inventory match. No historical code executed. |
 | `sha256sum -c docs/evidence/experiment/current-source.sha256` | Pass on host and in the tested copy: all 11 entries match. |
 | `git diff --check` | Pass. |
@@ -82,15 +84,29 @@ explicitly rejects. Fixtures now isolate their schemas and the positive YAML
 case disables alias emission; a separate negative alias case asserts rejection.
 None of those setup failures is reported as an application behavioral RED.
 
-Attempt 2 adds 16 regressions **before** the corrective guard, covering root and
+Attempt 2 added 16 regressions **before** the corrective guard, covering root and
 allOf conditions with contradictory `const` siblings: enum, type, minLength,
 maxLength, pattern, allOf, anyOf and oneOf. Complete JSON Schema evaluation
 selects `else`, permitting fulfilled+released; normalized runtime validation
 rejects that exact fixture response. Previously the proof selected `then` using
-only const and allowed the effect callback. The observed RED above demonstrates
-this fault; the new guard rejects every discriminator sibling before choosing
-branches. A single supported const condition and existing payment/refund/state
+only const and allowed the effect callback. The attempt-2 run recorded 16 failures
+before the guard and 122 passing plan tests after it; that was a preceding run,
+not substituted for current execution. Those regressions still pass now; the
+guard rejects every discriminator sibling before choosing branches. A single
+supported const condition and existing payment/refund/state
 combination tests continue to pass. No general conditional evaluator was added.
+
+Attempt 3 added 16 cases **before** the default-response fix: ten inline/referenced
+default responses with incomplete payment/refund output, unknown refund result,
+fulfilled+released or cannot_fulfill without reason; two defaults without a JSON
+schema; complete default-only and explicit-200-plus-default responses; and two
+cases where `2XX` or all 100 explicit success codes make default error-only. The
+explicit 200 schema stays complete in each adversarial case; an unlisted HTTP
+201 would select the unsafe default. The current RED above establishes the
+missing proof and the rejected default-only case. The fix includes applicable
+defaults in the existing bounded response proof, including local response refs,
+and rejects all unsafe cases before the callback. This is static validation
+evidence; no actual HTTP 201 was sent or observed.
 
 ## Limits of this evidence
 
