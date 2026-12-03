@@ -1,0 +1,52 @@
+image: ukassa-app:source-95a20c590875
+publicOrigin: https://app.ukassa.test
+host: app.ukassa.test
+tlsSecret: ukassa-tls
+store:
+  mode: openapi_autogenerate
+  url: https://store.example.test
+  secret: ukassa-store
+widget:
+  embedding:
+    mode: same_origin
+model:
+  url: https://model.example.test
+  name: deepseek-chat
+  secret: ukassa-model
+payment:
+  profile: test
+  secret: ukassa-yookassa
+operatorSecret: ukassa-operator
+postgres:
+  internal: true
+  image: postgres:17.6-alpine
+  host: ukassa-postgresql
+  user: ukassa
+  database: ukassa
+  secret: ukassa-postgresql
+  storage: 10Gi
+  storageClass: ''
+redis:
+  internal: true
+  image: redis:7.4.5-alpine
+  host: ukassa-redis
+  secret: ukassa-redis
+retention:
+  sessionSeconds: 86400
+  dialogueSeconds: 2592000
+  reservationSeconds: 7200
+  financialSeconds: 0
+  paymentSeconds: 0
+resources:
+  app:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {cpu: '1', memory: 1Gi}
+  migration:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+  postgres:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {cpu: '1', memory: 1Gi}
+  redis:
+    requests: {cpu: 100m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}

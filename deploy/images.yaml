@@ -1,0 +1,9 @@
+images:
+  - {role: app, context: ., dockerfile: Dockerfile, local: 'ukassa-app:source-95a20c590875', releaseDigest: pending-build}
+  - {role: fixtures, context: ., dockerfile: dev/fixtures/Dockerfile, local: 'ukassa-fixtures:source-95a20c590875', releaseDigest: pending-build}
+  - {role: node-build-runtime-checks, ref: 'node:24.11.1-alpine'}
+  - {role: postgres, ref: 'postgres:17.6-alpine'}
+  - {role: redis, ref: 'redis:7.4.5-alpine'}
+  - {role: proxy, ref: 'caddy:2.10.2-alpine'}
+  - {role: e2e, ref: 'mcr.microsoft.com/playwright:v1.57.0-noble'}
+  - {role: renderer, ref: 'alpine/helm:3.19.2'}
