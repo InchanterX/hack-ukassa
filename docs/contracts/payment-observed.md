@@ -13,7 +13,7 @@ component tests, checksums and screenshots cannot satisfy that prerequisite.
 
 ## Available implementation
 
-Implementation revision: `10bf32ed4f0c80618bb2cd82f0c4cd7d2b274099`.
+Implementation revision: `b40c11f8a5b4ff502780a63ccdd9090ba4c35fee`.
 
 - `scripts/payment-probe/probe.mjs` supports an operator-run or authorized-runner
   capture using an explicit HTTPS/test profile and private scoped credential
@@ -37,6 +37,12 @@ Implementation revision: `10bf32ed4f0c80618bb2cd82f0c4cd7d2b274099`.
   refund's ID/payment link/Money/status preserved in the actual result. An
   operator summary alone is insufficient. References can address decoded fields
   inside original MCP text JSON without replacing the original envelope.
+  Status ID/correlation/Money/status must likewise share one successful result
+  of the mapped reconcile tool, with unique role references. Recovery ID and
+  correlation must share a successful read of that same mapped tool. Detached
+  summaries, request fields, create results, mismapped tools and fields split
+  across reads cannot establish those records. Authentication remains subject
+  to review of the real source evidence.
 - `server/src/modules/payment-provider/index.ts` registers an unavailable
   provider through existing module discovery. Capabilities are all false.
   Create returns `unknown` with `sent:false`; reconciliation stays `unresolved`;
@@ -82,7 +88,7 @@ from session, dialogue or reservation settings.
 | Lost response and recovery | not_verified | Recorded loss boundary, unknown application result, authenticated lookup of the same attempt, and one effect after recovery/replay. |
 | SDK/transport/proxy retry boundaries | not_verified | Real transport request counts and proxy retry policy/observations. Local retry blocking and SDK configuration do not prove upstream behavior. |
 | Same key with changed arguments | local regression passed; provider behavior not_verified | Probe/adapter reject changed local input before I/O. Still need external observed behavior documented independently. |
-| Authenticated status | not_verified | Actual authentication mechanism and correlated ID/Money/status response. |
+| Authenticated status | not_verified | Actual authentication mechanism and one successful mapped MCP read returning correlated ID/Money/status. |
 | Refund discovery | not_verified | Actual successful mapped MCP reads containing partial/full refund IDs, original payment links, exact Money and separate statuses; authenticated pagination exhaustion and missed-notification recovery evidence. |
 | Callback authenticity | not_verified | Actual verification/read contract plus valid/fake/mismatched callback traces; fake payload must produce no verified financial snapshot. |
 | Separate payment expiry | not_verified | Actual provider expiry field/semantics and independent store reservation deadline. |
