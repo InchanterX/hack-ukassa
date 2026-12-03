@@ -1,0 +1,182 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Synthetic store B fixture (incomplete profile)",
+    "version": "0.1.0",
+    "description": "Disposable internal test fixture; not a real provider or Live evidence. Mutation keys are scoped to endpoint; identical replay returns saved result and changed arguments conflict. Calculate and allocate require the same original key."
+  },
+  "paths": {
+    "/catalog": {
+      "get": {
+        "operationId": "searchCatalog",
+        "responses": {
+          "200": {
+            "description": "Synthetic result"
+          },
+          "409": {
+            "description": "Conflicting replay"
+          }
+        }
+      }
+    },
+    "/calculate": {
+      "post": {
+        "operationId": "calculateEstimate",
+        "responses": {
+          "200": {
+            "description": "Synthetic result"
+          },
+          "409": {
+            "description": "Conflicting replay"
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allocate": {
+      "post": {
+        "operationId": "allocateEstimate",
+        "responses": {
+          "200": {
+            "description": "Synthetic result"
+          },
+          "409": {
+            "description": "Conflicting replay"
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orders/{id}": {
+      "get": {
+        "operationId": "getOrder",
+        "responses": {
+          "200": {
+            "description": "Synthetic result"
+          },
+          "409": {
+            "description": "Conflicting replay"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/cancel": {
+      "post": {
+        "operationId": "cancelOrder",
+        "responses": {
+          "200": {
+            "description": "Synthetic result"
+          },
+          "409": {
+            "description": "Conflicting replay"
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/events": {
+      "post": {
+        "operationId": "deliverEvent",
+        "responses": {
+          "200": {
+            "description": "Synthetic result"
+          },
+          "409": {
+            "description": "Conflicting replay"
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
