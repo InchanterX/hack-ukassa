@@ -244,6 +244,8 @@ Host check_env управляет только Docker/Compose/POSIX scripts; Nod
 validate/component/packaging работают в pinned контейнерах. T01 bootstrap → T02 →
 T22/T23. [deployment.md](contracts/deployment.md) задаёт состав Compose, доверенный
 local CA/TLS, health/completion, seed/reset/time/faults, isolated volumes и cleanup.
+CheckCommand fields belong to defaults, not individual tasks. T22/T23 ACs require
+`sh scripts/checks/run.sh packaging`; it is not global before T22 implements it.
 Missing tests/e2e/empty suite/lockfile — nonzero, не пустой pass. E2e пишет/запускает
 следующий integration-блок; этот DAG готовит интерфейс и component/SQL/protocol checks.
 Для concurrency используется настоящий PostgreSQL; финансовые результаты сверяются

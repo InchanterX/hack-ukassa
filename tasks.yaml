@@ -765,14 +765,10 @@ tasks:
     source-revision ref and pending release digest. Locally build every buildable image and run each role/runtime image. Names/keys-only
     Secret inventory matches all refs without values.
   - Chart-generated base/demo pass kustomize/strict Kubernetes schema and zero-diff double render; host/TLS/PUBLIC_ORIGIN/resources/storage/test
-    MCP profile agree; no fixtures in production. Packaging dispatch runs actual checks.
+    MCP profile agree; no fixtures in production. sh scripts/checks/run.sh packaging runs these checks and exits zero.
   - Operations document Docker/Compose, install/upgrade/secrets/retention/recovery/external DB+Redis and disposable-only cleanup.
     T23 repeats after features; pipeline build owns final build/push/registry digests/derivatives, deploy owns rollout; no
     manual operator publication or local-ref-as-release claim.
-  checks:
-  - {name: validate, cmd: sh scripts/checks/run.sh validate, timeout_s: 900}
-  - {name: component, cmd: sh scripts/checks/run.sh component, timeout_s: 1200}
-  - {name: packaging, cmd: sh scripts/checks/run.sh packaging, timeout_s: 1800}
   estimate_min: 180
   context_refs:
   - SPEC.md#Delivery boundaries
@@ -813,15 +809,11 @@ tasks:
     deploy. Published images, manual operator publication, rollout and public HTTPS are later obligations, not T23 code-completion
     ACs.
   - Repeat Helm lint/template internal/external DB+Redis and invalid modes, base/demo kustomize/strict schema/zero-drift double
-    render and Secret names/keys/no-values audit on final artifacts.
+    render and Secret names/keys/no-values audit on final artifacts; sh scripts/checks/run.sh packaging exits zero.
   - Values/docs/schema agree on retained PG PVC/external workload omission, app8080/Service80/HTTPS443, internal PG5432/Redis6379
     and configurable probes/resources/advisory migration init. Clean Compose health/trusted TLS/missing-tests failure pass.
   - Packaging evidence records commands/tool versions/source/local refs/results and pending build/deploy/Live observations.
     No push/bootstrap/tests/e2e here; integration later records actual e2e exit code.
-  checks:
-  - {name: validate, cmd: sh scripts/checks/run.sh validate, timeout_s: 900}
-  - {name: component, cmd: sh scripts/checks/run.sh component, timeout_s: 1200}
-  - {name: packaging, cmd: sh scripts/checks/run.sh packaging, timeout_s: 1800}
   estimate_min: 150
   context_refs:
   - SPEC.md#Delivery boundaries
