@@ -1,3 +1,4 @@
+import { Ajv2020 } from 'ajv/dist/2020.js';
 /** Conservative schema proof: unsupported constructs cannot authorize effects. */
 export type Schema = Record<string, any>;
 export type Tick = () => void;
@@ -17,7 +18,14 @@ const allowed = new Set(['$ref', '$schema', '$id', '$defs', 'definitions', 'type
   'minLength', 'maxLength', 'pattern', 'format', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum',
   'multipleOf', 'enum', 'const', 'oneOf', 'anyOf', 'allOf', 'if', 'then', 'else', 'title', 'description',
   'default', 'examples', 'example', 'deprecated', 'readOnly', 'writeOnly']);
-export function resolve(schema: any, document: any, tick: Tick, trail: string[] = []): Schema {
+const meta = new Ajv2020({ strict: false, logger: false, validateFormats: false });
+export function resolve(schema: any, document: any, tick: Tick): Schema {
+  const result = resolveSchema(schema, document, tick);
+  tick();
+  if (!meta.validateSchema(result)) throw new ProofError('Malformed source JSON Schema');
+  return result;
+}
+function resolveSchema(schema: any, document: any, tick: Tick, trail: string[] = []): Schema {
   tick();
   if (!schema || typeof schema !== 'object' || Array.isArray(schema)) throw new ProofError('Unprovable schema');
   for (const k of Object.keys(schema)) if (!allowed.has(k)) throw new ProofError('Unsupported schema keyword');
@@ -25,14 +33,14 @@ export function resolve(schema: any, document: any, tick: Tick, trail: string[] 
     if (typeof schema.$ref !== 'string' || !schema.$ref.startsWith('#/')) throw new ProofError('Only local schema references are supported');
     if (trail.includes(schema.$ref)) throw new ProofError('Cyclic schema reference');
     if (Object.keys(schema).some(k => !['$ref', 'description', 'title'].includes(k))) throw new ProofError('Schema reference siblings are unsupported');
-    return resolve(pointer(document, schema.$ref.slice(1)), document, tick, [...trail, schema.$ref]);
+    return resolveSchema(pointer(document, schema.$ref.slice(1)), document, tick, [...trail, schema.$ref]);
   }
   const result = { ...schema };
-  if (schema.properties) result.properties = Object.fromEntries(Object.entries(schema.properties).map(([k, v]) => [k, resolve(v, document, tick, trail)]));
-  if (schema.items) result.items = resolve(schema.items, document, tick, trail);
-  if (schema.additionalProperties && typeof schema.additionalProperties === 'object') result.additionalProperties = resolve(schema.additionalProperties, document, tick, trail);
-  for (const key of ['oneOf', 'anyOf', 'allOf']) if (schema[key]) result[key] = schema[key].map((s: Schema) => resolve(s, document, tick, trail));
-  for (const key of ['if', 'then', 'else']) if (schema[key]) result[key] = resolve(schema[key], document, tick, trail);
+  if (schema.properties) result.properties = Object.fromEntries(Object.entries(schema.properties).map(([k, v]) => [k, resolveSchema(v, document, tick, trail)]));
+  if (schema.items) result.items = resolveSchema(schema.items, document, tick, trail);
+  if (schema.additionalProperties && typeof schema.additionalProperties === 'object') result.additionalProperties = resolveSchema(schema.additionalProperties, document, tick, trail);
+  for (const key of ['oneOf', 'anyOf', 'allOf']) if (schema[key]) result[key] = schema[key].map((s: Schema) => resolveSchema(s, document, tick, trail));
+  for (const key of ['if', 'then', 'else']) if (schema[key]) result[key] = resolveSchema(schema[key], document, tick, trail);
   return result;
 }
 export function finite(s: Schema): any[] | undefined { return own(s, 'const') ? [s.const] : s.enum; }

@@ -21,6 +21,10 @@ export function fixture() {
   const context: ValidationContext = { openapi: JSON.stringify(api), docs: 'Synthetic reviewed documentation\n', operationPolicy: {
     detail: { purposes: ['detail'] }, event: { purposes: ['events'], idempotency: [{ location: 'header', field: 'Idempotency-Key', evidence: 'synthetic-behavior:test-event-replay' }] },
   } };
+  context.operationPolicy.event.acknowledgements = {
+    payment: Object.fromEntries(['event_id', 'result', 'fulfillment_outcome', 'reservation_status', 'reason'].map(key => [key, { path: '/payment/' + key, evidence: 'synthetic-reviewed-' + key }])),
+    refund: Object.fromEntries(['event_id', 'result'].map(key => [key, { path: '/refund/' + key, evidence: 'synthetic-reviewed-' + key }])),
+  };
   const refresh = () => { context.openapi = JSON.stringify(api); plan.openapi_sha256 = sha256(context.openapi); };
   const event = () => {
     plan.operations.deliver_event = { steps: [{ id: 'read', operation_id: 'event', idempotency: { location: 'header', field: 'Idempotency-Key', value: copy(original) }, request: { body: { source: 'input', path: '' } } }], output: stepRef('/payment'), refund_output: stepRef('/refund') };
