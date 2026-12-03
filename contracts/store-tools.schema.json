@@ -370,7 +370,8 @@
       "properties": {
         "local_order_id": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Server-local logical_order_id. Required for edits/reprepare of an existing purchase; omission must not allocate a new ID to bypass its financial guard."
         },
         "operation_key": {
           "type": "string",
@@ -405,11 +406,13 @@
       "properties": {
         "local_order_id": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Alias of logical_order_id; server enforces equality and owner/store membership."
         },
         "version_id": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Immutable order_version_id belonging to logical_order_id; server assigns and verifies it."
         },
         "external_order_id": {
           "type": "string",
@@ -442,6 +445,10 @@
         "prepared_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "logical_order_id": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [
@@ -453,7 +460,8 @@
         "fulfillment",
         "total",
         "reservation",
-        "prepared_at"
+        "prepared_at",
+        "logical_order_id"
       ]
     },
     "OrderInput": {
@@ -576,7 +584,8 @@
         },
         "local_order_id": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Equals logical_order_id. Event and external order/reservation refer to paid attempt.order_version_id, never arbitrary current_version_id."
         },
         "external_order_id": {
           "type": "string",
@@ -596,6 +605,14 @@
         "occurred_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "logical_order_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "order_version_id": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [
@@ -604,7 +621,9 @@
         "local_order_id",
         "external_order_id",
         "payment_id",
-        "amount"
+        "amount",
+        "logical_order_id",
+        "order_version_id"
       ],
       "allOf": [
         {
@@ -639,7 +658,8 @@
         },
         "order_status": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Optional diagnostic only; never proves fulfillment."
         },
         "reservation_status": {
           "enum": [
@@ -648,13 +668,55 @@
             "released",
             "expired"
           ]
+        },
+        "fulfillment_outcome": {
+          "enum": [
+            "fulfilled",
+            "cannot_fulfill"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [
         "event_id",
         "result",
-        "order_status",
+        "fulfillment_outcome",
         "reservation_status"
+      ],
+      "description": "Payment event acknowledgement. Delivery and fulfillment are separate; validate against the immutable event/version/reservation context. Refund delivery uses RefundAck.",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "fulfillment_outcome": {
+                "const": "fulfilled"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reservation_status": {
+                "const": "committed"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "reservation_status": {
+                "enum": [
+                  "released",
+                  "expired"
+                ]
+              }
+            },
+            "required": [
+              "reason"
+            ]
+          }
+        }
       ]
     },
     "PriceHistory": {
@@ -689,6 +751,27 @@
       "required": [
         "product_id",
         "points"
+      ]
+    },
+    "RefundAck": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Refund event delivery only; never commits the purchase reservation or proves fulfillment. Compare event_id with the immutable refund event.",
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "result": {
+          "enum": [
+            "processed",
+            "already_processed"
+          ]
+        }
+      },
+      "required": [
+        "event_id",
+        "result"
       ]
     }
   }

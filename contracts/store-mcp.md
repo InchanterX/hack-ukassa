@@ -13,6 +13,12 @@ Machine bearer выдаётся owner-bound browser mutation и хранится
 scope store/principal, срок не дольше guest session. Cookie не заменяет bearer;
 origin-less machine request не получает браузерных прав. После истечения owner
 session credential недействителен. Все IDs проверяются до HTTP эффекта.
+Выдача `/api/session/mcp-tokens` требует guest cookie + точный PUBLIC_ORIGIN и
+возвращает обязательные одноразовые token/expires_at/scope (token не writeOnly).
+OperatorLogin.password остаётся writeOnly. Token не логируется и повторно не
+читается; сервер хранит только hash. Проверка: выдача → стандартный HTTP MCP
+initialize/list/call в owner/store scope → отказ после expiry либо отзыва
+credential/сессии (включая logout). Подстановка cookie вместо bearer отклоняется.
 
 | Tool | Вход/выход и эффект |
 | --- | --- |
@@ -29,6 +35,16 @@ Backend инжектирует store auth и server IDs; модель не на�
 Selected snapshot и версии долговременны в PG, полный каталог не импортируется.
 Деньги точные по README, любые смешанные/неизвестные валюты блокируют checkout.
 
+local_order_id идентифицирует logical order; PrepareOutput.logical_order_id равен
+ему, version_id — immutable order_version_id внутри этого logical order.
+Новая самостоятельная покупка требует явного намерения и отдельного согласия;
+отсутствие local ID не разрешает серверу обходить финансовый барьер новым ID.
+Browser, agent и MCP prepare/cancel используют одну orders policy. Общий guard
+edit/reprepare/confirm/begin/settlement, intent/revision/fencing и partial unique
+attempt index по logical_order_id заданы state.md. Барьер любой версии A запрещает
+create B; mutating reprepare резерва A при барьере получает state_conflict до HTTP.
+Нереализованный orders port возвращает unavailable, не обходит guard прямым HTTP.
+
 Store A prepare — один HTTP call. Store B — calculate_estimate POST, затем
 allocate_estimate POST с estimate key из первого результата. На **обоих** POST
 должна быть подтверждённая привязка исходного operation_key; deterministic
@@ -41,14 +57,32 @@ idempotency_conflict до сети. Результаты промежуточн�
 ## Worker-only business events
 
 Delivery endpoint выбирает валидированный internal plan, не buyer tool.
-Payload: event_id, type `payment.succeeded`/`refund.succeeded`, local_order_id,
+Payload BusinessEvent: event_id, type `payment.succeeded`/`refund.succeeded`,
+logical_order_id (=local_order_id), order_version_id оплаченного снимка,
 external_order_id, payment_id, refund_id для refund, Money, occurred_at при наличии.
-Payload неизменен на retry. Store response `{event_id, result: processed |
-already_processed, order_status, reservation_status}`; только совпавший event_id
-и этот ack дают delivered. Явный business cannot_fulfill для поздней оплаты
-сохраняет financial success и требует review. Временная ошибка/неполный ответ
-не ack. Store идемпотентно завершает существующий резерв, не списывает stock снова;
-правила stock при partial refund принадлежат магазину.
+Payload/event_id неизменны на retry. Settlement A при current=B сохраняет paid=A;
+event/external order/reservation относятся к A, не к произвольно current B.
+
+Payment response нормализуется в BusinessAck: event_id, result=processed|
+already_processed, fulfillment_outcome=fulfilled|cannot_fulfill, reservation_status,
+reason обязательно при отказе. Свободный order_status только диагностический.
+Валидатор схемы и подтверждённого mapping отвергает неполные/противоречивые
+сочетания и чужой event/version/reservation до финансового state transition.
+
+| Payment ack / наблюдение | Доставка и результат оплаченной версии |
+| --- | --- |
+| fulfilled + committed | delivered, succeeded/paid_confirmed; существующий резерв committed, без второго stock decrement. |
+| cannot_fulfill + released либо expired + reason | delivered, терминально; succeeded/requires_review и paid_version сохранены. |
+| Outage/timeout/lost ack/ещё нет решения | needs_retry/сверка, succeeded/paid_pending_business; нет выдуманного cannot_fulfill. |
+| Неполный/противоречивый ack либо чужой event/version | Ошибка контракта, сверка/разбор; не paid_confirmed/committed и не отмена succeeded. |
+
+Processed/already_processed сам по себе не доказывает fulfillment. Mapping реального
+API должен явно доказать typed outcome; невозможность mapping приостанавливает
+зависимую возможность, без угадывания. Retry использует прежний payload/event_id;
+ack и state применяются атомарно с lease fencing по state.md. Terminal cannot_fulfill
+не повторяется бесконечно. Refund response использует отдельный RefundAck
+{event_id,result}; он подтверждает только доставку возврата, не исполнение покупки.
+Правила stock при partial refund принадлежат магазину.
 
 Price history — проверенная необязательная backend capability, не шестой buyer
 tool: product ID → [{date, price: Money}], единая валюта/валидные даты.
@@ -59,3 +93,5 @@ Observable: стандартный MCP-клиент видит пять tools и
 обезличенный HTTP journal A/B доказывает порядок шагов, estimate key, оба operation
 bindings, one reserve при повторе, conflict при других args, cancel/event dedup.
 Live-generated activated планы отдельно от fixture plans, chart/app digest одинаковы.
+На A/B проверяются все typed outcomes, duplicate already_processed, outage/lost
+ack и malformed ack по DB/HTTP/stock counters, не одному тексту UI.

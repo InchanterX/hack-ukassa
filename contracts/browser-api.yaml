@@ -145,8 +145,10 @@ paths:
   /api/session/mcp-tokens:
     post:
       operationId: issueMachineCredential
-      description: Issue clear bearer once for current principal/store, expiry no later than guest session;
-        store only hash. No arbitrary owner input. Exact PUBLIC_ORIGIN required, including first session/login.
+      description: Issue clear bearer once with required token/expires_at/scope for current principal/store,
+        expiry no later than guest session; store only hash, never log or return token again.
+        Standard HTTP MCP initialize/list/call requires this bearer and fails after credential/session expiry
+        or revocation (including logout); cookies never replace bearer. No arbitrary owner input. Exact PUBLIC_ORIGIN required, including first session/login.
         Missing/foreign Origin is denied; forwarded headers do not change it. Server verifies owner/store
         for every referenced entity; foreign IDs return 404.
       security:
@@ -217,8 +219,11 @@ paths:
   /api/orders/prepare:
     post:
       operationId: prepareCart
-      description: Current cart revision, verified store contents/reserve and immutable version. Request
-        key idempotent; another args fingerprint conflicts. Exact PUBLIC_ORIGIN required, including first
+      description: Current cart revision, verified store contents/reserve and immutable version of one logical
+        order. Edit/reprepare takes the shared logical-order guard and persists a mutating intent/revision/fence
+        before HTTP. A conflicting change/release of reservation A with created/pending/unknown/succeeded attempt
+        is state_conflict before store mutation; late replies apply only to their own intent/version.
+        Request key idempotent; another args fingerprint conflicts. Exact PUBLIC_ORIGIN required, including first
         session/login. Missing/foreign Origin is denied; forwarded headers do not change it. Server verifies
         owner/store for every referenced entity; foreign IDs return 404.
       security:
@@ -286,8 +291,8 @@ paths:
   /api/orders/{order_id}/consent:
     post:
       operationId: recordConsent
-      description: Save separate consent/decline for current version only. Does not create payment. Stale/ambiguous
-        version rejected. Exact PUBLIC_ORIGIN required, including first session/login. Missing/foreign
+      description: Save separate consent/decline for current version only under the shared logical-order guard.
+        Does not create payment or clear any version's attempt/barrier/paid_version. Stale/ambiguous version rejected. Exact PUBLIC_ORIGIN required, including first session/login. Missing/foreign
         Origin is denied; forwarded headers do not change it. Server verifies owner/store for every referenced
         entity; foreign IDs return 404.
       security:
@@ -329,8 +334,12 @@ paths:
   /api/orders/{order_id}/payment:
     post:
       operationId: beginPayment
-      description: Unavailable until actual MCP prerequisite proven. get_order/revalidate then attempt
-        commit before network; return existing attempt on concurrent replay; unknown schedules reconcile.
+      description: Unavailable until actual MCP prerequisite proven. After get_order outside SQL, lock logical
+        order then attempt/children; recheck owner/current consent/fingerprint/Money/reserve/barrier/pending
+        mutation intents and commit attempt before network. Any version's created/pending/unknown/succeeded
+        attempt bars a second create across tabs/replicas. Same-version replay returns its existing attempt;
+        begin B against barrier A is state_conflict. Unknown schedules reconcile without a second create.
+        Settlement atomically records succeeded/paid_version=A/outbox(A) without changing current=B.
         Exact PUBLIC_ORIGIN required, including first session/login. Missing/foreign Origin is denied;
         forwarded headers do not change it. Server verifies owner/store for every referenced entity; foreign
         IDs return 404.
@@ -1110,11 +1119,14 @@ components:
       - items
     Attempt:
       type: object
+      description: Immutable order_id=logical_order_id and version_id=order_version_id aliases, verified by server.
       additionalProperties: false
       properties:
         id: *id011
         order_id: *id011
+        logical_order_id: *id011
         version_id: *id011
+        order_version_id: *id011
         status:
           type: string
           enum:
@@ -1133,7 +1145,9 @@ components:
       required:
       - id
       - order_id
+      - logical_order_id
       - version_id
+      - order_version_id
       - status
       - amount
     Refund:
@@ -1162,10 +1176,23 @@ components:
       - status
     Order:
       type: object
+      description: id=logical_order_id, version_id=current_version_id. snapshot/consent describe current;
+        attempt retains its original order_version_id. paid_snapshot describes paid_version_id, even when
+        current differs. Validate alias equality, snapshot version IDs and logical-order membership on server.
+        Editing/confirming current never regresses a paid logical-order status; paid status/outcome is for paid_snapshot.
       additionalProperties: false
       properties:
         id: *id011
+        logical_order_id: *id011
         version_id: *id011
+        current_version_id: *id011
+        paid_version_id:
+          type: [string, 'null']
+          minLength: 1
+        paid_snapshot:
+          $ref: ./store-tools.schema.json#/$defs/PrepareOutput
+        business_ack:
+          $ref: ./store-tools.schema.json#/$defs/BusinessAck
         status:
           type: string
           enum:
@@ -1198,11 +1225,26 @@ components:
           - delivered
       required:
       - id
+      - logical_order_id
       - version_id
+      - current_version_id
+      - paid_version_id
       - status
       - snapshot
       - consent
       - refunds
+      allOf:
+      - if:
+          properties:
+            paid_version_id:
+              type: string
+        then:
+          required: [paid_snapshot]
+        else:
+          not:
+            anyOf:
+            - required: [paid_snapshot]
+            - required: [business_ack]
     State:
       type: object
       additionalProperties: false
@@ -1273,8 +1315,11 @@ components:
       - message_ids
     PrepareRequest:
       type: object
+      description: Existing purchase reuses its logical ID (also resolved from cart binding); omission never
+        allocates a new ID to bypass a barrier. A standalone new purchase requires explicit intent and separate consent.
       additionalProperties: false
       properties:
+        local_order_id: *id011
         cart_id: *id011
         cart_revision:
           type: integer
@@ -1340,11 +1385,12 @@ components:
       - role
     MachineCredential:
       type: object
+      description: Returned once; persist only its hash, never log or return the token again.
       additionalProperties: false
       properties:
         token:
           type: string
-          writeOnly: true
+          minLength: 1
         expires_at: *id013
         scope:
           const: store:buyer
@@ -1518,10 +1564,13 @@ components:
       - versions
     ReviewCase:
       type: object
+      description: Review concerns the paid version; version_id=paid_version_id, not arbitrary current.
       additionalProperties: false
       properties:
         order_id: *id011
+        logical_order_id: *id011
         version_id: *id011
+        paid_version_id: *id011
         status:
           const: requires_review
         amount:
@@ -1529,7 +1578,9 @@ components:
         reason: *id011
       required:
       - order_id
+      - logical_order_id
       - version_id
+      - paid_version_id
       - status
       - amount
       - reason

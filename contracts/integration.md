@@ -11,7 +11,7 @@ output expression. Step адресуется **operationId существующ�
 Destination берётся только из явно настроенного server URL, не из плана.
 
 Выражения конечные: input JSON Pointer; результат предшествующего step;
-server context (local_order_id/operation_key/requested_ttl_seconds/store_id);
+server context (local_order_id/logical_order_id/order_version_id/operation_key/requested_ttl_seconds/store_id);
 literal; object fields; map array с item pointer; строго разрешённый transform.
 map iterates максимум настроенного output limit. Transform только identity,
 decimal_to_minor по явно подтверждённой валюте/scale, enum_map по конечной таблице.
@@ -33,6 +33,23 @@ operation_key в реально существующий параметр/header
 и его гарантия idempotency проверяются в OpenAPI/docs/поведении, не выдумываются.
 Невалидный binding/тип/лишнее поле/лимит даёт invalid_plan с step/field diagnostic
 **до** сети. Тот же key с иными args отвергается persistence.
+
+`deliver_event` — worker-only EventOperation: `output` нормализует payment.succeeded
+в BusinessAck, `refund_output` нормализует refund.succeeded в RefundAck из
+store-tools.schema.json. Backend выбирает expression по immutable persisted
+event.type; steps остаются валидированными HTTP-шагами. Генератор и интегратор
+явно связывают реальные event_id/result, fulfillment_outcome/reservation_status
+и reason при cannot_fulfill. Validator проверяет оба output, типы и допустимые
+сочетания: fulfilled только committed; cannot_fulfill только released/expired с
+reason. Processed/already_processed и свободный order_status не доказывают
+исполнение. Отсутствие доказуемого mapping приостанавливает зависимое действие;
+timeout/lost ack не синтезируют отказ. RefundAck не коммитит резерв оплаты.
+Runtime сверяет event ID и контекст исходной оплаченной версии/резерва, не current;
+state.md задаёт единую таблицу delivery/fulfillment, fencing и атомарность.
+
+Server context IDs происходят из guarded order intent/event, не аргументов модели.
+Executor проверяет intent/version/revision/fencing до применения позднего ответа;
+orders policy запрещает конфликтующий reprepare резерва A до mutating HTTP.
 
 Fetch sources (OpenAPI, docs, разрешённые $ref) и executor destinations имеют
 отдельные explicit allowlists. Ограничены DNS/IP после resolution, размер/timeout,
@@ -69,6 +86,9 @@ trace и tuple. Component checks отсекают invalid routes/types/refs, mis
 mutation binding, malicious URL/metadata/redirect, stale tuple; reject и
 checkout-only drift сохраняют предыдущие/здоровые возможности. Не использовать
 исторический experiment или fixture plan как доказательство новой Live генерации.
+Для A/B проверяются mapping fulfilled+committed, cannot_fulfill+released/expired+
+reason, already_processed, outage/lost ack и malformed/unknown outcome. EventOperation
+без refund_output либо с недоказуемым typed payment output не активируется.
 
 
 T07/T09 реализуют настоящий настраиваемый HTTP model adapter и production

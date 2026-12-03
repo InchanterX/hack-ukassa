@@ -29,7 +29,7 @@
           "$ref": "#/$defs/Operation"
         },
         "deliver_event": {
-          "$ref": "#/$defs/Operation"
+          "$ref": "#/$defs/EventOperation"
         },
         "price_history": {
           "$ref": "#/$defs/Operation"
@@ -155,7 +155,9 @@
             "local_order_id",
             "operation_key",
             "requested_ttl_seconds",
-            "store_id"
+            "store_id",
+            "logical_order_id",
+            "order_version_id"
           ]
         }
       },
@@ -460,6 +462,32 @@
         "enabled",
         "depends_on"
       ]
+    },
+    "EventOperation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        },
+        "output": {
+          "$ref": "#/$defs/Expr"
+        },
+        "refund_output": {
+          "$ref": "#/$defs/Expr"
+        }
+      },
+      "required": [
+        "steps",
+        "output",
+        "refund_output"
+      ],
+      "description": "Worker-only deliver_event: output maps payment.succeeded to BusinessAck; refund_output maps refund.succeeded to RefundAck. Backend selects mapping using persisted event.type, never model or free order_status."
     }
   }
 }

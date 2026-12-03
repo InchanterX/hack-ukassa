@@ -34,6 +34,16 @@ MCP protocol errors используют стандартный JSON-RPC/MCP SDK
 возвращаются как tool result isError с теми же code/retryable/request_id.
 Unknown не означает разрешённый повтор create.
 
+`local_order_id`/browser `order_id` — существующие имена logical_order_id;
+server-enforced aliases равны. Immutable order_version_id принадлежит этому
+logical order. Browser Order.version_id означает current_version_id, Attempt.version_id
+— исходный order_version_id, ReviewCase.version_id — paid_version_id. Current и
+paid snapshots раздельны. Межверсионный guard/unique constraint и lock order —
+state.md; output schemas не заменяют эти семантические проверки.
+BusinessAck — typed payment delivery/fulfillment; RefundAck — только refund
+delivery. EventOperation в integration-plan задаёт обе output mappings, выбранные
+backend по сохранённому event.type. Условия outcome едины со state.md.
+
 Все endpoints имеют серверную schema validation и ограничение тела. Owner IDs,
 store ID и auth никогда не приходят от модели как источник прав. Один store на
 install не отменяет изоляции. Нормативные contracts не принадлежат S5 consumers;

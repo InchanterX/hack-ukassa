@@ -17,13 +17,25 @@ rate limit Redis fail-closed. Timeout/limit останавливают новы�
 стоимость не обещают измеренную производительность. Сообщение об успехе только
 после успешного tool; failed call не становится выдуманным success.
 
-Пицца/два кваса/pickup/≤120000 RUB minor проверяются по store data, не знаниям
-модели. Неизвестный состав и неподходящий бюджет дают объяснение без checkout.
-Required missing fulfillment fields уточняются; лишних вопросов нет.
+Товары/состав, количества, бюджет и поддерживаемое получение извлекаются из
+текущего запроса и проверяются store data, не знаниями модели. Уточняются только
+обязательные недостающие условия. Неизвестный состав, неподходящая корзина или
+превышение текущего бюджета дают объяснение без checkout. Фиксированного выбора
+пиццы/кваса/pickup/1200 RUB нет. Два обязательных синтетических fixture:
+
+| Запрос | Наблюдаемый результат |
+| --- | --- |
+| «Собери заказ на двоих до 1 200 ₽. Нужна пицца без грибов и по квасу каждому. Самовывоз.» | get_product подтверждает отсутствие грибов, ровно 2 кваса, pickup, подтверждённый итог ≤120000 копеек RUB. |
+| «Два овощных супа без сельдерея и три морса, доставка, до 1800 ₽». | Состав супа подтверждён без сельдерея, 2 супа/3 морса, поддерживаемая delivery, итог с доставкой ≤180000 копеек RUB; все четыре параметра изменены, нет pizza/kvass/pickup default. |
+
 «Купи» только prepare, consent отдельный для сохранённой текущей версии.
 Unambiguous confirmation parser связывает ответ с одной показанной current card;
 «да» без однозначного контекста требует уточнения. Серверный confirm guard
 проверяет owner/version даже после решения модели.
+Новое согласие B не снимает финансовый барьер A по тому же logical_order_id.
+Current snapshot и paid_snapshot отображаются раздельно: late success A при
+current=B оплачивает A, не B. Изменяющий резерв A reprepare при барьере отклонён
+до HTTP; UI сообщает state_conflict без скрытого нового logical order ID.
 
 ## Widget
 
@@ -56,10 +68,10 @@ decline и ambiguous text не вызывают payment. Цена/состав/r
 | awaiting_confirmation | Текущая карточка и отдельные confirm/decline. |
 | awaiting_payment + created/pending | Ожидание с текстом/иконкой, сохранённая link если получена. |
 | unknown | «Проверяем результат операции. Статус обновится после подтверждения», отдельная иконка проверки, нет повторного create/cancel success. |
-| paid_pending_business | «Оплата получена, оформление заказа завершается». |
-| paid_confirmed | Успех подтверждённого заказа с отдельной иконкой. |
+| paid_pending_business | «Оплата получена, оформление заказа завершается», до явного fulfilled+committed оплаченной версии. |
+| paid_confirmed | Только fulfilled+committed: успех оплаченного снимка с отдельной иконкой; processed/already_processed сам по себе не достаточен. |
 | canceled | Отмена только по достоверному backend state, отдельный текст/иконка. |
-| requires_review | Оплата сохранена, исполнение требует сотрудника; не ложный unpaid/canceled. |
+| requires_review | При cannot_fulfill+released/expired+reason оплата succeeded и доставка delivered сохранены, paid_version не меняется; причина и необходимость сотрудника видимы, без автоматического refund. |
 | refund pending/succeeded/canceled | Сумма и статус внешнего возврата, без кнопки создания. |
 
 UI опрашивает owner-bound GET /api/session/state после reload и во время pending
@@ -81,3 +93,6 @@ Observable component checks покрывают narrow layout/composer/scroll/emp
 media fallback/comparison/history variants, cart back-navigation, saved confirmation
 и stale/decline, тексты/иконки всех статусов и refund. Browser end-to-end suite
 пишет следующий интеграционный блок; здесь определён потребляемый им контракт.
+Agent component checks проходят оба запроса и отрицательные варианты неизвестного
+состава/превышения текущего бюджета; UI различает paid A/current B, terminal
+cannot_fulfill и временный outage без фиктивного успеха/отказа.
