@@ -1,6 +1,6 @@
 name: ukassa-check
 x-fixture: &fixture
-  image: ukassa-fixtures:source-078a073
+  image: ukassa-fixtures:source-88bcb99
   build:
     context: .
     dockerfile: dev/fixtures/Dockerfile
@@ -40,7 +40,7 @@ services:
   migrations:
     cpus: 0.5
     mem_limit: 256m
-    image: ukassa-app:source-078a073
+    image: ukassa-app:source-88bcb99
     build: {context: .}
     environment:
       DATABASE_URL: postgres://ukassa@postgres:5432/ukassa
@@ -50,7 +50,7 @@ services:
   app:
     cpus: 1
     mem_limit: 1g
-    image: ukassa-app:source-078a073
+    image: ukassa-app:source-88bcb99
     build: {context: .}
     environment:
       DATABASE_URL: postgres://ukassa@postgres:5432/ukassa

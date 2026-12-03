@@ -1,5 +1,5 @@
 # Local source reference; pipeline build supplies an OCI release digest via renderer.
-image: ukassa-app:source-078a073
+image: ukassa-app:source-88bcb99
 replicas: 1
 publicOrigin: https://app.ukassa.test
 host: app.ukassa.test

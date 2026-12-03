@@ -1,8 +1,8 @@
 # Upstream OCI index digests verified against Docker Hub/MCR on 2026-12-03.
 # Local source refs are development inputs; pipeline build owns release digests.
 images:
-  - {role: app, environment: production, sourceRevision: 078a073, context: ., dockerfile: Dockerfile, local: 'ukassa-app:source-078a073', releaseDigest: pending-build}
-  - {role: fixtures, environment: check, sourceRevision: 078a073, context: ., dockerfile: dev/fixtures/Dockerfile, local: 'ukassa-fixtures:source-078a073', releaseDigest: pending-build}
+  - {role: app, environment: production, sourceRevision: 88bcb99, context: ., dockerfile: Dockerfile, local: 'ukassa-app:source-88bcb99', releaseDigest: pending-build}
+  - {role: fixtures, environment: check, sourceRevision: 88bcb99, context: ., dockerfile: dev/fixtures/Dockerfile, local: 'ukassa-fixtures:source-88bcb99', releaseDigest: pending-build}
   - {role: node-build-runtime-checks, environment: build-runtime-check, ref: 'node:24.11.1-alpine@sha256:682368d8253e0c3364b803956085c456a612d738bd635926d73fa24db3ce53d7'}
   - {role: postgres, environment: production-check, ref: 'postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94'}
   - {role: redis, environment: production-check, ref: 'redis:7.4.5-alpine@sha256:bb186d083732f669da90be8b0f975a37812b15e913465bb14d845db72a4e3e08'}

@@ -5,7 +5,7 @@ manifest rendering; deployment owns cluster installation. Nothing here publishes
 or deploys. `deploy/images.yaml` distinguishes production/check upstream images
 from app/fixtures build contexts, Dockerfiles and local source-revision refs.
 Upstream version+OCI index digests were obtained from Docker Hub/MCR on
-2026-12-03. Local refs identify runtime source commit `078a073`; release digests
+2026-12-03. Local refs identify runtime source commit `88bcb99`; release digests
 remain `pending-build`, never Docker config IDs. T22/T23 repeat verification
 against final source, and pipeline build supplies actual release digests.
 

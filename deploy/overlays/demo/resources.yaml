@@ -71,12 +71,12 @@ spec:
     metadata:
       labels: {app: ukassa-app}
       annotations:
-        checksum/config: cf3a0ee099de9b36a4e3d544a3d566569cf698a06f9aed9998a96a4ce6113a39
+        checksum/config: 99c2bc6f4bca305654cce5472b323697d02cdbd642fd78407bad968ae4145f74
     spec:
       securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000}
       initContainers:
         - name: migrate
-          image: "ukassa-app:source-078a073"
+          image: "ukassa-app:source-88bcb99"
           command: [node, dev/checks/runtime-env.mjs, migrate]
           env:
             - {name: PGHOST, value: "ukassa-postgresql"}
@@ -95,7 +95,7 @@ spec:
               memory: 128Mi
       containers:
         - name: app
-          image: "ukassa-app:source-078a073"
+          image: "ukassa-app:source-88bcb99"
           ports: [{name: http, containerPort: 8080}]
           env:
             - {name: PGHOST, value: "ukassa-postgresql"}
