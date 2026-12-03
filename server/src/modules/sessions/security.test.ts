@@ -409,7 +409,8 @@ describe('guest/operator/machine trust boundaries with real PostgreSQL and Redis
   });
 
   it('preserves readable one-time token schema and write-only operator password', async () => {
-    const api = parseYaml(await readFile('contracts/browser-api.yaml', 'utf8'));
+    // Trusted repository contract uses many anchors; match dev/checks/schema.mjs.
+    const api = parseYaml(await readFile('contracts/browser-api.yaml', 'utf8'), { maxAliasCount: 10000 });
     const token = api.components.schemas.MachineCredential;
     expect(token.required.sort()).toEqual(['expires_at', 'scope', 'token']);
     expect(token.properties.token.writeOnly === true).toBe(false);
