@@ -25,7 +25,7 @@ describe('exact money and opaque IDs', () => {
     expect(() => Money.fromMinor('1','RUB').add(Money.fromMinor('1','USD'))).toThrow('currency_mismatch');
   });
   it('checks line arithmetic and an explicit fulfillment charge without inventing a breakdown', () => {
-    const lines = [{ product_id: '0001 ', quantity: 3, unit_price: rub('123'), line_total: rub('369') }];
+    const lines = [{ product_id: '0001 ', name: 'Test item', quantity: 3, unit_price: rub('123'), line_total: rub('369') }];
     expect(checkOrderMoney(lines, rub('419'), [rub('50')]).minor).toBe(419n);
     expect(checkOrderMoney(lines, rub('419')).minor).toBe(419n);
     expect(() => checkOrderMoney(lines, rub('420'), [rub('50')])).toThrow('invalid_money');
