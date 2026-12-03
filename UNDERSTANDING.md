@@ -470,10 +470,13 @@ artifact refs. Implementation готовит сценарии и агрегир�
 результатами. Отсутствие runtime-проверки при планировании не является новым
 продуктовым дефектом или успешной приёмкой.
 
-Проверки этого раунда отделены от исторических результатов финализации:
-проверяются YAML без повторяющихся ключей, предписанные поля, последовательность
-R01–R36, непустые критерии, сохранение Q1–Q4, пустой список вопросов и совпадение
-`defaults.e2e` с текущим `tasks.yaml`. Пакет `orchestra_contracts` в текущей
+В этом раунде PyYAML 6.0.3 с отклонением повторных ключей и явные структурные
+проверки подтвердили предписанные поля, последовательность R01–R36 и 141
+непустой критерий. Сравнение с закреплённым checkout подтвердило сохранение
+Q1–Q4 и побайтно неизменный `questions.yaml` с `questions: []`. Команда
+`defaults.e2e` совпадает с `tasks.yaml: defaults.e2e.cmd`; coverage содержит
+все R01–R36, стадии DAG — только S4/S5, критичные задачи остаются T1.
+Пакет `orchestra_contracts` в текущей
 среде отсутствует; прежняя проверка его моделей не объявляется повторённой.
 Это проверка документов; сборка, e2e, Live-вызовы и развёртывание не выполнялись.
 
@@ -488,11 +491,14 @@ Q1–Q4 уже решены человеком; `questions.yaml` содержи�
 
 ## Передача шести обязательных корректировок
 
-В этом этапе изменены только документы анализа, указанные ниже. Остальные
-пути — точные поручения их владельцам на следующих документных этапах;
-они здесь не изменялись, полной согласованности репозитория пока нет.
+Ниже перечислены места закрепления всех шести корректировок в документах
+анализа, включая сохранённые правки предыдущих раундов. Текущий раунд уточнил
+основание анализа, участие confirm в общем guard и исполнительские стадии,
+проверил актуальность остаточных поручений. Остальные пути — поручения их
+владельцам на следующих документных этапах; они здесь не изменялись,
+полной согласованности репозитория пока нет.
 
-| Пункт решения | Изменено в этом раунде | Согласование на следующих этапах | Наблюдаемый критерий |
+| Пункт решения | Сохранённое / уточнённое исправление в анализе | Согласование на следующих этапах | Наблюдаемый критерий |
 | --- | --- | --- | --- |
 | 1. Защита по logical order | UNDERSTANDING: финансовый guard; requirements: R17/R19/R20/R25/R29. | brief/02_scope.md, PLAN.md, solution.yaml, SPEC Financial invariants; contracts/state.md, payment-mcp.md, browser-api.yaml/store-tools.schema.json для IDs; tasks T04/T12/T16/T17/T21; coverage. | A lost reply → edit/confirm B → begin B запрещён → late success A; один provider payment, paid_version=A при current=B, событие/резерв A; гонки вкладок/replicas и reprepare не обходят guard. |
 | 2. Ack отдельно от исполнения | UNDERSTANDING: таблица outcome; requirements: R19/R21/R23/R26/R29. | brief/02_scope.md, PLAN/solution, SPEC; contracts/state.md, store-mcp.md, store-tools.schema.json, integration mapping/schema; tasks T15/T17/T19/T21 и coverage. | fulfilled/committed → paid_confirmed; cannot_fulfill/released либо expired → succeeded + delivered + requires_review; outage → retry; malformed ack не подтверждает исполнение. |
@@ -512,7 +518,26 @@ tiers соответствуют T1/T2/T3. Это закрытие докуме�
 
 **Реально осталось в документах:** перенести пункты 1–3 и 6 в перечисленные
 контракты/SPEC/tasks/coverage и brief; убрать ранние digest/rollout/public HTTPS
-условия из brief. PLAN/solution содержат устаревшие поручения исправить уже
+условия из brief. При чтении закреплённого checkout подтверждены конкретные
+расхождения, которые следует исправлять согласованно, без новых продуктовых задач:
+
+- `contracts/state.md` ещё задаёт partial unique index по `order_version_id`,
+  T16 — максимум одну попытку на version. Нужны logical-order guard/constraint,
+  paid_version и межверсионный сценарий из R20/R29 также в state/payment
+  contracts и T04/T12/T16/T17/T21.
+- `SPEC.md` Product, `contracts/state.md` и T15 ещё связывают payment ack
+  с `paid_confirmed`/commit. В `store-tools.schema.json` BusinessAck нет
+  типизированного fulfillment outcome; `store-mcp.md` опирается на свободный
+  order_status. Перенести таблицу R21/R26 в schemas/mapping и T15/T17/T19/T21.
+- `contracts/browser-api.yaml` MachineCredential.token одновременно required
+  и `writeOnly: true`. Убрать writeOnly только у возвращаемого token,
+  сохранить его у OperatorLogin.password; согласовать стандартный HTTP MCP сценарий
+  выдачи/истечения/отзыва в T05/T10/T21 и coverage R09.
+- `SPEC.md` Product, `contracts/ui-agent.md`, brief и T13/T19/T21 требуют
+  явного разделения универсальной policy и конкретного fixture R12;
+  добавить проверку иного запроса без изменения утверждённого объёма.
+
+PLAN/solution содержат устаревшие поручения исправить уже
 обновлённые SPEC/tasks/contracts/tiers: заменить их этой проверенной границей
 закрытого и оставшегося. Один дефект, повторённый в нескольких review-пакетах,
 не создаёт несколько продуктовых задач. Отсутствие чужих частей в review-пакете
