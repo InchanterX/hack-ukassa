@@ -78,3 +78,20 @@ Tests were added after implementation. No prior behavioral RED is claimed. Initi
 failures were a USD string with thirteen decimal places (contract allows twelve) and an expired
 credential fixture violating `expires_at > issued_at`; corrected fixtures retain the original
 boundary/expiry assertions.
+
+## Observed check results
+
+[`offline-results.json`](offline-results.json) records commands, source snapshot, environment,
+exit codes, scope and limitations. The dedicated Node 24 runner passed full workspace
+`npm run validate` and the complete component suite (18 files / 373 tests), including 41 focused
+model checks. A scripted loopback runner exercise passed all four scenarios (two generation
+HTTP exchanges each, three dialogue exchanges each) and verified own-data cleanup; it is
+explicitly **offline plumbing**, using static scripted responses, not Live generation evidence.
+The unconfigured runner correctly returned `not_verified` with a nonzero exit and no traces.
+
+The required repository wrappers were executed. Shared `check_node_modules` was concurrently
+mutated by other check containers: validate encountered npm `ENOTEMPTY` and later missing `tsc`;
+component suffered worker startup failures. Those wrapper executions remain blocked/environment
+failures, not passing results. The separate runner streamed the same checkout into a private
+`/workspace` tmpfs and installed its own locked dependencies; its full checks passed. No shared
+check scripts, volume, dependencies, remotes or configuration were changed to hide the failure.
