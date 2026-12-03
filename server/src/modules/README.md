@@ -1,0 +1,1 @@
+Place server modules here as default exports implementing ServerModule from ../ports.js. They are discovered in filename order at startup; module registration failures stop startup. Name the dependency owner infrastructure and implement ready() to report database/schema and Redis availability before readiness can pass.
