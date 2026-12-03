@@ -381,6 +381,18 @@ for (const role of ['store-a', 'store-b']) {
     const unpaid = await run('prepare_order', { items: [{ product_id: 'kvass', quantity: 2 }], fulfillment: { method: 'pickup' } }, 'PrepareOutput');
     context.operation_key = 'mapped-cancel';
     expect(await run('cancel_order', { external_order_id: unpaid.external_order_id, reason: 'test' }, 'CancelOutput')).toMatchObject({ canceled: true, reservation_status: 'released' });
+    for (const [fault, status, reason] of [['cannot_fulfill', 'released', 'synthetic_unavailable'], ['reserve_expired', 'expired', 'reserve_expired']]) {
+      await f.control('reset', {});
+      context.operation_key = 'prepare-refusal';
+      const refused = await run('prepare_order', { items: [{ product_id: 'kvass', quantity: 2 }], fulfillment: { method: 'pickup' } }, 'PrepareOutput');
+      await f.control('faults', { [fault]: true });
+      context.operation_key = 'deliver-refusal';
+      const refusedInput = { ...input, event_id: 'refused-event', amount: refused.total, external_order_id: refused.external_order_id };
+      expect(await run('deliver_event', refusedInput, 'BusinessAck')).toMatchObject({ fulfillment_outcome: 'cannot_fulfill', reservation_status: status, reason });
+      context.operation_key = 'retry-refusal';
+      expect(await run('deliver_event', refusedInput, 'BusinessAck')).toMatchObject({ result: 'already_processed', reservation_status: status, reason });
+      expect((await f.get('/__fixtures/state')).counters).toMatchObject({ delivery: 1, stock: 0 });
+    }
   });
 }
 it('both OpenAPI profiles reject incomplete/contradictory payment acks and keep refund acks separate', async () => {
