@@ -29,8 +29,9 @@ constraints:
     Четыре вопроса закрыты sealed answers revision 5, execution
     de3848a6-9e03-416f-8961-e3c1fb12eaf7, sealed_at 2026-12-03T07:13:52.741585Z;
     у всех status answered и автор InchanterX. Ответы — обязательные решения,
-    не допущения. Новый раунд вопросов не открывается; оставшаяся
-    неопределённость записывается только в assumptions.
+    не допущения. Sealed revision 1 execution
+    e0727c9e-9a4b-4f98-91a7-fb99e831a66a от 2026-12-03T13:22:19.770758Z
+    не содержит новых вопросов или заменяющих решений; Q1–Q4 сохраняют силу.
   - >-
     Решение Q1: сохранить обязательный create_payment через MCP ЮKassa.
     До checkout выполнить tools/list и настоящий тестовый tools/call, зафиксировать
@@ -652,8 +653,8 @@ requirements:
         сохранённой версии и проверенным данным магазина восстанавливает пропущенные
         результаты; delivered terminal cannot_fulfill не повторяется бесконечно.
       - >-
-        State, store schemas, mapping, outbox/reconciliation, A/B fixtures и критерии
-        T15/T17/T19/T21 должны одинаково различать доставку и исполнение. Проверяются
+        Store schemas, mapping и outbox/reconciliation одинаково различают доставку
+        и исполнение. На A/B fixtures проверяются
         fulfilled/committed, cannot_fulfill/released|expired, повтор already_processed,
         временный outage и противоречивый ack по БД/HTTP/stock counters.
 
@@ -858,13 +859,6 @@ requirements:
 
 assumptions:
   - >-
-    Предписанная схема анализа содержит только четыре корневых поля;
-    дополнительное корневое поле defaults не добавляется. requirements.yaml содержит
-    goals/constraints/requirements/assumptions; элементы requirements имеют
-    id/statement/acceptance_criteria. questions.yaml содержит questions с
-    text/proposed_default. Непустой defaults.e2e определён в UNDERSTANDING.md
-    как договорённость для последующей конфигурации проверок и закреплён в R03.
-  - >-
     Это новый проект. Default стек — TypeScript/Node.js 24 LTS, Fastify,
     React/Vite, PostgreSQL 17 и Redis 7.4. Точные совместимые patch versions,
     lockfile и immutable upstream refs фиксируются при реализации. App/fixtures
@@ -905,8 +899,9 @@ assumptions:
     является согласованным интерфейсом будущей проверки, а не уже работающим тестом.
   - >-
     Оператор предоставляет внешний HTTPS origin, доступный кластер с storage,
-    реальные Secret и разрешённые внешние endpoint. Их отсутствие не мешает
-    анализу, но не позволяет объявить Live-платежи или rollout проверенными.
+    реальные Secret и разрешённые внешние endpoint. Пока они недоступны,
+    независимая реализация продолжается, Live-платежи и rollout не считаются
+    проверенными; отсутствие раннего платёжного evidence блокирует checkout по R04.
   - >-
     Для согласования ack принят минимальный typed payment outcome fulfilled либо
     cannot_fulfill; терминальный ответ содержит согласованное состояние резерва.
