@@ -154,11 +154,11 @@ async function structuralBundle(change = (_files: any) => {}) {
     { id: 'lost', time, layer: 'sdk', method: 'tools/call', params: { name: 'create_payment', arguments: args }, outcome: 'unknown' },
     { id: 'lost-http', time, layer: 'http', callId: 'lost', method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: { name: 'create_payment', arguments: args } } },
     { id: 'fault', time, layer: 'fault', callId: 'lost', method: 'drop-response', outcome: 'response_discarded' },
+    { id: 'read', time, layer: 'sdk', method: 'tools/call', params: { name: 'read_payment' }, outcome: 'result', result },
+    { id: 'read-http', time, layer: 'http', callId: 'read', method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: { name: 'read_payment' } } },
     { id: 'repeat', time, layer: 'sdk', method: 'tools/call', params: { name: 'create_payment', arguments: args }, outcome: 'result', result },
     { id: 'repeat-http', time, layer: 'http', callId: 'repeat', method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: { name: 'create_payment', arguments: args } } },
     { id: 'changed', time, layer: 'sdk', method: 'tools/call', params: { name: 'create_payment', arguments: { ...args, money: { minor: '119999', currency: 'RUB' } } }, outcome: 'local_conflict', networkRequests: 0 },
-    { id: 'read', time, layer: 'sdk', method: 'tools/call', params: { name: 'read_payment' }, outcome: 'result', result },
-    { id: 'read-http', time, layer: 'http', callId: 'read', method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: { name: 'read_payment' } } },
     { id: 'refund-read', time, layer: 'sdk', method: 'tools/call', params: { name: 'read_refunds', arguments: { payment: 'payment-1' } }, outcome: 'result', result: {
       content: [], structuredContent: {
         partial: { id: 'partial-1', payment: 'payment-1', money: { minor: '10000', currency: 'RUB' }, status: 'succeeded' },
@@ -186,10 +186,10 @@ async function structuralBundle(change = (_files: any) => {}) {
   const proof = (role, field = role) => ref(role, 'independent-proof', '/result/' + field);
   const raw = (role, field) => ref(role, 'repeat', '/result/structuredContent/' + field);
   const observations = {
-    correlation: observed([ref('key', 'repeat', '/params/arguments/key'), ref('correlation', 'repeat', '/params/arguments/correlation'), raw('providerPaymentId', 'id'), raw('money', 'money'), raw('status', 'status')]),
-    idempotency: observed([ref('originalKey', 'lost', '/params/arguments/key'), ref('repeatedKey', 'repeat', '/params/arguments/key'), raw('originalProviderId', 'id'), raw('repeatedProviderId', 'id'), proof('effectsBefore', 'before'), proof('effectsAfter', 'after')]),
+    correlation: observed([ref('key', 'repeat', '/params/arguments/key'), ref('inputCorrelation', 'repeat', '/params/arguments/correlation'), raw('correlation', 'correlation'), raw('providerPaymentId', 'id'), raw('money', 'money'), raw('status', 'status')]),
+    idempotency: observed([ref('originalKey', 'lost', '/params/arguments/key'), ref('repeatedKey', 'repeat', '/params/arguments/key'), ref('originalProviderId', 'read', '/result/structuredContent/id'), raw('repeatedProviderId', 'id'), proof('effectsBefore', 'before'), proof('effectsAfter', 'after')]),
     'changed-args': observed([ref('originalArgs', 'repeat', '/params/arguments'), ref('changedArgs', 'changed', '/params/arguments'), ref('originalKey', 'repeat', '/params/arguments/key'), ref('changedKey', 'changed', '/params/arguments/key'), ref('outcome', 'changed', '/outcome'), ref('networkRequests', 'changed', '/networkRequests')]),
-    'lost-response': observed([ref('lostOutcome', 'lost', '/outcome'), ref('recoveredKey', 'repeat', '/params/arguments/key'), ref('recoveredCorrelation', 'read', '/result/structuredContent/correlation'), ref('recoveredProviderId', 'read', '/result/structuredContent/id'), proof('effectsBefore', 'before'), proof('effectsAfter', 'after')]),
+    'lost-response': observed([ref('lostOutcome', 'lost', '/outcome'), ref('recoveredKey', 'lost', '/params/arguments/key'), ref('recoveredCorrelation', 'read', '/result/structuredContent/correlation'), ref('recoveredProviderId', 'read', '/result/structuredContent/id'), proof('effectsBefore', 'before'), proof('effectsAfter', 'after')]),
     'retry-boundaries': observed([proof('proxyPolicyRef')]),
     status: observed([ref('providerPaymentId', 'read', '/result/structuredContent/id'), ref('correlation', 'read', '/result/structuredContent/correlation'), ref('money', 'read', '/result/structuredContent/money'), ref('status', 'read', '/result/structuredContent/status'), proof('authentication')]),
     refunds: observed([
@@ -203,7 +203,7 @@ async function structuralBundle(change = (_files: any) => {}) {
     tool: method === 'create' ? 'create_payment' : method === 'refunds' ? 'read_refunds' : 'read_payment',
     authenticationEvidence: 'test-auth-observation', fields: method === 'refunds'
       ? { providerRefundId: { eventId: 'refund-read', pointer: '/result/structuredContent/partial/id' } }
-      : { providerPaymentId: { eventId: 'read', pointer: '/result/structuredContent/id' } },
+      : { providerPaymentId: { eventId: method === 'create' ? 'repeat' : 'read', pointer: '/result/structuredContent/id' } },
   }]));
   const files = { 'trace.json': trace, 'observations.json': observations, 'mapping.json': mapping };
   change(files);
@@ -216,6 +216,98 @@ it('structurally complete supplied observations still cannot enable checkout or 
   const result = await structuralBundle();
   expect(result).toMatchObject({ status: 'complete_for_mapping_review', checkout: false, problems: [] });
   expect(result.remaining.join(' ')).toContain('T03 remains open');
+});
+const createSourceProblem = 'correlation requires one successful create_payment result with returned identity/correlation/Money/status';
+const repeatSourceProblem = 'idempotency requires distinct ordered create_payment calls with identical arguments and linked results';
+const originalIdentityProblem = 'original identity must come from the original create result or its mapped recovery before replay';
+const conflictSourceProblem = 'changed-args proof must link whole requests to the same actual pre-network conflict';
+function evidenceRef(files: any, property: string, role: string) {
+  return files['observations.json'][property].refs.find(ref => ref.role === role);
+}
+it('accepts a returned original create identity before a separate lost replay and successful repeat', async () => {
+  const result = await structuralBundle(files => {
+    const trace = files['trace.json'];
+    const original = structuredClone(trace.find(event => event.id === 'repeat'));
+    original.id = 'original';
+    trace.splice(trace.findIndex(event => event.id === 'lost'), 0,
+      { id: 'original-send', time: original.time, layer: 'http', callId: original.id, method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: original.params } },
+      { id: 'original-response', time: original.time, layer: 'http', callId: original.id, method: 'POST', outcome: 'response', status: 200 },
+      original,
+    );
+    evidenceRef(files, 'idempotency', 'originalKey').eventId = original.id;
+    evidenceRef(files, 'idempotency', 'originalProviderId').eventId = original.id;
+    for (const ref of files['observations.json'].correlation.refs) ref.eventId = original.id;
+  });
+  expect(result).toMatchObject({ status: 'complete_for_mapping_review', checkout: false, problems: [] });
+});
+it('retains the original MCP text envelope for create identity and repeated result references', async () => {
+  const result = await structuralBundle(files => {
+    const repeat = files['trace.json'].find(event => event.id === 'repeat');
+    repeat.result = { content: [{ type: 'text', text: JSON.stringify(repeat.result.structuredContent) }] };
+    const refs = [
+      ...Object.values(files['observations.json']).flatMap((item: any) => item.refs),
+      ...Object.values(files['mapping.json']).flatMap((item: any) => Object.values(item.fields)),
+    ] as any[];
+    for (const ref of refs.filter(ref => ref.eventId === 'repeat' && ref.pointer.startsWith('/result/structuredContent/'))) {
+      ref.jsonPointer = ref.pointer.slice('/result/structuredContent'.length);
+      ref.pointer = '/result/content/0/text';
+    }
+  });
+  expect(result).toMatchObject({ status: 'complete_for_mapping_review', checkout: false, problems: [] });
+});
+it.each([
+  ['detached create summary', files => { files['trace.json'].find(event => event.id === 'repeat').layer = 'operator-summary'; }, createSourceProblem],
+  ['errored create result', files => { files['trace.json'].find(event => event.id === 'repeat').result.isError = true; }, createSourceProblem],
+  ['create mapped to read', files => { files['mapping.json'].create.tool = 'read_payment'; }, 'create mapping/input/result must identify the same create_payment call'],
+  ['correlation only echoed in request', files => { evidenceRef(files, 'correlation', 'correlation').pointer = '/params/arguments/correlation'; }, createSourceProblem],
+  ['create identity from read', files => { evidenceRef(files, 'correlation', 'providerPaymentId').eventId = 'read'; }, createSourceProblem],
+  ['missing caller correlation', files => { files['observations.json'].correlation.refs = files['observations.json'].correlation.refs.filter(ref => ref.role !== 'inputCorrelation'); }, 'missing observation role: correlation/inputCorrelation'],
+  ['input correlation from another call', files => { evidenceRef(files, 'correlation', 'inputCorrelation').eventId = 'lost'; }, 'correlation requires actual create_payment request key/correlation'],
+  ['one create masquerading as repeat', files => { evidenceRef(files, 'idempotency', 'originalKey').eventId = 'repeat'; }, repeatSourceProblem],
+  ['unknown repeat result', files => { evidenceRef(files, 'idempotency', 'repeatedKey').eventId = 'lost'; }, 'repeated key must come from a successful create_payment request'],
+  ['repeat identity from status read', files => { evidenceRef(files, 'idempotency', 'repeatedProviderId').eventId = 'read'; }, 'repeated identity must come from a successful create_payment result'],
+  ['original identity borrowed from repeat', files => { evidenceRef(files, 'idempotency', 'originalProviderId').eventId = 'repeat'; }, originalIdentityProblem],
+  ['original identity copied into read request', files => {
+    const read = files['trace.json'].find(event => event.id === 'read');
+    read.params.arguments = { id: 'payment-1' };
+    files['trace.json'].find(event => event.id === 'read-http').rpc.params = structuredClone(read.params);
+    evidenceRef(files, 'idempotency', 'originalProviderId').pointer = '/params/arguments/id';
+  }, originalIdentityProblem],
+  ['repeat with additional argument', files => {
+    const repeat = files['trace.json'].find(event => event.id === 'repeat');
+    repeat.params.arguments = { ...repeat.params.arguments, unobserved: true };
+    files['trace.json'].find(event => event.id === 'repeat-http').rpc.params = structuredClone(repeat.params);
+    evidenceRef(files, 'changed-args', 'originalArgs').value = repeat.params.arguments;
+  }, repeatSourceProblem],
+  ['duplicated original identity', files => { files['observations.json'].idempotency.refs.push({ ...evidenceRef(files, 'idempotency', 'originalProviderId') }); }, originalIdentityProblem],
+  ['duplicated repeated key', files => { files['observations.json'].idempotency.refs.push({ ...evidenceRef(files, 'idempotency', 'repeatedKey') }); }, 'repeated key must come from a successful create_payment request'],
+  ['identity recovered after replay', files => {
+    const trace = files['trace.json'];
+    const read = trace.splice(trace.findIndex(event => event.id === 'read'), 1)[0];
+    trace.push(read);
+  }, originalIdentityProblem],
+  ['recovery predating lost call', files => {
+    const trace = files['trace.json'];
+    const read = trace.splice(trace.findIndex(event => event.id === 'read'), 1)[0];
+    trace.splice(trace.findIndex(event => event.id === 'lost'), 0, read);
+  }, 'recovery must follow the correlated lost create_payment call'],
+  ['recovery key borrowed from replay', files => { evidenceRef(files, 'lost-response', 'recoveredKey').eventId = 'repeat'; }, 'recovery must follow the correlated lost create_payment call'],
+  ['duplicated loss outcome', files => { files['observations.json']['lost-response'].refs.push({ ...evidenceRef(files, 'lost-response', 'lostOutcome') }); }, 'missing correlated injected response-loss boundary'],
+  ['detached local conflict summary', files => { files['trace.json'].find(event => event.id === 'changed').layer = 'operator-summary'; }, conflictSourceProblem],
+  ['conflict outcomes from a summary', files => {
+    const proof = files['trace.json'].find(event => event.id === 'independent-proof').result;
+    Object.assign(proof, { outcome: 'local_conflict', networkRequests: 0 });
+    for (const role of ['outcome', 'networkRequests']) Object.assign(evidenceRef(files, 'changed-args', role), { eventId: 'independent-proof', pointer: '/result/' + role });
+  }, conflictSourceProblem],
+  ['partial changed arguments', files => {
+    Object.assign(evidenceRef(files, 'changed-args', 'changedArgs'), { pointer: '/params/arguments/money', value: { minor: '119999', currency: 'RUB' } });
+  }, conflictSourceProblem],
+  ['changed key from another call', files => { evidenceRef(files, 'changed-args', 'changedKey').eventId = 'lost'; }, conflictSourceProblem],
+  ['duplicated conflict network count', files => { files['observations.json']['changed-args'].refs.push({ ...evidenceRef(files, 'changed-args', 'networkRequests') }); }, conflictSourceProblem],
+])('rejects %s with matching values and recomputed receipt/hashes', async (_label, change, expected) => {
+  const result = await structuralBundle(change);
+  expect(result).toMatchObject({ status: 'incomplete', checkout: false });
+  expect(result.problems).toContain(expected);
 });
 it('resolves status and recovery identity from the original MCP text JSON', async () => {
   const result = await structuralBundle(files => {
