@@ -14,11 +14,11 @@ export function createSessionsModule(options: SecurityOptions = {}): ServerModul
         if (request.body !== undefined && request.body !== null && (typeof request.body !== 'object' || Object.keys(request.body).length)) throw new SecurityError(400, 'invalid_request');
         await security.limit(request, 'session-create');
         const issued = await security.repository.create('guest', security.sessionSeconds, security.dialogueSeconds);
-        const state = await readState(security.repository, issued.identity, security.dialogueSeconds);
+        const state = await readState(security.repository, issued.identity, security.dialogueSeconds, security.checkoutReadiness);
         setCookie(reply, GUEST_COOKIE, issued.token, security.sessionSeconds);
         return reply.code(201).send(state);
       }));
-      app.get('/api/session/state', protectedHandler(async request => readState(security.repository, security.guest(request), security.dialogueSeconds)));
+      app.get('/api/session/state', protectedHandler(async request => readState(security.repository, security.guest(request), security.dialogueSeconds, security.checkoutReadiness)));
       app.post('/api/session/logout', protectedHandler(async (request, reply) => {
         await security.repository.revoke(security.guest(request));
         setCookie(reply, GUEST_COOKIE, '', 0);

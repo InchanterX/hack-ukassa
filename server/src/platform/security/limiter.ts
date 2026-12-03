@@ -21,16 +21,23 @@ redis.call('PEXPIRE', KEYS[1], math.ceil(cap / rate) + 60000)
 return allowed
 `;
 export class DistributedLimiter {
-  constructor(private readonly redis: RedisLimitClient) {}
+  constructor(private readonly redis: RedisLimitClient, private readonly timeoutMs = 2000) {
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new Error('Invalid limiter timeout');
+  }
   async consume(namespace: string, storeId: string, principalId: string, perMinute = 30, burst = 10, integrationId = 'security'): Promise<void> {
     if (![perMinute, burst].every(n => Number.isSafeInteger(n) && n > 0)) throw new Error('Invalid limiter configuration');
     let allowed: unknown;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      allowed = await this.redis.eval(BUCKET, {
-        keys: [scopedKey(namespace, storeId, integrationId, principalId)], arguments: [String(burst), String(perMinute)],
-      });
-    } catch { throw new SecurityError(503, 'limit_unavailable'); }
-    if (allowed === 0) throw new SecurityError(429, 'rate_limited');
-    if (allowed !== 1) throw new SecurityError(503, 'limit_unavailable');
+      allowed = await Promise.race([
+        this.redis.eval(BUCKET, {
+          keys: [scopedKey(namespace, storeId, integrationId, principalId)], arguments: [String(burst), String(perMinute)],
+        }),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Limiter timeout')), this.timeoutMs); }),
+      ]);
+    } catch { throw new SecurityError(503, 'dependency_unavailable'); }
+    finally { if (timer) clearTimeout(timer); }
+    if (allowed === 0) throw new SecurityError(429, 'limit_exceeded');
+    if (allowed !== 1) throw new SecurityError(503, 'dependency_unavailable');
   }
 }

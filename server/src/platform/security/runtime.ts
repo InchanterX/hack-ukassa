@@ -1,9 +1,11 @@
+import type { CallToolResult, JSONRPCResponse } from '@modelcontextprotocol/sdk/types.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
 import pg from 'pg';
 import { createClient } from 'redis';
 import type { AppConfig } from '../../ports.js';
 import type { OwnerContext } from '../persistence/ports.js';
 import { SessionRepository, type OwnedResource } from '../../modules/sessions/repository.js';
+import type { CheckoutReadiness } from '../../modules/sessions/state.js';
 import { DistributedLimiter, type RedisLimitClient } from './limiter.js';
 import { GUEST_COOKIE, OPERATOR_COOKIE, SecurityError, credentialHash, positiveInteger, readCookie, requireOrigin, unauthorized, type Identity } from './primitives.js';
 
@@ -15,6 +17,8 @@ export interface SecurityRuntime {
   sessionSeconds: number; dialogueSeconds: number; operatorSeconds: number;
   requestsPerMinute: number; burst: number;
   operatorPasswordHash?: string;
+  /** Set by the payment module during root module registration. */
+  checkoutReadiness?: CheckoutReadiness;
   guest(request: FastifyRequest): Identity;
   operator(request: FastifyRequest): Identity;
   machine(request: FastifyRequest): Identity;
@@ -57,6 +61,7 @@ export function installSecurity(app: FastifyInstance, config: AppConfig, options
   if (origin.protocol !== 'https:' || origin.origin !== config.publicOrigin) throw new Error('Invalid PUBLIC_ORIGIN');
   const storeId = options.storeId ?? env.STORE_ID ?? (env.STORE_URL ? `store-${credentialHash(env.STORE_URL)}` : 'default');
   if (!storeId) throw new Error('Invalid store identity');
+  if (!options.pool && !config.databaseUrl) throw new Error('DATABASE_URL is required for security');
   const pool = options.pool ?? new pg.Pool({ connectionString: config.databaseUrl, connectionTimeoutMillis: 2000, statement_timeout: 5000 });
   let connection: Promise<unknown> | undefined;
   const client = options.redis ? undefined : createClient({ url: config.redisUrl, disableOfflineQueue: true, socket: { connectTimeout: 2000, reconnectStrategy: false } });
@@ -119,7 +124,20 @@ export function installSecurity(app: FastifyInstance, config: AppConfig, options
       reply.header('cache-control', 'no-store');
       if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && !path.endsWith('/logout')) await runtime.limit(request);
       if (request.securityIdentity.kind !== 'operator') {
-        await checkReferences(runtime, request);
+        try { await checkReferences(runtime, request); }
+        catch (error) {
+          const body = request.body as { jsonrpc?: unknown; method?: unknown; id?: unknown } | undefined;
+          if (request.securityIdentity.kind === 'machine' && error instanceof SecurityError
+              && body?.jsonrpc === '2.0' && body.method === 'tools/call'
+              && (typeof body.id === 'string' || typeof body.id === 'number')) {
+            const result: CallToolResult = { isError: true, content: [{ type: 'text', text: JSON.stringify({ error: {
+              code: error.code, message: error.code, request_id: request.id, retryable: false,
+            } }) }] };
+            const response: JSONRPCResponse = { jsonrpc: '2.0', id: body.id, result };
+            return reply.send(response);
+          }
+          throw error;
+        }
       }
     } catch (error) { return sendSecurityError(error, request, reply); }
   });
@@ -132,7 +150,7 @@ const references: Record<string, OwnedResource> = {
 };
 async function checkReferences(runtime: SecurityRuntime, request: FastifyRequest): Promise<void> {
   const identity = authenticated(request, ['guest', 'machine']);
-  const records = [request.params, request.body];
+  const records = [request.params, request.query, request.body];
   // Standard MCP tools/call wraps inputs in params.arguments. Session/list calls
   // need only the bearer; the transport/tool owner must use security.owner().
   const body = request.body as { params?: { arguments?: unknown } } | undefined;

@@ -9,6 +9,8 @@ type State = components['schemas']['State'];
 type Order = components['schemas']['Order'];
 type Attempt = components['schemas']['Attempt'];
 type Refund = components['schemas']['Refund'];
+/** Payment owner supplies verified readiness; no external I/O runs under SQL locks. */
+export type CheckoutReadiness = () => Promise<{ available: boolean; reason: string }>;
 interface VersionRow {
   id: string; logical_order_id: string; external_order_id: string; integration_version_id: string;
   lines: PrepareOutput['lines']; fulfillment: PrepareOutput['fulfillment']; total_minor: string; currency: string;
@@ -29,11 +31,11 @@ async function snapshot(client: PoolClient, orderId: string, versionId: string):
   };
 }
 /** An explicit projection: never serialize credential, principal, internal evidence or SQL rows. */
-export async function readState(repository: SessionRepository, owner: Identity, dialogueSeconds: number): Promise<State> {
+export async function readState(repository: SessionRepository, owner: Identity, dialogueSeconds: number, checkoutReadiness?: CheckoutReadiness): Promise<State> {
   // READ COMMITTED plus the session lock serializes dialogue recreation; a
   // separate repeatable snapshot keeps current/paid versions and money coherent.
   await transaction(repository.pool, client => repository.ensureDialogue(client, owner, dialogueSeconds));
-  return transaction(repository.pool, async client => {
+  const projection = await transaction(repository.pool, async client => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     const session = await repository.liveGuest(client, owner);
     const conversation = (await client.query<{ id: string }>(`SELECT id FROM conversations
@@ -82,12 +84,21 @@ export async function readState(repository: SessionRepository, owner: Identity, 
       WHERE v.store_id=$1 AND v.status='active'`, [owner.storeId])).rows;
     // Every required store capability must be explicitly supported. Provider
     // readiness is separately owned; never advertise checkout on store evidence alone.
-    const required = ['search_products', 'get_product', 'prepare_order', 'get_order', 'cancel_order'];
+    const required = ['search_products', 'get_product', 'prepare_order', 'get_order', 'cancel_order', 'deliver_event'];
     const available = required.every(name => capabilities.some(c => c.capability === name && c.status === 'supported'));
-    return {
+    const state: State = {
       session: { expires_at: session.expires_at.toISOString(), dialogue_retention_days: Math.ceil(dialogueSeconds / 86400) },
       conversation: { id: conversation.id, messages }, cart: { id: cartRow.id, revision, items: cartRow.items }, orders,
       capabilities: { checkout_available: false, checkout_reason: available ? 'Payment contract unavailable' : 'Integration unavailable', price_history: capabilities.some(c => c.capability === 'price_history' && c.status === 'supported') },
     };
+    return { state, available };
   });
+  if (projection.available && checkoutReadiness) {
+    try {
+      const readiness = await checkoutReadiness();
+      projection.state.capabilities.checkout_available = readiness.available === true;
+      projection.state.capabilities.checkout_reason = readiness.available === true ? '' : typeof readiness.reason === 'string' ? readiness.reason : 'Payment readiness unavailable';
+    } catch { projection.state.capabilities.checkout_reason = 'Payment readiness unavailable'; }
+  }
+  return projection.state;
 }

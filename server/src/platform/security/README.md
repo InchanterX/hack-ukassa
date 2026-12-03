@@ -32,7 +32,7 @@ Configuration uses Secret-backed `OPERATOR_PASSWORD_HASH` (Argon2id only),
 `SESSION_TTL_SECONDS` (86400), `DIALOGUE_RETENTION_SECONDS` (2592000), optional
 `OPERATOR_SESSION_TTL_SECONDS` (86400), `RATE_REQUESTS_PER_MINUTE` (30),
 `RATE_BURST` (10), `OPERATOR_LOGIN_REQUESTS_PER_MINUTE`/`OPERATOR_LOGIN_BURST`
-(5/5). Login has per-store and per-socket-IP Redis buckets. Missing Redis fails
+(5/5). Login has per-store and per-socket-IP Redis buckets. Missing, malformed or stalled Redis (2s deadline) fails
 closed for new bounded actions, while state reads/logout and financial workers
 continue. Missing operator hash disables login with a safe 503.
 
@@ -42,7 +42,11 @@ restarts; changing it intentionally isolates all previous records.
 
 The state projection preserves current and paid snapshots separately and never
 returns SQL session/credential rows. Checkout remains unavailable until the
-payment/integration owner supplies its verified capability aggregation; store
+payment owner sets `app.security.checkoutReadiness = async () => ({ available,
+reason })` during root module registration. Sessions requires every mandatory
+store capability (including event delivery) and calls this provider outside SQL
+transactions; missing/failed readiness stays closed. If the payment module loads
+before sessions/operator, it can call `installSecurity(app, config)` first. Store
 capabilities alone cannot establish payment readiness. Dialogue cleanup runs
 once per minute on each replica and deletes only expired conversations/results.
 Financial retention is always disabled: no finances, jobs, principals or session

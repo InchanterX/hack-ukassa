@@ -22,7 +22,7 @@ export function createOperatorModule(options: SecurityOptions = {}): ServerModul
         // bucket; the store-wide bucket also bounds distributed password work.
         await security.limiter.consume('operator-login-global', security.storeId, 'operator-login', loginPerMinute, loginBurst);
         await security.limiter.consume('operator-login-ip', security.storeId, request.raw.socket.remoteAddress ?? 'unknown', loginPerMinute, loginBurst);
-        if (!security.operatorPasswordHash) throw new SecurityError(503, 'operator_unavailable');
+        if (!security.operatorPasswordHash) throw new SecurityError(503, 'dependency_unavailable');
         const { password } = request.body as { password: string };
         if (!await argon2.verify(security.operatorPasswordHash, password)) throw unauthorized();
         const issued = await security.repository.create('operator', security.operatorSeconds, security.dialogueSeconds);

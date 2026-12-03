@@ -11,7 +11,7 @@ export interface Identity {
 export class SecurityError extends Error {
   constructor(public readonly statusCode: number, public readonly code: string) { super(code); }
 }
-export const unauthorized = () => new SecurityError(401, 'unauthorized');
+export const unauthorized = () => new SecurityError(401, 'unauthenticated');
 export const notFound = () => new SecurityError(404, 'not_found');
 export function credential(kind: CredentialKind): string {
   return `${{ guest: 'g', operator: 'o', machine: 'm' }[kind]}_${randomBytes(32).toString('base64url')}`;
