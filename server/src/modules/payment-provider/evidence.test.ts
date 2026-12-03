@@ -116,6 +116,9 @@ it('probe fetch records response loss, blocks hidden SDK replay and never forwar
   await expect(observedFetch('https://other.example/mcp', init)).rejects.toThrow('escaped authorized');
   await expect(observedFetch('https://mcp.example/other', init)).rejects.toThrow('escaped authorized');
   expect(fetchCalls).toBe(1);
+  await expect(observedFetch('https://mcp.example/mcp', { method: 'POST', body: 'not-json' })).rejects.toThrow('uninspectable MCP POST');
+  await expect(observedFetch('https://mcp.example/mcp', { method: 'POST', body: '[]' })).rejects.toThrow('uninspectable MCP POST');
+  expect(fetchCalls).toBe(1);
   const response = await observedFetch('https://mcp.example/mcp', { method: 'POST', body: JSON.stringify({ method: 'tools/call', params: { name: 'observed_status_tool' } }) });
   expect(response.status).toBe(200);
   expect(fetchCalls).toBe(2);
@@ -130,10 +133,10 @@ async function structuralBundle(change = (_files: any) => {}) {
     { id: 'list', time, layer: 'sdk', method: 'tools/list', outcome: 'result', result: { tools: ['create_payment', 'read_payment', 'read_refunds'].map(name => ({ name, inputSchema: { type: 'object' } })) } },
     { id: 'list-http', time, layer: 'http', callId: 'list', method: 'POST', outcome: 'send', rpc: { method: 'tools/list' } },
     { id: 'lost', time, layer: 'sdk', method: 'tools/call', params: { name: 'create_payment', arguments: args }, outcome: 'unknown' },
-    { id: 'lost-http', time, layer: 'http', callId: 'lost', method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: { name: 'create_payment' } } },
+    { id: 'lost-http', time, layer: 'http', callId: 'lost', method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: { name: 'create_payment', arguments: args } } },
     { id: 'fault', time, layer: 'fault', callId: 'lost', method: 'drop-response', outcome: 'response_discarded' },
     { id: 'repeat', time, layer: 'sdk', method: 'tools/call', params: { name: 'create_payment', arguments: args }, outcome: 'result', result },
-    { id: 'repeat-http', time, layer: 'http', callId: 'repeat', method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: { name: 'create_payment' } } },
+    { id: 'repeat-http', time, layer: 'http', callId: 'repeat', method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: { name: 'create_payment', arguments: args } } },
     { id: 'changed', time, layer: 'sdk', method: 'tools/call', params: { name: 'create_payment', arguments: { ...args, money: { minor: '119999', currency: 'RUB' } } }, outcome: 'local_conflict', networkRequests: 0 },
     { id: 'read', time, layer: 'sdk', method: 'tools/call', params: { name: 'read_payment' }, outcome: 'result', result },
     { id: 'read-http', time, layer: 'http', callId: 'read', method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: { name: 'read_payment' } } },
@@ -155,7 +158,7 @@ async function structuralBundle(change = (_files: any) => {}) {
   const observations = {
     correlation: observed([ref('key', 'repeat', '/params/arguments/key'), ref('correlation', 'repeat', '/params/arguments/correlation'), raw('providerPaymentId', 'id'), raw('money', 'money'), raw('status', 'status')]),
     idempotency: observed([ref('originalKey', 'lost', '/params/arguments/key'), ref('repeatedKey', 'repeat', '/params/arguments/key'), raw('originalProviderId', 'id'), raw('repeatedProviderId', 'id'), proof('effectsBefore', 'before'), proof('effectsAfter', 'after')]),
-    'changed-args': observed([ref('originalArgs', 'repeat', '/params/arguments'), ref('changedArgs', 'changed', '/params/arguments'), ref('outcome', 'changed', '/outcome'), ref('networkRequests', 'changed', '/networkRequests')]),
+    'changed-args': observed([ref('originalArgs', 'repeat', '/params/arguments'), ref('changedArgs', 'changed', '/params/arguments'), ref('originalKey', 'repeat', '/params/arguments/key'), ref('changedKey', 'changed', '/params/arguments/key'), ref('outcome', 'changed', '/outcome'), ref('networkRequests', 'changed', '/networkRequests')]),
     'lost-response': observed([ref('lostOutcome', 'lost', '/outcome'), ref('recoveredKey', 'repeat', '/params/arguments/key'), ref('recoveredCorrelation', 'read', '/result/correlation'), ref('recoveredProviderId', 'read', '/result/id'), proof('effectsBefore', 'before'), proof('effectsAfter', 'after')]),
     'retry-boundaries': observed([proof('proxyPolicyRef')]),
     status: observed([ref('providerPaymentId', 'read', '/result/id'), ref('correlation', 'read', '/result/correlation'), ref('money', 'read', '/result/money'), ref('status', 'read', '/result/status'), proof('authentication')]),
@@ -182,6 +185,8 @@ it('structurally complete supplied observations still cannot enable checkout or 
 it.each([
   ['second effect', files => { files['trace.json'].find(event => event.id === 'independent-proof').result.after = 2; files['observations.json'].idempotency.refs.find(ref => ref.role === 'effectsAfter').value = 2; files['observations.json']['lost-response'].refs.find(ref => ref.role === 'effectsAfter').value = 2; }, 'missing single-effect proof: idempotency'],
   ['mismatched value', files => { files['observations.json'].status.refs.find(ref => ref.role === 'money').value = { minor: '1', currency: 'RUB' }; }, 'mismatched trace value: status'],
+  ['mismatched HTTP input', files => { files['trace.json'].find(event => event.id === 'repeat-http').rpc.params.arguments = { key: 'other-key' }; }, 'missing correlated SDK/HTTP call trace'],
+  ['different key conflict', files => { files['trace.json'].find(event => event.id === 'changed').params.arguments.key = 'different-key'; files['observations.json']['changed-args'].refs.find(ref => ref.role === 'changedKey').value = 'different-key'; }, 'changed arguments did not fail before network'],
   ['invalid mapping', files => { files['mapping.json'].create.fields.providerPaymentId.pointer = '/result/missing'; }, 'missing mapping field reference: create'],
   ['forged callback accepted', files => { files['trace.json'].find(event => event.id === 'independent-proof').result.fake = 'verified'; files['observations.json']['callback-authenticity'].refs.find(ref => ref.role === 'fakeOutcome').value = 'verified'; }, 'unsafe/unproven notification verification'],
   ['changed args reached network', files => { files['trace.json'].push({ id: 'changed-http', time: '2026-12-03T21:00:11Z', layer: 'http', callId: 'changed', method: 'POST' }); }, 'changed args reached network'],

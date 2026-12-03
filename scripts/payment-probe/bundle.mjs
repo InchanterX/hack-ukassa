@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { lstat, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
@@ -83,7 +84,7 @@ export async function inspectBundle(directory, receipt) {
     if (call.outcome === 'local_conflict') {
       require(call.networkRequests === 0 && !trace.some(event => event.layer === 'http' && event.callId === call.id), 'changed args reached network');
     } else {
-      require(trace.some(event => event.layer === 'http' && event.callId === call.id && event.method === 'POST' && event.rpc?.method === 'tools/call' && event.rpc?.params?.name === call.params?.name), 'missing correlated SDK/HTTP call trace');
+      require(trace.some(event => event.layer === 'http' && event.callId === call.id && event.method === 'POST' && event.rpc?.method === 'tools/call' && isDeepStrictEqual(event.rpc?.params, call.params)), 'missing correlated SDK/HTTP call trace');
     }
   }
   const lookup = ref => {
@@ -110,7 +111,7 @@ export async function inspectBundle(directory, receipt) {
   const requiredRoles = {
     correlation: ['key', 'correlation', 'providerPaymentId', 'money', 'status'],
     idempotency: ['originalKey', 'repeatedKey', 'originalProviderId', 'repeatedProviderId', 'effectsBefore', 'effectsAfter'],
-    'changed-args': ['originalArgs', 'changedArgs', 'outcome', 'networkRequests'],
+    'changed-args': ['originalArgs', 'changedArgs', 'originalKey', 'changedKey', 'outcome', 'networkRequests'],
     'lost-response': ['lostOutcome', 'recoveredKey', 'recoveredCorrelation', 'recoveredProviderId', 'effectsBefore', 'effectsAfter'],
     'retry-boundaries': ['proxyPolicyRef'],
     status: ['providerPaymentId', 'correlation', 'money', 'status', 'authentication'],
@@ -127,15 +128,18 @@ export async function inspectBundle(directory, receipt) {
   const c = roles.correlation;
   const i = roles.idempotency;
   const lost = roles['lost-response'];
-  const validMoney = value => value && typeof value.minor === 'string' && /^(0|[1-9][0-9]*)$/.test(value.minor) && typeof value.currency === 'string' && /^[A-Z]{3}$/.test(value.currency);
+  const validMoney = value => value && typeof value.minor === 'string' && /^[1-9][0-9]{0,18}$/.test(value.minor) && BigInt(value.minor) <= 9223372036854775807n && typeof value.currency === 'string' && /^[A-Z]{3}$/.test(value.currency);
   require(text(c.key) && text(c.correlation) && text(c.providerPaymentId) && validMoney(c.money) && text(c.status), 'missing exact correlated identity/Money/status');
   require(i.originalKey === c.key && i.repeatedKey === c.key && i.originalProviderId === c.providerPaymentId && i.repeatedProviderId === c.providerPaymentId, 'repeat create identity mismatch');
   for (const [name, observation] of [['idempotency', i], ['lost-response', lost]]) {
     require(Number.isSafeInteger(observation.effectsBefore) && Number.isSafeInteger(observation.effectsAfter) && observation.effectsBefore >= 0 && observation.effectsAfter - observation.effectsBefore === 1, 'missing single-effect proof: ' + name);
   }
   require(lost.lostOutcome === 'unknown' && lost.recoveredKey === c.key && lost.recoveredCorrelation === c.correlation && lost.recoveredProviderId === c.providerPaymentId, 'lost-response recovery identity mismatch');
+  const recoveredRef = observations?.['lost-response']?.refs?.find(ref => ref.role === 'recoveredProviderId');
+  const recoveredCall = trace.find(event => event.id === recoveredRef?.eventId);
+  require(recoveredCall?.layer === 'sdk' && recoveredCall.method === 'tools/call' && recoveredCall.outcome === 'result' && recoveredCall.params?.name !== 'create_payment', 'recovery must use a noncreating authenticated read');
   const changed = roles['changed-args'];
-  require(changed.originalArgs !== undefined && changed.changedArgs !== undefined && JSON.stringify(changed.originalArgs) !== JSON.stringify(changed.changedArgs) && changed.outcome === 'local_conflict' && changed.networkRequests === 0, 'changed arguments did not fail before network');
+  require(changed.originalArgs !== undefined && changed.changedArgs !== undefined && !isDeepStrictEqual(changed.originalArgs, changed.changedArgs) && changed.originalKey === c.key && changed.changedKey === c.key && changed.outcome === 'local_conflict' && changed.networkRequests === 0, 'changed arguments did not fail before network');
   require(trace.some(event => event.layer === 'fault' && event.method === 'drop-response' && event.outcome === 'response_discarded'), 'missing actual injected response-loss boundary');
   for (const call of calls) {
     require(trace.filter(event => event.layer === 'http' && event.callId === call.id && event.outcome === 'send' && event.rpc?.method === 'tools/call').length <= 1, 'implicit tool-call replay observed');
@@ -144,7 +148,7 @@ export async function inspectBundle(directory, receipt) {
   const status = roles.status;
   require(status.providerPaymentId === c.providerPaymentId && status.correlation === c.correlation && status.money?.minor === c.money?.minor && status.money?.currency === c.money?.currency && text(status.status) && text(status.authentication), 'authenticated status correlation/Money missing');
   const refund = roles.refunds;
-  require(text(refund.partialRefundId) && text(refund.fullRefundId) && refund.partialRefundId !== refund.fullRefundId && validMoney(refund.partialMoney) && validMoney(refund.fullMoney) && refund.completeness === true && text(refund.pagination) && text(refund.missedNotificationRecovery) && text(refund.authentication), 'incomplete authenticated refund scan');
+  require(text(refund.partialRefundId) && text(refund.fullRefundId) && refund.partialRefundId !== refund.fullRefundId && validMoney(refund.partialMoney) && validMoney(refund.fullMoney) && refund.partialMoney.currency === c.money?.currency && refund.fullMoney.currency === c.money?.currency && refund.completeness === true && text(refund.pagination) && text(refund.missedNotificationRecovery) && text(refund.authentication), 'incomplete authenticated refund scan');
   const callback = roles['callback-authenticity'];
   require(['verified', 'wakeup'].includes(callback.genuineOutcome) && ['rejected', 'wakeup'].includes(callback.fakeOutcome) && ['rejected', 'wakeup'].includes(callback.mismatchedOutcome) && text(callback.authentication), 'unsafe/unproven notification verification');
   const expiry = roles['payment-expiry'];

@@ -29,7 +29,7 @@ operator's private profile JSON must contain:
 | `timeoutMs` | Integer 100–60000 per request; at most 50 explicit steps. |
 | `steps` | Operator-authored calls described below. An empty array captures discovery only, which is incomplete evidence. |
 
-A step has `id` (unique lowercase letters/digits/hyphens), `tool`, exact
+A step has `id` (unique lowercase letters/digits/hyphens, excluding reserved `http-` and `tools-list-` prefixes), `tool`, exact
 `arguments`, and an optional public `scenario` label. Every `create_payment`
 step must provide `binding:{keyPointer,correlationPointer}`: JSON pointers into
 the **actual** arguments identifying the stable key and correlation. No external
@@ -97,7 +97,7 @@ source-linked record, preserving the original and its reference.
 | --- | --- |
 | `correlation` | `key`, `correlation`, `providerPaymentId`, `money`, `status` |
 | `idempotency` | `originalKey`, `repeatedKey`, `originalProviderId`, `repeatedProviderId`, `effectsBefore`, `effectsAfter` |
-| `changed-args` | `originalArgs`, `changedArgs`, `outcome`, `networkRequests` |
+| `changed-args` | `originalArgs`, `changedArgs`, `originalKey`, `changedKey`, `outcome`, `networkRequests` |
 | `lost-response` | `lostOutcome`, `recoveredKey`, `recoveredCorrelation`, `recoveredProviderId`, `effectsBefore`, `effectsAfter` |
 | `retry-boundaries` | `proxyPolicyRef` |
 | `status` | `providerPaymentId`, `correlation`, `money`, `status`, `authentication` |

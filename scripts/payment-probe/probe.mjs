@@ -38,7 +38,7 @@ try {
   if (typeof token !== 'string' || token.length < 16 || /[\s\u0000-\u001f]/.test(token) || Object.keys(secret).join(',') !== 'bearerToken') throw new Error('unsupported scoped credential file');
   const stepIds = new Set(['initialize', 'tools-list']);
   for (const step of config.steps) {
-    if (!/^[a-z][a-z0-9-]{0,63}$/.test(step.id) || stepIds.has(step.id) || !config.authorizedTools.includes(step.tool) ||
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(step.id) || stepIds.has(step.id) || /^(http-|tools-list-)/.test(step.id) || !config.authorizedTools.includes(step.tool) ||
         !step.arguments || typeof step.arguments !== 'object' || Array.isArray(step.arguments) ||
         (step.fault !== undefined && step.fault !== 'drop-response') || (step.fault && step.tool !== 'create_payment')) throw new Error('invalid/unauthorized step');
     stepIds.add(step.id);

@@ -35,6 +35,7 @@ export function createObservedFetch({ endpoint, timeoutMs, currentCall, currentL
     if (typeof init?.body === 'string') {
       try { rpc = JSON.parse(init.body); } catch { /* SDK reports protocol errors. */ }
     }
+    if (init?.method === 'POST' && (!rpc || Array.isArray(rpc) || typeof rpc.method !== 'string')) throw new Error('uninspectable MCP POST');
     if (rpc?.method === 'tools/call') {
       if (sentCalls.has(callId)) {
         record({ layer: 'boundary', callId, method: 'tools/call', outcome: 'implicit_replay_blocked' });
