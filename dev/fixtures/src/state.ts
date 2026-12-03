@@ -17,10 +17,11 @@ export function save() {
   try { fsyncSync(dir); } finally { closeSync(dir); }
 }
 export function reset() {
+  const generation = (state?.generation ?? 0) + 1;
   const catalog = structuredClone(seed);
   catalog.products.push(...structuredClone(extra.edge_products));
   for (const product of catalog.products) Object.assign(product, extra.product_details[product.id] ?? {});
-  state = { format: 2, role, seed: catalog, now: seed.now, faults: {}, features: structuredClone(extra.features),
+  state = { format: 2, generation, role, seed: catalog, now: seed.now, faults: {}, features: structuredClone(extra.features),
     effects: [], journal: [], orders: {}, estimates: {}, events: {}, keys: {}, payments: {}, refunds: {}, callbacks: [], barriers: {},
     inventory: Object.fromEntries(catalog.products.map((p: Data) => [p.id, { available: p.stock, reserved: 0, committed: 0 }])),
     counters: { reserve: 0, release: 0, stock: 0, stock_units: 0, delivery: 0, fulfillment: 0, provider: 0, refund: 0, refunded_minor: '0', model: 0, callback: 0 } };
@@ -51,7 +52,7 @@ export function journal(action: string, path: string, key: string, input: Data =
   state.journal.push({ sequence: state.journal.length + 1, at: state.now, action, path, key,
     logical_order_id: result.logical_order_id ?? input.logical_order_id ?? input.local_order_id ?? null,
     version_id: result.version_id ?? input.order_version_id ?? input.version_id ?? null,
-    event_id: result.event_id ?? input.event_id ?? null, reservation_id: result.reservation_id ?? input.reservation_id ?? null,
+    event_id: result.event_id ?? input.event_id ?? null, reservation_id: result.reservation_id ?? input.reservation_id ?? state.orders[input.external_order_id]?.reservation_id ?? null,
     estimate_key: result.estimate_key ?? input.estimate_key ?? null, counters: structuredClone(state.counters),
     input: structuredClone(input), result: structuredClone(result) });
 }

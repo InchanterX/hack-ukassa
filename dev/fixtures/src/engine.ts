@@ -24,8 +24,10 @@ async function gate(phase: string, path: string, key: string, body: Data, result
 export async function execute(path: string, body: Data, key: string): Promise<Data> {
   requireValue(textId(key), 'idempotency_key_required');
   const scope = `${path}:${key}`, fingerprint = canonical(body);
+  const generation = state.generation;
   journal('received', path, key, body); save();
   await gate('before_effect', path, key, body);
+  requireValue(state.generation === generation, 'fixture_was_reset', 409);
   if (state.faults.outage) throw new Failure(503, 'synthetic_outage');
   const prior = state.keys[scope];
   let result: Data;
@@ -44,6 +46,7 @@ export async function execute(path: string, body: Data, key: string): Promise<Da
     }
   }
   await gate('after_effect', path, key, body, result);
+  requireValue(state.generation === generation, 'fixture_was_reset', 409);
   if (state.faults.lost_reply || (path === '/events' && state.faults.lost_ack)) {
     journal('reply_lost', path, key, body, result); save(); throw new Failure(599, 'synthetic_reply_lost');
   }

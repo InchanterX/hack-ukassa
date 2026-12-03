@@ -60,6 +60,7 @@ export function storeMutation(path: string, body: Data, key: string): Data {
   expire();
   if (body.operation_key !== undefined) requireValue(body.operation_key === key, 'operation_key_mismatch', 409);
   if (path === '/calculate' || path === '/prepare') {
+    requireValue(body.operation_key === key, 'operation_key_mismatch', 409);
     const estimate = quote(body, key);
     if (path === '/calculate') { state.estimates[estimate.estimate_key] = { ...estimate, input: structuredClone(body) }; return estimate; }
     // A computes and reserves in one call; B transports the resulting key on allocate.
@@ -78,7 +79,8 @@ export function storeMutation(path: string, body: Data, key: string): Data {
   if (path === '/cancel') {
     requireValue(textId(body.reason), 'reason_required');
     requireValue(order.reservation_status !== 'committed', 'already_committed', 409);
-    release(order, order.reservation_status === 'expired' ? 'expired' : 'released');
+    requireValue(order.reservation_status !== 'expired', 'reserve_expired', 409);
+    release(order, 'released');
     order.store_status = 'canceled';
     return { external_order_id: id, canceled: true, reservation_status: order.reservation_status };
   }

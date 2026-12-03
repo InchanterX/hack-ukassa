@@ -39,6 +39,10 @@ const server = createServer(async (req, res) => {
       requireValue(Object.entries(body).every(([name, value]) => faultNames.includes(name) && typeof value === 'boolean') && !(body.full_refund && body.partial_refund), 'invalid_faults');
       state.faults = body; expire(); journal('faults', path, '', body); save(); return send(200, state);
     }
+    if (req.method === 'POST' && path === '/__fixtures/features') {
+      requireValue(typeof body.priceHistory?.enabled === 'boolean' && Object.keys(body).length === 1, 'invalid_features');
+      state.features = body; save(); return send(200, state.features);
+    }
     if (req.method === 'POST' && path === '/__fixtures/barriers') {
       requireValue(textId(body.id) && typeof body.path === 'string' && body.path.startsWith('/') && ['before_effect', 'after_effect'].includes(body.phase), 'invalid_barrier');
       requireValue(!state.barriers[body.id], 'barrier_exists', 409);
@@ -92,7 +96,7 @@ const server = createServer(async (req, res) => {
       return send(200, { id: `synthetic-completion-${state.counters.model}`, object: 'chat.completion', created: Math.floor(Date.parse(state.now) / 1000), model: 'synthetic-internal-only', choices: [{ index: 0, message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } });
     }
     if (req.method === 'GET' && role === 'payment-mcp') {
-      if (path === '/payments') return send(200, { payments: visiblePayments().filter(p => !url.searchParams.has('correlation') || p.correlation === url.searchParams.get('correlation')), complete: true, profile: 'synthetic-internal-only' });
+      if (path === '/payments') return send(200, { payments: visiblePayments().filter(p => !url.searchParams.has('correlation') || p.correlation === url.searchParams.get('correlation')), complete: visiblePayments().length === Object.keys(state.payments).length, profile: 'synthetic-internal-only' });
       if (path.startsWith('/payments/')) { const payment = visiblePayments().find(p => p.id === decodeURIComponent(path.slice(10))); return payment ? send(200, payment) : send(404, { error: 'unresolved', complete: false }); }
       if (path === '/refunds') return send(200, { refunds: Object.values(state.refunds).filter((r: any) => r.payment_id === url.searchParams.get('payment_id')), complete: true });
       if (path === '/callbacks') return send(200, { notifications: state.callbacks.filter((c: Data) => visiblePayments().some(p => p.id === c.id || p.id === state.refunds[c.id]?.payment_id)) });
