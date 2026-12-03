@@ -1,7 +1,7 @@
 /** Disposable INTERNAL synthetic profiles; never Live provider evidence. */
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { clearBarriers, execute, releaseBarrier } from './engine.js';
+import { clearBarriers, execute, releaseBarrier, stopBarriers } from './engine.js';
 import { extra, Failure, journal, requireValue, reset, role, save, seed, state, textId, type Data } from './state.js';
 import { expire, getOrder, products } from './store.js';
 import { visiblePayments } from './payment.js';
@@ -58,7 +58,7 @@ const server = createServer(async (req, res) => {
       if (req.method !== 'POST') return send(405, { error: 'stateless_synthetic_profile_post_only' });
       return await handleMcp(req, res, body);
     }
-    if (state.faults.outage) return send(503, { error: 'synthetic_outage' });
+    if (state.faults.outage && (req.method !== 'POST' || role === 'model')) return send(503, { error: 'synthetic_outage' });
     if (req.method === 'GET' && role.startsWith('store-')) {
       if (role === 'store-a' && path === '/products') return send(200, { products: products() });
       if (role === 'store-b' && path === '/catalog') return send(200, { items: products().map((p: Data) => {
@@ -113,4 +113,4 @@ const server = createServer(async (req, res) => {
   }
 });
 server.listen(Number(process.env.PORT ?? 8080), '0.0.0.0');
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearBarriers(); server.close(); server.closeAllConnections(); });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { stopBarriers(); server.close(); server.closeAllConnections(); });

@@ -403,7 +403,6 @@
         "x-idempotency": {
           "scope": "role+path",
           "header": "Idempotency-Key",
-          "original_body_field": "operation_key",
           "immutable_payload": true,
           "durable": true
         },

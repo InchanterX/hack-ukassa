@@ -29,7 +29,7 @@ const content = schema => ({ 'application/json': { schema } });
 const response = (schema, description) => ({ description, content: content(schema) });
 const keyParam = { name: 'Idempotency-Key', in: 'header', required: true, schema: id, description: 'Original operation_key, unchanged on BOTH B POSTs. Scoped to role+route. Same body replays saved result; changed body is 409 before a new effect. Event IDs separately deduplicate.' };
 function op(operationId, output, input, pathParams = []) {
-  return { operationId, ...(input ? { parameters: [...pathParams, keyParam], requestBody: { required: true, content: content(ref(input)) }, 'x-idempotency': { scope: 'role+path', header: 'Idempotency-Key', original_body_field: 'operation_key', immutable_payload: true, durable: true } } : pathParams.length ? { parameters: pathParams } : {}),
+  return { operationId, ...(input ? { parameters: [...pathParams, keyParam], requestBody: { required: true, content: content(ref(input)) }, 'x-idempotency': { scope: 'role+path', header: 'Idempotency-Key', ...(['PrepareRequest', 'AllocateRequest', 'CancelRequest'].includes(input) ? { original_body_field: 'operation_key' } : {}), immutable_payload: true, durable: true } } : pathParams.length ? { parameters: pathParams } : {}),
     responses: { '200': response(output, 'Synthetic result; validate event context and typed outcomes'), '400': response(ref('Error'), 'Invalid input'), '404': response(ref('Error'), 'Not found/unsupported optional data'), '409': response(ref('Error'), 'Idempotency/context/stock conflict, no new effect'), '503': response(ref('Error'), 'Synthetic outage; retry/reconcile'), },
     ...(input === 'BusinessEvent' ? { description: 'Payment returns BusinessAck; refund returns separate RefundAck. Fault contradictory_ack intentionally violates the success schema; lost_ack drops the connection after durable effect. Neither proves fulfillment.' } : {}) };
 }
@@ -82,8 +82,8 @@ for (const profile of ['store-a', 'store-b']) {
   writeFileSync(`dev/fixtures/data/${profile}.plan.json`, JSON.stringify(plan(profile, bytes), null, 2) + '\n');
 }
 const amount = schemas.Money;
-const paymentInput = object({ operation_key: id, attempt_id: id, logical_order_id: id, order_version_id: id, correlation: id, amount });
-const payment = object({ ...paymentInput.properties, id, status: { enum: ['pending','succeeded'] }, payment_url: { type: 'string', format: 'uri' }, created_at: { type: 'string', format: 'date-time' }, expires_at: { type: 'string', format: 'date-time' }, profile: { const: 'synthetic-internal-only' } });
+const paymentInput = object({ operation_key: id, attempt_id: id, logical_order_id: id, order_version_id: id, correlation: id, amount, reservation_id: id }, ['operation_key', 'attempt_id', 'logical_order_id', 'order_version_id', 'correlation', 'amount']);
+const payment = object({ ...paymentInput.properties, id, status: { enum: ['pending','succeeded'] }, payment_url: { type: 'string', format: 'uri' }, created_at: { type: 'string', format: 'date-time' }, expires_at: { type: 'string', format: 'date-time' }, profile: { const: 'synthetic-internal-only' } }, [...paymentInput.required, 'id', 'status', 'payment_url', 'created_at', 'expires_at', 'profile']);
 const refund = object({ id, payment_id: id, correlation: id, amount, status: { const:'succeeded' }, occurred_at: {type:'string',format:'date-time'}, profile: {const:'synthetic-internal-only'} });
 writeFileSync('dev/fixtures/openapi/payment-tools.json', JSON.stringify([
   { name: 'synthetic_create_payment', description: 'INTERNAL fixture only. Original operation_key, exact Money, immutable attempt/correlation. Durable replay, changed args conflict; lost reply requires status recovery.', inputSchema: paymentInput, outputSchema: payment },

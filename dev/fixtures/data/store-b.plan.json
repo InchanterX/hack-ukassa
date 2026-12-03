@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "openapi_sha256": "79708d98c4fc2939cf5efe0c4078094865b5443b229f402351b8e35520e80826",
+  "openapi_sha256": "46aa4b77230814cb9ae23eaadd102d3118d338f403b5864b2abfd7611ef027e1",
   "operations": {
     "search_products": {
       "steps": [

@@ -40,7 +40,7 @@ async function fixture(role: string) {
   const post = (path: string, value: unknown, key = 'original') => fetch(base + path, { method: 'POST', headers: { 'idempotency-key': key, 'content-type': 'application/json' }, body: JSON.stringify(value) });
   const get = async (path: string) => (await fetch(base + path)).json();
   const control = async (path: string, body: Data) => { const response = await post('/__fixtures/' + path, body); expect(response.status).toBe(200); return response.json(); };
-  return { base, post, get, control, restart: async () => { await stop('SIGKILL'); await start(); } };
+  return { base, post, get, control, restart: async (signal: NodeJS.Signals = 'SIGKILL') => { await stop(signal); await start(); } };
 }
 const orderArgs = (version = 'A', items = [{ product_id: 'pizza-vegetable', quantity: 1 }, { product_id: 'kvass', quantity: 2 }]) => ({ logical_order_id: 'logical-1', version_id: version, operation_key: 'original', items, fulfillment: { method: 'pickup' }, requested_ttl_seconds: 7200 });
 async function prepare(f: Awaited<ReturnType<typeof fixture>>, role: string, args = orderArgs(), key = 'original') {
@@ -265,5 +265,142 @@ it('A/B schemas and fixture mapping plans cover every operation with original id
     }
     expect(plan.operations.deliver_event.refund_output.fields).toHaveProperty('event_id');
     expect(Object.keys(plan.operations.deliver_event.refund_output.fields)).toEqual(['event_id', 'result']);
+  }
+});
+it('fresh A estimates are distinct and malformed identifiers cannot mutate inherited objects', async () => {
+  const f = await fixture('store-a');
+  const first = await prepare(f, 'store-a');
+  const second = await prepare(f, 'store-a', orderArgs('B'), 'version-B');
+  expect([first.estimate_key, second.estimate_key]).toEqual(['estimate-1', 'estimate-2']);
+  expect((await f.post('/cancel', { external_order_id: '__proto__', operation_key: 'bad', reason: 'test' }, 'bad')).status).toBe(404);
+  expect((await f.post('/cancel', { external_order_id: 'constructor', operation_key: 'bad2', reason: 'test' }, 'bad2')).status).toBe(404);
+  const third = await prepare(f, 'store-a', orderArgs('C'), 'version-C');
+  expect(third.reservation_status).toBe('active');
+  expect((await f.get('/__fixtures/state')).inventory.kvass).toEqual({ available: 14, reserved: 6, committed: 0 });
+});
+it('fault-adjusted refunds preserve original-request replay across fault changes and restart', async () => {
+  const f = await fixture('payment-mcp');
+  await f.post('/payments', paymentArgs, 'payment');
+  await f.control('faults', { full_refund: true });
+  const input = { payment_id: 'payment-1', refund_id: '__proto__', amount: { minor: '10000', currency: 'RUB' } };
+  const full = await (await f.post('/refunds', input, 'first')).json();
+  expect(full).toMatchObject({ id: '__proto__', amount: { minor: '110000' } });
+  await f.control('faults', {}); await f.restart();
+  expect(await (await f.post('/refunds', input, 'duplicate')).json()).toEqual(full);
+  expect((await f.post('/refunds', { ...input, amount: { minor: '20000', currency: 'RUB' } }, 'conflict')).status).toBe(409);
+  expect((await f.get('/__fixtures/state')).counters).toMatchObject({ provider: 1, refund: 1, refunded_minor: '110000' });
+});
+it('outage is retryable without effects, and reset fences requests waiting before an effect', async () => {
+  const f = await fixture('store-b');
+  await f.control('faults', { outage: true });
+  expect((await f.post('/calculate', orderArgs())).status).toBe(503);
+  expect((await f.get('/__fixtures/state')).counters).toMatchObject({ reserve: 0, stock: 0 });
+  await f.control('faults', {});
+  const order = await prepare(f, 'store-b');
+  await f.control('faults', { outage: true });
+  expect((await f.post('/events', event(order), 'outage')).status).toBe(503);
+  expect((await f.get('/__fixtures/state')).counters).toMatchObject({ reserve: 1, stock: 0, delivery: 0 });
+  expect((await f.get('/__fixtures/state')).journal.filter((j: Data) => j.action === 'received' && j.key === 'outage')).toHaveLength(1);
+  await f.control('faults', {});
+  await f.control('barriers', { id: 'reset-race', path: '/calculate', phase: 'before_effect' });
+  const blocked = f.post('/calculate', { ...orderArgs('B'), operation_key: 'blocked' }, 'blocked');
+  await expect.poll(async () => (await f.get('/__fixtures/state')).barriers['reset-race'].status).toBe('waiting');
+  await f.control('reset', {});
+  expect((await blocked).status).toBe(409);
+  expect((await f.get('/__fixtures/state')).counters.reserve).toBe(0);
+});
+it.each(['SIGKILL', 'SIGTERM'] as NodeJS.Signals[])('after-effect barrier survives %s and release recovers original result without creation', async signal => {
+  const f = await fixture('payment-mcp');
+  await f.control('barriers', { id: 'restart', path: '/payments', phase: 'after_effect', hide_until_release: true });
+  const pending = f.post('/payments', paymentArgs, 'original').catch(() => null);
+  await expect.poll(async () => (await f.get('/__fixtures/state')).barriers.restart.status).toBe('waiting');
+  await f.restart(signal); await pending;
+  expect(await f.get('/payments?correlation=correlation-A')).toMatchObject({ payments: [], complete: false });
+  expect((await f.get('/__fixtures/state')).barriers.restart.requests[0].result).toMatchObject({ id: 'payment-1', order_version_id: 'A' });
+  await f.control('barriers/restart/release', {});
+  expect((await f.get('/payments?correlation=correlation-A')).payments[0]).toMatchObject({ id: 'payment-1', order_version_id: 'A' });
+  expect(await (await f.post('/payments', paymentArgs, 'original')).json()).toMatchObject({ id: 'payment-1' });
+  expect((await f.get('/__fixtures/state')).counters.provider).toBe(1);
+});
+// A small JSON-expression interpreter validates these static fixture plans only;
+// it is not the application's executor or evidence of its policy enforcement.
+function expression(expr: Data, input: Data, context: Data, steps: Data, item?: any): any {
+  const pointer = (value: any, path: string) => path === '' ? value : path.slice(1).split('/').reduce((value: any, field: string) => value?.[field.replaceAll('~1', '/').replaceAll('~0', '~')], value);
+  if (expr.source === 'input') return pointer(input, expr.path);
+  if (expr.source === 'context') return context[expr.name];
+  if (expr.source === 'literal') return expr.value;
+  if (expr.source === 'step') return pointer(steps[expr.step_id], expr.path);
+  if (expr.source === 'item') return pointer(item, expr.path);
+  if (expr.source === 'map') return expression(expr.items, input, context, steps).map((value: any) => expression(expr.project, input, context, steps, value));
+  if (expr.source === 'object') return Object.fromEntries(Object.entries(expr.fields).map(([field, value]) => [field, expression(value as Data, input, context, steps, item)]).filter(([, value]) => value !== undefined));
+  throw new Error('Unsupported fixture expression');
+}
+for (const role of ['store-a', 'store-b']) {
+  it(`${role}: all static operation mappings produce normative schema outputs with worked totals and typed acknowledgements`, async () => {
+    const f = await fixture(role);
+    const plan = JSON.parse(await readFile(`dev/fixtures/data/${role}.plan.json`, 'utf8'));
+    const specBytes = await readFile(`dev/fixtures/openapi/${role}.json`, 'utf8');
+    const { createHash } = await import('node:crypto');
+    expect(plan.openapi_sha256).toBe(createHash('sha256').update(specBytes).digest('hex'));
+    const spec = JSON.parse(specBytes);
+    const routes = Object.entries(spec.paths).flatMap(([path, methods]: any) => Object.entries(methods).map(([method, op]: any) => ({ path, method, ...op })));
+    const normalized = JSON.parse(await readFile('contracts/store-tools.schema.json', 'utf8'));
+    const context = { logical_order_id: 'mapping-logical', order_version_id: 'mapping-version', operation_key: 'mapping-key', requested_ttl_seconds: 7200 };
+    async function run(name: string, input: Data, outputSchema: string, refund = false) {
+      const op = plan.operations[name], results: Data = {};
+      for (const step of op.steps) {
+        const route = routes.find(route => route.operationId === step.operation_id)!;
+        let path = route.path;
+        for (const [field, expr] of Object.entries(step.request.path ?? {})) path = path.replace(`{${field}}`, encodeURIComponent(expression(expr as Data, input, context, results)));
+        const response = route.method === 'post' ? await f.post(path, expression(step.request.body, input, context, results), expression(step.idempotency.value, input, context, results)) : await fetch(f.base + path);
+        expect(response.status).toBe(200);
+        results[step.id] = await response.json();
+      }
+      const output = expression(refund ? op.refund_output : op.output, input, context, results);
+      const validate = ajv.compile({ $defs: normalized.$defs, $ref: `#/$defs/${outputSchema}` });
+      expect(validate(output), JSON.stringify(validate.errors)).toBe(true);
+      return output;
+    }
+    const search = await run('search_products', { query: 'овощи', limit: 100 }, 'SearchOutput');
+    expect(search.products.find((p: Data) => p.product_id === 'pizza-vegetable').ingredients).not.toContain('грибы');
+    expect(search.products.find((p: Data) => p.product_id === 'unknown-ingredients').ingredients).toBeNull();
+    expect((await run('get_product', { product_id: 'soup-vegetable' }, 'ProductOutput')).product.characteristics[0]).toEqual({ name: 'Масса', value: 300, unit: 'g', value_type: 'number' });
+    const prepared = await run('prepare_order', { items: [{ product_id: 'soup-vegetable', quantity: 2 }, { product_id: 'mors', quantity: 3 }], fulfillment: { method: 'delivery' } }, 'PrepareOutput');
+    expect(prepared).toMatchObject({ total: { minor: '150000', currency: 'RUB' }, logical_order_id: 'mapping-logical', version_id: 'mapping-version', reservation: { reservation_id: 'reserve-1', status: 'active' } });
+    const read = await run('get_order', { external_order_id: prepared.external_order_id }, 'OrderOutput');
+    expect(read.total).toEqual(prepared.total);
+    const input = { event_id: 'mapped-event', type: 'payment.succeeded', payment_id: 'mapped-payment', amount: prepared.total, local_order_id: prepared.logical_order_id, logical_order_id: prepared.logical_order_id, order_version_id: prepared.version_id, external_order_id: prepared.external_order_id };
+    expect(await run('deliver_event', input, 'BusinessAck')).toMatchObject({ fulfillment_outcome: 'fulfilled', reservation_status: 'committed' });
+    context.operation_key = 'mapped-retry';
+    expect(await run('deliver_event', input, 'BusinessAck')).toMatchObject({ result: 'already_processed', reservation_status: 'committed' });
+    context.operation_key = 'mapped-refund';
+    expect(await run('deliver_event', { ...input, event_id: 'refund-mapped', type: 'refund.succeeded', refund_id: 'mapped-refund', amount: { minor: '10000', currency: 'RUB' } }, 'RefundAck', true)).toEqual({ event_id: 'refund-mapped', result: 'processed' });
+    expect((await run('price_history', { product_id: 'soup-vegetable' }, 'PriceHistory')).points).toHaveLength(2);
+    await f.control('reset', {});
+    const unpaid = await run('prepare_order', { items: [{ product_id: 'kvass', quantity: 2 }], fulfillment: { method: 'pickup' } }, 'PrepareOutput');
+    context.operation_key = 'mapped-cancel';
+    expect(await run('cancel_order', { external_order_id: unpaid.external_order_id, reason: 'test' }, 'CancelOutput')).toMatchObject({ canceled: true, reservation_status: 'released' });
+  });
+}
+it('both OpenAPI profiles reject incomplete/contradictory payment acks and keep refund acks separate', async () => {
+  const cases: [Data, boolean][] = [
+    [{ result: 'processed', fulfillment_outcome: 'fulfilled', reservation_status: 'committed' }, true],
+    [{ result: 'already_processed', fulfillment_outcome: 'fulfilled', reservation_status: 'committed' }, true],
+    [{ result: 'processed', fulfillment_outcome: 'cannot_fulfill', reservation_status: 'released', reason: 'unavailable' }, true],
+    [{ result: 'already_processed', fulfillment_outcome: 'cannot_fulfill', reservation_status: 'expired', reason: 'expired' }, true],
+    [{ result: 'processed' }, false],
+    [{ result: 'processed', fulfillment_outcome: 'fulfilled', reservation_status: 'released' }, false],
+    [{ result: 'processed', fulfillment_outcome: 'fulfilled', reservation_status: 'active' }, false],
+    [{ result: 'processed', fulfillment_outcome: 'cannot_fulfill', reservation_status: 'released' }, false],
+    [{ result: 'processed', fulfillment_outcome: 'cannot_fulfill', reservation_status: 'committed', reason: 'unavailable' }, false],
+    [{ result: 'processed', fulfillment_outcome: 'unknown', reservation_status: 'active' }, false],
+  ];
+  for (const role of ['store-a', 'store-b']) {
+    const spec = JSON.parse(await readFile(`dev/fixtures/openapi/${role}.json`, 'utf8'));
+    const business = ajv.compile({ ...spec.components.schemas.BusinessAck, components: spec.components });
+    const refund = ajv.compile({ ...spec.components.schemas.RefundAck, components: spec.components });
+    for (const [ack, expected] of cases) expect(business({ event_id: 'event-1', ...ack })).toBe(expected);
+    expect(refund({ event_id: 'refund-1', result: 'processed' })).toBe(true);
+    expect(refund({ event_id: 'refund-1', result: 'already_processed', fulfillment_outcome: 'fulfilled', reservation_status: 'committed' })).toBe(false);
   }
 });

@@ -2,6 +2,12 @@ import { canonical, Failure, hardenMaps, journal, requireValue, role, save, stat
 import { storeMutation } from './store.js';
 import { paymentMutation } from './payment.js';
 const waiters = new Map<string, Set<() => void>>();
+let stopping = false;
+export function stopBarriers() {
+  stopping = true;
+  for (const waiting of waiters.values()) for (const resolve of waiting) resolve();
+  waiters.clear();
+}
 export function releaseBarrier(id: string) {
   const barrier = state.barriers[id];
   requireValue(barrier, 'barrier_not_found', 404);
@@ -27,6 +33,7 @@ export async function execute(path: string, body: Data, key: string): Promise<Da
   const generation = state.generation;
   journal('received', path, key, body); save();
   await gate('before_effect', path, key, body);
+  requireValue(!stopping, 'fixture_shutdown', 503);
   requireValue(state.generation === generation, 'fixture_was_reset', 409);
   if (state.faults.outage) throw new Failure(503, 'synthetic_outage');
   const prior = state.keys[scope];
@@ -46,6 +53,7 @@ export async function execute(path: string, body: Data, key: string): Promise<Da
     }
   }
   await gate('after_effect', path, key, body, result);
+  requireValue(!stopping, 'fixture_shutdown', 503);
   requireValue(state.generation === generation, 'fixture_was_reset', 409);
   if (state.faults.lost_reply || (path === '/events' && state.faults.lost_ack)) {
     journal('reply_lost', path, key, body, result); save(); throw new Failure(599, 'synthetic_reply_lost');
