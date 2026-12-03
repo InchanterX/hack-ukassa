@@ -1,0 +1,695 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ukassa:store-tools:v1",
+  "title": "ukassa normalized store tool schemas v1",
+  "$defs": {
+    "Money": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "minor": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      },
+      "required": [
+        "minor",
+        "currency"
+      ]
+    },
+    "Item": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "product_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "variant_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "product_id",
+        "quantity"
+      ]
+    },
+    "Product": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "product_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "variant_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "price": {
+          "$ref": "#/$defs/Money"
+        },
+        "availability": {
+          "enum": [
+            "available",
+            "unavailable",
+            "unknown"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "image_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "discount": {
+          "$ref": "#/$defs/Money"
+        },
+        "ingredients": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "characteristics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Characteristic"
+          }
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "variant_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "price": {
+                "$ref": "#/$defs/Money"
+              },
+              "availability": {
+                "enum": [
+                  "available",
+                  "unavailable",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "variant_id",
+              "name",
+              "price",
+              "availability"
+            ]
+          }
+        }
+      },
+      "required": [
+        "product_id",
+        "name",
+        "price",
+        "availability",
+        "url"
+      ]
+    },
+    "Characteristic": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value_type": {
+          "enum": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "value_type"
+      ]
+    },
+    "Line": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "product_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "variant_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unit_price": {
+          "$ref": "#/$defs/Money"
+        },
+        "line_total": {
+          "$ref": "#/$defs/Money"
+        },
+        "ingredients": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "product_id",
+        "name",
+        "quantity",
+        "unit_price",
+        "line_total"
+      ]
+    },
+    "Reservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reservation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "active",
+            "committed",
+            "released",
+            "expired"
+          ]
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reservation_id",
+        "status",
+        "expires_at"
+      ]
+    },
+    "Fulfillment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "type": "string",
+          "minLength": 1
+        },
+        "details": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "method"
+      ]
+    },
+    "SearchInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "filters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "query",
+        "limit"
+      ]
+    },
+    "SearchOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "result_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "products": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/Product"
+          }
+        },
+        "next_cursor": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "result_id",
+        "products",
+        "expires_at"
+      ]
+    },
+    "ProductInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "product_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "variant_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "product_id"
+      ]
+    },
+    "ProductOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "product": {
+          "$ref": "#/$defs/Product"
+        },
+        "checked_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "product",
+        "checked_at"
+      ]
+    },
+    "PrepareInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "local_order_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operation_key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/Item"
+          }
+        },
+        "fulfillment": {
+          "$ref": "#/$defs/Fulfillment"
+        },
+        "requested_ttl_seconds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "operation_key",
+        "items",
+        "fulfillment",
+        "requested_ttl_seconds"
+      ]
+    },
+    "PrepareOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "local_order_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "external_order_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "integration_version_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Line"
+          }
+        },
+        "fulfillment": {
+          "$ref": "#/$defs/Fulfillment"
+        },
+        "total": {
+          "$ref": "#/$defs/Money"
+        },
+        "reservation": {
+          "$ref": "#/$defs/Reservation"
+        },
+        "store_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "prepared_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "local_order_id",
+        "version_id",
+        "external_order_id",
+        "integration_version_id",
+        "lines",
+        "fulfillment",
+        "total",
+        "reservation",
+        "prepared_at"
+      ]
+    },
+    "OrderInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "external_order_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "external_order_id"
+      ]
+    },
+    "OrderOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "external_order_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "store_status": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Line"
+          }
+        },
+        "fulfillment": {
+          "$ref": "#/$defs/Fulfillment"
+        },
+        "total": {
+          "$ref": "#/$defs/Money"
+        },
+        "reservation": {
+          "$ref": "#/$defs/Reservation"
+        },
+        "store_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "checked_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "external_order_id",
+        "store_status",
+        "lines",
+        "fulfillment",
+        "total",
+        "reservation",
+        "checked_at"
+      ]
+    },
+    "CancelInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "external_order_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operation_key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "external_order_id",
+        "operation_key",
+        "reason"
+      ]
+    },
+    "CancelOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "external_order_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "canceled": {
+          "const": true
+        },
+        "reservation_status": {
+          "const": "released"
+        }
+      },
+      "required": [
+        "external_order_id",
+        "canceled",
+        "reservation_status"
+      ]
+    },
+    "BusinessEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "enum": [
+            "payment.succeeded",
+            "refund.succeeded"
+          ]
+        },
+        "local_order_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "external_order_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "payment_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "refund_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "amount": {
+          "$ref": "#/$defs/Money"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "event_id",
+        "type",
+        "local_order_id",
+        "external_order_id",
+        "payment_id",
+        "amount"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "refund.succeeded"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "refund_id"
+            ]
+          }
+        }
+      ]
+    },
+    "BusinessAck": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "result": {
+          "enum": [
+            "processed",
+            "already_processed"
+          ]
+        },
+        "order_status": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reservation_status": {
+          "enum": [
+            "active",
+            "committed",
+            "released",
+            "expired"
+          ]
+        }
+      },
+      "required": [
+        "event_id",
+        "result",
+        "order_status",
+        "reservation_status"
+      ]
+    },
+    "PriceHistory": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "product_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "date": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "price": {
+                "$ref": "#/$defs/Money"
+              }
+            },
+            "required": [
+              "date",
+              "price"
+            ]
+          }
+        }
+      },
+      "required": [
+        "product_id",
+        "points"
+      ]
+    }
+  }
+}

@@ -1,0 +1,1352 @@
+openapi: 3.1.0
+info:
+  title: ukassa browser and operator API
+  version: 1.0.0
+  description: Design contract; not runtime evidence. Same-origin HTTPS. MCP /mcp is defined separately
+    in store-mcp.md. All opaque IDs kept unchanged, Money minor strings. Error codes in README.md.
+servers:
+- url: /
+paths:
+  /api/session:
+    post:
+      operationId: createGuest
+      description: Create guest Secure/HttpOnly/SameSite=Lax host cookie and owner-bound empty state.
+        Opaque cookie value is never returned in JSON. Exact PUBLIC_ORIGIN required, including first session/login.
+        Missing/foreign Origin is denied; forwarded headers do not change it.
+      security: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/State'
+        '400': &id001
+          description: Schema or input error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401': &id002
+          description: Missing, expired or invalid credential
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403': &id003
+          description: Role or Origin denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404': &id004
+          description: Not found or inaccessible owner entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409': &id005
+          description: Version, state, idempotency, consent or reserve conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422': &id006
+          description: Unsupported capability, currency or invalid plan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429': &id007
+          description: Server limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502': &id008
+          description: Invalid upstream response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503': &id009
+          description: Dependency unavailable, suspended capability or unverified payment contract
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '504': &id010
+          description: Unknown operation outcome; inspect durable state, do not blindly retry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/session/state:
+    get:
+      operationId: getState
+      description: Authoritative history/cart/current orders/attempt/refund state, for reload and polling.
+        No trust in redirect. Server verifies owner/store for every referenced entity; foreign IDs return
+        404.
+      security:
+      - guestCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/State'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+  /api/session/logout:
+    post:
+      operationId: logoutGuest
+      description: Revoke guest and associated machine credentials. Does not stop finance workers or erase
+        financial state. Exact PUBLIC_ORIGIN required, including first session/login. Missing/foreign
+        Origin is denied; forwarded headers do not change it. Server verifies owner/store for every referenced
+        entity; foreign IDs return 404.
+      security:
+      - guestCookie: []
+      responses:
+        '204':
+          description: Success
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/session/mcp-tokens:
+    post:
+      operationId: issueMachineCredential
+      description: Issue clear bearer once for current principal/store, expiry no later than guest session;
+        store only hash. No arbitrary owner input. Exact PUBLIC_ORIGIN required, including first session/login.
+        Missing/foreign Origin is denied; forwarded headers do not change it. Server verifies owner/store
+        for every referenced entity; foreign IDs return 404.
+      security:
+      - guestCookie: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MachineCredential'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/chat/runs:
+    post:
+      operationId: runChat
+      description: Bounded synchronous dialogue run; persists messages/intents and returns durable run
+        status. Text never grants financial authority. Exact PUBLIC_ORIGIN required, including first session/login.
+        Missing/foreign Origin is denied; forwarded headers do not change it. Server verifies owner/store
+        for every referenced entity; foreign IDs return 404.
+      security:
+      - guestCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunInput'
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/orders/prepare:
+    post:
+      operationId: prepareCart
+      description: Current cart revision, verified store contents/reserve and immutable version. Request
+        key idempotent; another args fingerprint conflicts. Exact PUBLIC_ORIGIN required, including first
+        session/login. Missing/foreign Origin is denied; forwarded headers do not change it. Server verifies
+        owner/store for every referenced entity; foreign IDs return 404.
+      security:
+      - guestCookie: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrepareRequest'
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/orders/{order_id}:
+    get:
+      operationId: getOwnedOrder
+      description: Server verifies owner/store for every referenced entity; foreign IDs return 404.
+      security:
+      - guestCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      parameters:
+      - name: order_id
+        in: path
+        required: true
+        schema: &id011
+          type: string
+          minLength: 1
+  /api/orders/{order_id}/consent:
+    post:
+      operationId: recordConsent
+      description: Save separate consent/decline for current version only. Does not create payment. Stale/ambiguous
+        version rejected. Exact PUBLIC_ORIGIN required, including first session/login. Missing/foreign
+        Origin is denied; forwarded headers do not change it. Server verifies owner/store for every referenced
+        entity; foreign IDs return 404.
+      security:
+      - guestCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsentRequest'
+      parameters:
+      - name: order_id
+        in: path
+        required: true
+        schema: *id011
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/orders/{order_id}/payment:
+    post:
+      operationId: beginPayment
+      description: Unavailable until actual MCP prerequisite proven. get_order/revalidate then attempt
+        commit before network; return existing attempt on concurrent replay; unknown schedules reconcile.
+        Exact PUBLIC_ORIGIN required, including first session/login. Missing/foreign Origin is denied;
+        forwarded headers do not change it. Server verifies owner/store for every referenced entity; foreign
+        IDs return 404.
+      security:
+      - guestCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attempt'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+      parameters:
+      - name: order_id
+        in: path
+        required: true
+        schema: *id011
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/orders/{order_id}/cancel:
+    post:
+      operationId: cancelOwnedOrder
+      description: Only verified unpaid outcome can free reserve; unknown waits for reconciliation. Exact
+        PUBLIC_ORIGIN required, including first session/login. Missing/foreign Origin is denied; forwarded
+        headers do not change it. Server verifies owner/store for every referenced entity; foreign IDs
+        return 404.
+      security:
+      - guestCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelRequest'
+      parameters:
+      - name: order_id
+        in: path
+        required: true
+        schema: *id011
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/payments/{attempt_id}:
+    get:
+      operationId: getOwnedAttempt
+      description: Server verifies owner/store for every referenced entity; foreign IDs return 404.
+      security:
+      - guestCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attempt'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      parameters:
+      - name: attempt_id
+        in: path
+        required: true
+        schema: *id011
+  /api/refunds/{refund_id}:
+    get:
+      operationId: getOwnedRefund
+      description: Server verifies owner/store for every referenced entity; foreign IDs return 404.
+      security:
+      - guestCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      parameters:
+      - name: refund_id
+        in: path
+        required: true
+        schema: *id011
+  /api/operator/login:
+    post:
+      operationId: operatorLogin
+      description: Local Argon2id hash from Secret; distributed login rate limit. Separate operator cookie,
+        guest grants no operator rights. Exact PUBLIC_ORIGIN required, including first session/login.
+        Missing/foreign Origin is denied; forwarded headers do not change it.
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperatorSession'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperatorLogin'
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/operator/logout:
+    post:
+      operationId: operatorLogout
+      description: Exact PUBLIC_ORIGIN required, including first session/login. Missing/foreign Origin
+        is denied; forwarded headers do not change it.
+      security:
+      - operatorCookie: []
+      responses:
+        '204':
+          description: Success
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/operator/integration/sources:
+    put:
+      operationId: setIntegrationSources
+      description: Explicitly configure allowed store/source URLs; metadata remains forbidden even with
+        internal addresses allowed. Changing sources does not activate a plan. Exact PUBLIC_ORIGIN required,
+        including first session/login. Missing/foreign Origin is denied; forwarded headers do not change
+        it.
+      security:
+      - operatorCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sources'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Sources'
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/operator/integration/versions:
+    get:
+      operationId: listIntegrationVersions
+      description: ''
+      security:
+      - operatorCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationList'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+  /api/operator/integration/candidates:
+    post:
+      operationId: createCandidate
+      description: Generate via Live model from current sources, or edit based on base version. Edit requires
+        plan/base_version_id; generate forbids supplied static plan. Validate before any effect; invalid
+        candidate remains inactive with diagnostics. Exact PUBLIC_ORIGIN required, including first session/login.
+        Missing/foreign Origin is denied; forwarded headers do not change it.
+      security:
+      - operatorCookie: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Candidate'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CandidateRequest'
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/operator/integration/versions/{version_id}:
+    get:
+      operationId: getOperatorReport
+      description: Protected full mapping/warnings/report, not stdout dialogue contents.
+      security:
+      - operatorCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Candidate'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      parameters:
+      - name: version_id
+        in: path
+        required: true
+        schema: *id011
+  /api/operator/integration/activate:
+    post:
+      operationId: activateCandidate
+      description: Atomically match exact version/hash/digest and validation/source revision. No partial
+        activation on mismatch. Exact PUBLIC_ORIGIN required, including first session/login. Missing/foreign
+        Origin is denied; forwarded headers do not change it.
+      security:
+      - operatorCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Candidate'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Activation'
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/operator/integration/versions/{version_id}/reject:
+    post:
+      operationId: rejectCandidate
+      description: Keep previous active version. Exact PUBLIC_ORIGIN required, including first session/login.
+        Missing/foreign Origin is denied; forwarded headers do not change it.
+      security:
+      - operatorCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Candidate'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      parameters:
+      - name: version_id
+        in: path
+        required: true
+        schema: *id011
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uri
+  /api/operator/review:
+    get:
+      operationId: listReviewCases
+      description: Late paid unfulfillable cases visible to employee; no automatic refund action.
+      security:
+      - operatorCookie: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewList'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+  /api/provider/notifications:
+    post:
+      operationId: providerNotification
+      description: Separate actual-contract authentication/verification. Untrusted notification can at
+        most trigger authenticated server reconciliation. Raw schema fixed by observed MCP; guest/machine
+        cookie never authorizes money.
+      security: []
+      responses:
+        '202':
+          description: Success
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+      x-auth-contract: payment-mcp.md#use-and-trust
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /health/live:
+    get:
+      operationId: healthLive
+      description: Process only.
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+  /health/ready:
+    get:
+      operationId: healthReady
+      description: PG/schema/local modules/Redis limiter only, no external model/store/payment I/O.
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '422': *id006
+        '429': *id007
+        '502': *id008
+        '503': *id009
+        '504': *id010
+components:
+  securitySchemes:
+    guestCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-ukassa-guest
+    operatorCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-ukassa-operator
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          properties:
+            code: *id011
+            message: *id011
+            request_id: *id011
+            retryable:
+              type: boolean
+            details:
+              type: object
+              additionalProperties: true
+          required:
+          - code
+          - message
+          - request_id
+          - retryable
+      required:
+      - error
+    Session:
+      type: object
+      additionalProperties: false
+      properties:
+        expires_at: &id012
+          type: string
+          format: date-time
+        dialogue_retention_days:
+          type: integer
+          minimum: 1
+      required:
+      - expires_at
+      - dialogue_retention_days
+    OwnerMessage:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id011
+        role:
+          type: string
+          enum:
+          - user
+          - assistant
+        text:
+          type: string
+        created_at: *id012
+      required:
+      - id
+      - role
+      - text
+      - created_at
+    Conversation:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id011
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/OwnerMessage'
+      required:
+      - id
+      - messages
+    Cart:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id011
+        revision:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          items:
+            $ref: ./store-tools.schema.json#/$defs/Item
+      required:
+      - id
+      - revision
+      - items
+    Attempt:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id011
+        order_id: *id011
+        version_id: *id011
+        status:
+          type: string
+          enum:
+          - created
+          - pending
+          - unknown
+          - succeeded
+          - canceled
+          - failed_to_create
+        amount:
+          $ref: ./store-tools.schema.json#/$defs/Money
+        payment_url:
+          type: string
+          format: uri
+        expires_at: *id012
+      required:
+      - id
+      - order_id
+      - version_id
+      - status
+      - amount
+    Refund:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id011
+        provider_refund_id: *id011
+        payment_id: *id011
+        order_id: *id011
+        amount:
+          $ref: ./store-tools.schema.json#/$defs/Money
+        status:
+          type: string
+          enum:
+          - pending
+          - succeeded
+          - canceled
+        occurred_at: *id012
+      required:
+      - id
+      - provider_refund_id
+      - payment_id
+      - order_id
+      - amount
+      - status
+    Order:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id011
+        version_id: *id011
+        status:
+          type: string
+          enum:
+          - awaiting_confirmation
+          - awaiting_payment
+          - paid_pending_business
+          - paid_confirmed
+          - canceled
+          - requires_review
+        snapshot:
+          $ref: ./store-tools.schema.json#/$defs/PrepareOutput
+        consent:
+          type: string
+          enum:
+          - none
+          - confirmed
+          - declined
+        attempt:
+          $ref: '#/components/schemas/Attempt'
+        refunds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Refund'
+        delivery_status:
+          type: string
+          enum:
+          - pending
+          - processing
+          - needs_retry
+          - delivered
+      required:
+      - id
+      - version_id
+      - status
+      - snapshot
+      - consent
+      - refunds
+    State:
+      type: object
+      additionalProperties: false
+      properties:
+        session:
+          $ref: '#/components/schemas/Session'
+        conversation:
+          $ref: '#/components/schemas/Conversation'
+        cart:
+          $ref: '#/components/schemas/Cart'
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+        capabilities:
+          type: object
+          additionalProperties: false
+          properties:
+            checkout_available:
+              type: boolean
+            checkout_reason:
+              type: string
+            price_history:
+              type: boolean
+          required:
+          - checkout_available
+          - checkout_reason
+          - price_history
+      required:
+      - session
+      - conversation
+      - cart
+      - orders
+      - capabilities
+    RunInput:
+      type: object
+      additionalProperties: false
+      properties:
+        conversation_id: *id011
+        text:
+          type: string
+          minLength: 1
+          maxLength: 8000
+        operation_key: *id011
+      required:
+      - conversation_id
+      - text
+      - operation_key
+    Run:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id011
+        status:
+          type: string
+          enum:
+          - completed
+          - stopped
+          - failed
+          - unknown
+        message_ids:
+          type: array
+          items: *id011
+        reason: *id011
+      required:
+      - id
+      - status
+      - message_ids
+    PrepareRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        cart_id: *id011
+        cart_revision:
+          type: integer
+          minimum: 0
+        operation_key: *id011
+        fulfillment:
+          $ref: ./store-tools.schema.json#/$defs/Fulfillment
+      required:
+      - cart_id
+      - cart_revision
+      - operation_key
+      - fulfillment
+    ConsentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        version_id: *id011
+        decision:
+          type: string
+          enum:
+          - confirm
+          - decline
+      required:
+      - version_id
+      - decision
+    PaymentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        version_id: *id011
+        operation_key: *id011
+      required:
+      - version_id
+      - operation_key
+    CancelRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        operation_key: *id011
+        reason: *id011
+      required:
+      - operation_key
+      - reason
+    OperatorLogin:
+      type: object
+      additionalProperties: false
+      properties:
+        password:
+          type: string
+          minLength: 1
+          writeOnly: true
+      required:
+      - password
+    OperatorSession:
+      type: object
+      additionalProperties: false
+      properties:
+        expires_at: *id012
+        role:
+          const: operator
+      required:
+      - expires_at
+      - role
+    MachineCredential:
+      type: object
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          writeOnly: true
+        expires_at: *id012
+        scope:
+          const: store:buyer
+      required:
+      - token
+      - expires_at
+      - scope
+    Sources:
+      type: object
+      additionalProperties: false
+      properties:
+        store_api_url:
+          type: string
+          format: uri
+        openapi_url:
+          type: string
+          format: uri
+        docs_urls:
+          type: array
+          items:
+            type: string
+            format: uri
+        allowed_api_urls:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            format: uri
+        allowed_source_urls:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            format: uri
+        allow_internal_addresses:
+          type: boolean
+      required:
+      - store_api_url
+      - openapi_url
+      - docs_urls
+      - allowed_api_urls
+      - allowed_source_urls
+      - allow_internal_addresses
+    CandidateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum:
+          - generate
+          - edit
+        base_version_id: *id011
+        plan:
+          $ref: ./integration-plan.schema.json
+      required:
+      - action
+    Activation:
+      type: object
+      additionalProperties: false
+      properties:
+        version_id: *id011
+        openapi_hash:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        plan_digest:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+      required:
+      - version_id
+      - openapi_hash
+      - plan_digest
+    Capability:
+      type: object
+      additionalProperties: false
+      properties:
+        name: *id011
+        status:
+          type: string
+          enum:
+          - healthy
+          - unsupported
+          - suspended
+        reason: *id011
+        depends_on:
+          type: array
+          items: *id011
+      required:
+      - name
+      - status
+      - depends_on
+    Diagnostic:
+      type: object
+      additionalProperties: false
+      properties:
+        code: *id011
+        message: *id011
+        step_id: *id011
+        field: *id011
+        severity:
+          type: string
+          enum:
+          - warning
+          - error
+      required:
+      - code
+      - message
+      - severity
+    Candidate:
+      type: object
+      additionalProperties: false
+      properties:
+        version_id: *id011
+        state:
+          type: string
+          enum:
+          - candidate
+          - active
+          - rejected
+        openapi_hash:
+          type: string
+        plan_digest:
+          type: string
+        api_version: *id011
+        plan:
+          $ref: ./integration-plan.schema.json
+        capabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Capability'
+        diagnostics:
+          type: array
+          items:
+            $ref: '#/components/schemas/Diagnostic'
+      required:
+      - version_id
+      - state
+      - openapi_hash
+      - plan_digest
+      - plan
+      - capabilities
+      - diagnostics
+    IntegrationList:
+      type: object
+      additionalProperties: false
+      properties:
+        active_version_id: *id011
+        versions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Candidate'
+      required:
+      - versions
+    ReviewCase:
+      type: object
+      additionalProperties: false
+      properties:
+        order_id: *id011
+        version_id: *id011
+        status:
+          const: requires_review
+        amount:
+          $ref: ./store-tools.schema.json#/$defs/Money
+        reason: *id011
+      required:
+      - order_id
+      - version_id
+      - status
+      - amount
+      - reason
+    ReviewList:
+      type: object
+      additionalProperties: false
+      properties:
+        cases:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewCase'
+      required:
+      - cases
+    Health:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+          - unavailable
+      required:
+      - status
