@@ -81,7 +81,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && role === 'model' && ['/v1/chat/completions', '/chat/completions'].includes(path)) {
       requireValue(Array.isArray(body.messages) && body.messages.length > 0 && !body.stream, 'nonstream_messages_required');
       const last = [...body.messages].reverse().find((message: Data) => message.role === 'user');
-      const scenario = extra.scenarios.find((s: Data) => s.id === state.scenario_id || s.request === last?.content);
+      const scenario = extra.scenarios.find((s: Data) => s.request === last?.content);
       let message: Data;
       if (state.model_script?.[state.model_cursor ?? 0]) message = state.model_script[state.model_cursor++];
       else {

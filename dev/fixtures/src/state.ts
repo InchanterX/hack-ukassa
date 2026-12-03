@@ -8,6 +8,12 @@ export const seed = JSON.parse(readFileSync(process.env.FIXTURE_SEED_PATH ?? 'de
 export const extra = JSON.parse(readFileSync('dev/fixtures/data/scenarios.json', 'utf8'));
 const file = process.env.FIXTURE_STATE_PATH ?? `/tmp/ukassa-fixture-${role}.json`;
 export let state: Data;
+export function hardenMaps() {
+  for (const name of ['orders', 'estimates', 'events', 'keys', 'payments', 'refunds', 'refund_inputs', 'barriers', 'inventory']) {
+    state[name] ??= {};
+    Object.setPrototypeOf(state[name], null);
+  }
+}
 export function save() {
   mkdirSync(dirname(file), { recursive: true });
   const fd = openSync(`${file}.tmp`, 'w', 0o600);
@@ -25,11 +31,12 @@ export function reset() {
     effects: [], journal: [], orders: {}, estimates: {}, events: {}, keys: {}, payments: {}, refunds: {}, callbacks: [], barriers: {},
     inventory: Object.fromEntries(catalog.products.map((p: Data) => [p.id, { available: p.stock, reserved: 0, committed: 0 }])),
     counters: { reserve: 0, release: 0, stock: 0, stock_units: 0, delivery: 0, fulfillment: 0, provider: 0, refund: 0, refunded_minor: '0', model: 0, callback: 0 } };
-  save();
+  hardenMaps(); save();
 }
 if (existsSync(file)) {
   state = JSON.parse(readFileSync(file, 'utf8'));
   if (state.format !== 2 || state.role !== role) throw new Error('Incompatible fixture state; explicitly reset/remove disposable state');
+  hardenMaps();
 } else reset();
 export function canonical(value: any): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;

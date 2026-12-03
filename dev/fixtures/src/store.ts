@@ -17,6 +17,7 @@ function quote(body: Data, key: string): Data {
   const lines = body.items.map((item: Data) => {
     requireValue(textId(item.product_id) && !seen.has(item.product_id) && Number.isInteger(item.quantity) && item.quantity > 0 && item.quantity <= 1000, 'invalid_item');
     seen.add(item.product_id);
+    requireValue(item.variant_id === undefined, 'unknown_variant');
     const p = state.seed.products.find((p: Data) => p.id === item.product_id);
     requireValue(p, 'product_not_found', 404);
     requireValue(state.inventory[p.id].available >= item.quantity, 'insufficient_stock', 409);
@@ -62,7 +63,8 @@ export function storeMutation(path: string, body: Data, key: string): Data {
   if (path === '/calculate' || path === '/prepare') {
     requireValue(body.operation_key === key, 'operation_key_mismatch', 409);
     const estimate = quote(body, key);
-    if (path === '/calculate') { state.estimates[estimate.estimate_key] = { ...estimate, input: structuredClone(body) }; return estimate; }
+    state.estimates[estimate.estimate_key] = { ...estimate, input: structuredClone(body) };
+    if (path === '/calculate') return estimate;
     // A computes and reserves in one call; B transports the resulting key on allocate.
     return allocate(estimate);
   }

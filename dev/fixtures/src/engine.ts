@@ -1,4 +1,4 @@
-import { canonical, Failure, journal, requireValue, role, save, state, textId, type Data } from './state.js';
+import { canonical, Failure, hardenMaps, journal, requireValue, role, save, state, textId, type Data } from './state.js';
 import { storeMutation } from './store.js';
 import { paymentMutation } from './payment.js';
 const waiters = new Map<string, Set<() => void>>();
@@ -42,7 +42,7 @@ export async function execute(path: string, body: Data, key: string): Promise<Da
       state.keys[scope] = { fingerprint, result: structuredClone(result) };
       state.effects.push({ path, key }); journal('effect', path, key, body, result); save();
     } catch (error) {
-      Object.assign(state, before); journal('rejected', path, key, body, { error: error instanceof Failure ? error.code : 'invalid_request' }); save(); throw error;
+      Object.assign(state, before); hardenMaps(); journal('rejected', path, key, body, { error: error instanceof Failure ? error.code : 'invalid_request' }); save(); throw error;
     }
   }
   await gate('after_effect', path, key, body, result);

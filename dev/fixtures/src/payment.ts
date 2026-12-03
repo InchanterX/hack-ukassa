@@ -10,7 +10,7 @@ function notify(kind: string, value: Data) {
 }
 export function paymentMutation(path: string, body: Data, key: string): Data {
   if (path === '/callbacks/verify') {
-    const value = state.payments[body.id] ?? state.refunds[body.id];
+    const value = body.type === 'payment.succeeded' ? state.payments[body.id] : body.type === 'refund.succeeded' ? state.refunds[body.id] : null;
     requireValue(value && body.marker === `synthetic:${value.id}` && body.correlation === value.correlation && canonical(body.amount) === canonical(value.amount), 'forged_notification', 403);
     return { verified: true, snapshot: structuredClone(value), profile: 'synthetic-internal-only' };
   }
@@ -39,7 +39,7 @@ export function paymentMutation(path: string, body: Data, key: string): Data {
   requireValue(textId(body.refund_id), 'refund_id_required');
   const prior = state.refunds[body.refund_id];
   if (prior) {
-    requireValue(prior.payment_id === body.payment_id && canonical(prior.amount) === canonical(body.amount), 'refund_conflict', 409);
+    requireValue(state.refund_inputs[body.refund_id] === canonical(body), 'refund_conflict', 409);
     return structuredClone(prior);
   }
   const refunded = Object.values(state.refunds).filter((r: any) => r.payment_id === payment.id).reduce((sum: bigint, r: any) => sum + money(r.amount), 0n);
@@ -49,6 +49,7 @@ export function paymentMutation(path: string, body: Data, key: string): Data {
   requireValue(minor > 0n && minor <= remaining, 'refund_cap_exceeded', 409);
   const result = { id: body.refund_id, payment_id: payment.id, correlation: payment.correlation, amount, status: 'succeeded', occurred_at: state.now, profile: 'synthetic-internal-only' };
   state.refunds[result.id] = result;
+  state.refund_inputs[result.id] = canonical(body);
   state.counters.refund++;
   state.counters.refunded_minor = String(BigInt(state.counters.refunded_minor) + minor);
   notify('refund.succeeded', result);
