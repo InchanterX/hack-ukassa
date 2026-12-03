@@ -1,10 +1,12 @@
 # Current T06 verification — 2026-12-03
 
-Implementation revision: `eb7c9bf` (attempt 3, following the conditional proof fix
-at `3f28691` and evidence at `7ac01a8`). Applicable OpenAPI `default` responses now
-participate in success proof; complete `2XX` or all 100 explicit success statuses
-make default error-only. Conditional discriminator siblings still fail closed;
-the supported condition contains only `const`. `current-source.sha256` identifies
+Implementation revision: `18c030b` (attempt 4, following `a9c126c`, pipeline
+auto-checkpoint `98bc111` and the earlier conditional/default fixes). Finite domains intersect
+all supported sibling constraints; impossible or unsupported combinations reject
+before effects. Conditional clauses retain every sibling and selected branch.
+Applicable OpenAPI `default` responses still participate in success proof;
+complete `2XX` or all 100 explicit success statuses make default error-only.
+`current-source.sha256` identifies
 the exact owned TypeScript sources and runtime smoke script checked in the Node24
 copied checkout. Documentation-only commits after that run do not change these
 tested sources. Reproduce the source identity from repository root:
@@ -16,15 +18,15 @@ python3 docs/evidence/experiment/provenance.py --check
 
 | Executed command / scope | Actual outcome |
 | --- | --- |
-| `sh scripts/checks/run.sh validate` | Repeated in attempt 3 at 21:10:55 UTC: environment/setup failure, exit 2. Daemon bind mount did not expose this checkout, `sh: can't open 'dev/checks/entrypoint.sh': No such file or directory`. No application validation ran through this wrapper. |
-| `sh scripts/checks/run.sh component` | Repeated at 21:10:57 UTC: same environment/setup failure, exit 2. Not a behavioral RED or pass. |
-| Node24 copied checkout, before the fix: `npx vitest run server/src/modules/plan/events.test.ts` | Behavioral RED at 21:11:21 UTC, exit 1: 13 failed / 49 passed. Twelve unsafe-default tests failed because `withValidatedPlan` did not throw; the valid default-only response was rejected as undocumented. All 46 existing event tests and three positive new cases passed. |
-| Same Node24 checkout, after the fix: `npx vitest run server/src/modules/plan` | Pass at 21:11:51 UTC: 138 tests / 3 files, exit 0. Unsafe defaults reject with output/source field diagnostics, disabled deliver_event and zero effect callback calls. |
+| `sh scripts/checks/run.sh validate` | Repeated in attempt 4 at 21:53:48 UTC: environment/setup failure, exit 2. Daemon bind mount did not expose this checkout, `sh: can't open 'dev/checks/entrypoint.sh': No such file or directory`. No application validation ran through this wrapper. |
+| `sh scripts/checks/run.sh component` | Repeated at 21:53:49 UTC: same environment/setup failure, exit 2. Not a behavioral RED or pass. |
+| Node24 copied checkout, before the fix: `npx vitest run server/src/modules/plan/schema.test.ts` | Behavioral RED at 21:48:17 UTC, exit 1: 21 failed / 22 passed. Twenty unsafe candidates reached the effect gate without throwing; one compatible Unicode length case was rejected. This run used the initial 43 tests, after correcting response fixtures to contain unused impossible required fields. |
+| Same Node24 checkout, final sources: `npx vitest run server/src/modules/plan` | Pass at 22:00:50 UTC: 216 tests / 4 files, exit 0. Includes all 138 preceding tests and 78 new schema tests. Rejections assert zero effect callbacks; diagnostics identify source or operation/step/field and capabilities stay disabled. |
 | Same checkout, `sh dev/checks/entrypoint.sh validate` | Pass, exit 0: locked `npm ci`, contract generation, all workspace typechecks/builds and JSON Schema compilation. |
-| Same checkout, `npm run component` | Pass at 21:13:20 UTC: 144 tests / 7 files, exit 0. Of these, 138 exercise plan behavior; six are existing scaffold/consumer/build tests. Existing Fastify FSTDEP023 deprecation warnings occurred in scaffold app tests. No assertions were skipped/weakened. |
+| Same checkout, `npm run component` | Pass at 22:01:37 UTC: 222 tests / 8 files, exit 0. Of these, 216 exercise plan behavior; six are existing scaffold/consumer/build tests. Existing Fastify FSTDEP023 deprecation warnings occurred in scaffold app tests. No assertions were skipped/weakened. |
 | Same checkout, `npm prune --omit=dev && node docs/evidence/experiment/runtime-smoke.mjs` | Pass on Node v24.11.1, exit 0: module imports and valid JSON plan validates after pruning. YAML package is absent; YAML source returns its explicit unavailable-decoder diagnostic before the effect seam (effects=0). |
 | `python3 docs/evidence/experiment/provenance.py --check` | Pass: all 125 historical source blob hashes/sizes and lock inventory match. No historical code executed. |
-| `sha256sum -c docs/evidence/experiment/current-source.sha256` | Pass on host and in the tested copy: all 11 entries match. |
+| `sha256sum -c docs/evidence/experiment/current-source.sha256` | Pass on host and in the tested copy: all 12 entries match. |
 | `git diff --check` | Pass. |
 
 Because daemon bind mounts are unavailable, the configured entrypoint/scripts
@@ -102,11 +104,42 @@ fulfilled+released or cannot_fulfill without reason; two defaults without a JSON
 schema; complete default-only and explicit-200-plus-default responses; and two
 cases where `2XX` or all 100 explicit success codes make default error-only. The
 explicit 200 schema stays complete in each adversarial case; an unlisted HTTP
-201 would select the unsafe default. The current RED above establishes the
-missing proof and the rejected default-only case. The fix includes applicable
+201 would select the unsafe default. The preceding attempt-3 run recorded 13
+failures / 49 passes before the default fix, then 138 plan tests passing. Those
+are historical executions of preceding revisions; all regressions were rerun
+on the current sources in the table above. The fix includes applicable
 defaults in the existing bounded response proof, including local response refs,
 and rejects all unsafe cases before the callback. This is static validation
 evidence; no actual HTTP 201 was sent or observed.
+
+## Attempt 4 proof scope and review regressions
+
+The initial 43 schema tests were written and run before implementation. The
+remaining 35 were added during/after the repair; no prior RED is claimed for
+those additions. The final suite retains the 16 discriminator-sibling and 16
+default-response cases from the first two review findings, plus direct request,
+response and default regressions for the last const/enum finding. An independent
+AJV evaluates the impossible finite request fixtures; their expected domains
+come from JSON Schema conjunction semantics, not from the proof implementation.
+
+| Combination | Supported behavior or explicit refusal |
+| --- | --- |
+| Scalar const + enum + type | Intersect all constraints; include integer/number assignability. Empty domains reject, never a vacuous pass. Boolean/null ignore inapplicable numeric/string bounds as JSON Schema requires. |
+| Finite scalar + bounds | Filter by inclusive/exclusive numeric bounds and Unicode code-point min/max length; audited money/currency patterns may also constrain strings. Compatible and contradictory cases are covered. |
+| Supported allOf/union intersections | Preserve constraints during merging; unions still require proven oneOf exclusivity. Impossible alternatives conservatively reject the entire candidate. |
+| if/then/else | A single required property with scalar const-only condition; any discriminator sibling, including compatible enum/type, rejects rather than being ignored. Source domain is validated before selection. Complete allOf clause siblings and nested selected branches are processed. |
+| Finite consumers | enum_map, decimal currency scale, branch selection, disjointness and ordinary source→target proof all use the same checked domain with the validation work/deadline tick. Source enum narrowing before a reviewed refund enum_map is exercised. |
+| Nested schemas | Check unused properties, items and additional-property schemas. Detect crossed lengths, numeric/exclusive bounds, integer gaps and closed-object property bounds. Properties alone never prove object type. |
+| Composite finite values | Object/array const/enum explicitly refuse. Object/array literal expressions continue to use structural proof. |
+| Unsupported combinations | Finite format/multipleOf/other unrecognized siblings or compositions that cannot be normalized; arbitrary regex; format with length/pattern; formats outside date-time/uri; multipleOf; uniqueItems=true; Boolean subschemas (false if/then/else/items included) reject before effects. Closed additionalProperties=false remains supported. |
+| OpenAPI responses | Retain applicable default coverage and local response refs. Identical schema declarations in the same source document share one proof, preserving the fixed work/branch ceilings. Distinct unsafe defaults still reject. |
+| Reference/dialect scope | Refuse schema $id resources and unsupported schema/OpenAPI dialects. A nested resource regression would otherwise resolve an integer ref against the containing OpenAPI's string definition; no resolution-scope interpretation is guessed. |
+
+An intermediate proof repair exceeded the fixed work ceiling for the existing
+100-explicit-status positive fixture. Identical response schemas are now proved
+once; no budget or assertion was raised. All 100 status codes still participate
+in deciding whether default can cover a success. Checks remain conservative;
+this is not a general JSON Schema satisfiability/implication evaluator.
 
 ## Limits of this evidence
 
