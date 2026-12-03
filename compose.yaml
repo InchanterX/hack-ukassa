@@ -1,13 +1,113 @@
+name: ukassa-check
+x-fixture: &fixture
+  image: ukassa-fixtures:source-95a20c590875
+  build:
+    context: .
+    dockerfile: dev/fixtures/Dockerfile
+  environment:
+    PORT: '8080'
+  healthcheck:
+    test: [CMD, node, -e, "fetch('http://localhost:8080/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+    interval: 5s
+    timeout: 2s
+    retries: 20
 services:
+  postgres:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_DB: ukassa
+      POSTGRES_USER: ukassa
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U ukassa -d ukassa']
+      interval: 5s
+      timeout: 2s
+      retries: 20
+  redis:
+    image: redis:7.4.5-alpine
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 2s
+      retries: 20
+  migrations:
+    image: ukassa-app:source-95a20c590875
+    build: {context: .}
+    environment:
+      DATABASE_URL: postgres://ukassa@postgres:5432/ukassa
+    command: [node, server/dist/migrate.js]
+    depends_on:
+      postgres: {condition: service_healthy}
+  app:
+    image: ukassa-app:source-95a20c590875
+    build: {context: .}
+    environment:
+      DATABASE_URL: postgres://ukassa@postgres:5432/ukassa
+      REDIS_URL: redis://redis:6379
+      PUBLIC_ORIGIN: https://app.ukassa.test:8443
+    depends_on:
+      migrations: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://localhost:8080/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 2s
+      retries: 20
+  store-a:
+    <<: *fixture
+    environment: {ROLE: store-a, PORT: '8080'}
+  store-b:
+    <<: *fixture
+    environment: {ROLE: store-b, PORT: '8080'}
+  model:
+    <<: *fixture
+    environment: {ROLE: model, PORT: '8080'}
+  payment-mcp:
+    <<: *fixture
+    environment: {ROLE: payment-mcp, PORT: '8080'}
+  proxy:
+    image: caddy:2.10.2-alpine
+    ports: ['127.0.0.1:8443:8443']
+    volumes:
+      - ./dev/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    networks:
+      default:
+        aliases: [app.ukassa.test]
+    depends_on:
+      app: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, 'test -s /data/caddy/pki/authorities/local/root.crt']
+      interval: 5s
+      timeout: 2s
+      retries: 20
   checks:
     image: node:24.11.1-alpine
     working_dir: /workspace
     volumes:
       - .:/workspace
       - check_node_modules:/workspace/node_modules
-    environment:
-      CI: "true"
-    entrypoint: ["sh", "dev/checks/entrypoint.sh"]
+    environment: {CI: 'true'}
+    entrypoint: [sh, dev/checks/entrypoint.sh]
     profiles: [check]
+  e2e:
+    image: mcr.microsoft.com/playwright:v1.57.0-noble
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - e2e_node_modules:/workspace/node_modules
+      - caddy_data:/ca-data:ro
+    entrypoint: [sh, dev/checks/e2e-wrapper.sh]
+    profiles: [check]
+    depends_on:
+      proxy: {condition: service_healthy}
+      store-a: {condition: service_healthy}
+      store-b: {condition: service_healthy}
+      model: {condition: service_healthy}
+      payment-mcp: {condition: service_healthy}
 volumes:
+  postgres_data:
+  caddy_data:
   check_node_modules:
+  e2e_node_modules:
