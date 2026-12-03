@@ -37,6 +37,10 @@ argument names, metadata, idempotency headers or signature scheme are assumed.
 Use the actual tools/list schema. The probe refuses calls absent from that list.
 Changed arguments under the same key produce `local_conflict` before network;
 identical repetitions occur only as separate explicit operator steps.
+Discovery must finish before any call. The probe refuses empty/repeated cursors
+and duplicate tool names; ingestion requires the full connected chain from the
+cursorless first request through the final page. An unrelated terminal page does
+not establish completeness.
 
 The supported credential file is a regular nonsymlink private file (0600 or
 0400), containing only `{"bearerToken": <scoped runtime value>}`. Its value is
@@ -134,8 +138,8 @@ It does not manufacture observations. Review all redaction before attachment:
 credentials, cookies, signatures, token fields and full URL paths/queries are
 removed; stable IDs/keys, exact Money/currency/status and nonsecret URL hosts
 remain. Arbitrary unknown secrets in free text still require operator review.
-Secret overlap with a protected correlation field fails capture instead of
-silently destroying the correlation.
+Secret overlap with a protected ID/key/Money/status field fails capture instead
+of silently changing evidence, including fields inside embedded MCP text JSON.
 
 ## Attachment ingestion and provenance
 
@@ -156,9 +160,12 @@ Exit 2 means invalid/incomplete evidence. Exit 0 means only
 binding, metadata, exact file inventory/hashes, safe regular filenames/files,
 size limits, redaction, real MCP list/call structure, referenced values, repeated
 identity, one-effect counts, loss boundary, changed-args rejection, retry counts,
-status/refund/callback/expiry coverage and mapping references. It cannot prove
-that an untrusted report is live merely because its hashes agree. An operator
-must supply real authenticated traces and their trusted provenance; ordinary
+status/refund/callback/expiry coverage and mapping references. Successful list
+and call events require correlated HTTP success responses; tool results require
+the MCP content envelope. The discarded response must belong to the same create
+call recorded as unknown, and recovery must be a successful noncreating read.
+It cannot prove that an untrusted report is live merely because its hashes agree.
+An operator must supply real authenticated traces and their trusted provenance; ordinary
 contract review then binds those observations in `payment-observed.md` and the
 adapter. The script never switches capabilities or writes a verified flag.
 

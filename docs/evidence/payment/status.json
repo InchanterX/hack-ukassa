@@ -1,7 +1,7 @@
 {
   "task": "T03",
-  "recordedAt": "2026-12-03T21:15:32Z",
-  "implementationRevision": "ba8f2edb7a29074306972c4dc10649c62debde0c",
+  "recordedAt": "2026-12-03T21:25:44Z",
+  "implementationRevision": "909db8578320c25857b646d11920f981becedfa1",
   "status": "open",
   "requirement": "R04",
   "requirementStatus": "blocker",
@@ -41,9 +41,9 @@
   "localChecks": {
     "validate": "pass",
     "component": "pass",
-    "componentTests": 63,
-    "ownedPaymentTests": 44,
-    "environment": "configured pinned Node24 check image; unique temporary dependency volume for final retry",
+    "componentTests": 79,
+    "ownedPaymentTests": 60,
+    "environment": "configured pinned Node24 check image; unique temporary dependency volume for focused, validate and component runs",
     "details": "docs/evidence/payment/local-checks.md"
   }
 }

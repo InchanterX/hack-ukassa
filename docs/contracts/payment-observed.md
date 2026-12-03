@@ -13,7 +13,7 @@ component tests, checksums and screenshots cannot satisfy that prerequisite.
 
 ## Available implementation
 
-Implementation revision: `ba8f2edb7a29074306972c4dc10649c62debde0c`.
+Implementation revision: `909db8578320c25857b646d11920f981becedfa1`.
 
 - `scripts/payment-probe/probe.mjs` supports an operator-run or authorized-runner
   capture using an explicit HTTPS/test profile and private scoped credential
@@ -28,6 +28,11 @@ Implementation revision: `ba8f2edb7a29074306972c4dc10649c62debde0c`.
   best outcome is `complete_for_mapping_review`, always `checkout:false`.
   The receipt is trusted input from the attachment/runner channel; the CLI does
   not authenticate the channel. A bundle cannot self-attest live provenance.
+  Discovery completeness requires one connected cursor chain, unique tools and
+  correlated HTTP responses before calls. Successful calls retain the actual
+  MCP result envelope; the response-loss event is linked to the unknown create
+  and recovery must use a successful noncreating read. Embedded JSON redaction
+  fails on credential overlap with identity/Money instead of rewriting evidence.
 - `server/src/modules/payment-provider/index.ts` registers an unavailable
   provider through existing module discovery. Capabilities are all false.
   Create returns `unknown` with `sent:false`; reconciliation stays `unresolved`;
