@@ -182,7 +182,7 @@ artifact refs и статус `pass/fail/blocked/not_verified`. Подготов
 | Требования | Наблюдаемое доказательство |
 | --- | --- |
 | R01–R03 | S4/S5: локальные builds/run, Helm lint/template, согласованные inventories/base/demo, один source-revision app ref для A/B, отказ двух неподдерживаемых режимов, fail-fast без tests/e2e. Integration: настоящий e2e exit code. Позднее после build/deploy: один настоящий app registry digest для A/B, Helm release и общие UI/API под публичным HTTPS. |
-| R04 | До checkout обезличены реальные tools/list и тестовый tools/call create_payment; подтверждены корреляция, идемпотентность, транспортные повторы, recovery после потери ответа, статусы/возвраты/проверка уведомлений. Оператор передаёт provenance/checksum bundle реального probe через attachment/artifact либо runner с сетью/тестовым профилем/scoped secret injection; механизм и состав evidence — в обзоре стека. Нет достаточного evidence/access/credentials — checkout blocked с конкретным недостающим артефактом; независимые работы продолжаются. Недостаточный контракт не разрешает подмену MCP. |
+| R04 | До реализации checkout T16 задача T03 проверяет обезличенные данные реальных `tools/list` и тестового `tools/call create_payment` для подтверждения корреляции, идемпотентности, транспортных повторов, восстановления после потери ответа, статусов, возвратов, подлинности уведомлений и отдельного срока оплаты. Оператор передаёт bundle реального probe через attachment/artifact либо даёт доступ к авторизованному runner с сетью, тестовым профилем и scoped secret injection. [Платёжный контракт](../contracts/payment-mcp.md) задаёт состав доказательств и проверку происхождения и полноты. |
 | R05–R08 | Гость не имеет operator rights; отдельный login по хешу с rate limit; Live-планы A/B и отчёт; неверный план/адрес/активация отвергнуты до эффекта; отклонение кандидата сохраняет активную версию, checkout-only drift не ломает поиск. |
 | R09–R10 | Авторизованная выдача token/expiry/scope → стандартный HTTP MCP initialize/list/call → отказ после expiry/revoke; response token не writeOnly, request password writeOnly, в БД только хеш, token отсутствует в логах. Клиент получает пять инструментов; HTTP traces показывают один prepare A и два связанных POST B с исходной идемпотентностью на каждом. Повтор prepare/cancel/event не создаёт вторых эффектов, иные параметры того же key отклоняются. |
 | R11–R13 | Live-совместимость модели для генерации и диалога, серверные лимиты; исходная фраза даёт проверенную пиццу без грибов, два кваса, pickup и итог ≤120000 копеек RUB. Дополнительный fixture меняет товары, количества, бюджет и поддерживаемое получение: результат следует новому запросу. Неизвестный состав/превышение текущего бюджета не даёт оплаты. Точные деньги/валюты и неизменённые external ID проверяются по данным. |
@@ -214,40 +214,28 @@ Loki, реальные деньги в демо, кластерный bootstrap 
 
 ## Передача шести корректировок и оставшаяся работа
 
-Таблица фиксирует изменения этого brief-этапа и наблюдения для последующих
-владельцев. Пути вне brief здесь не изменялись. Полная согласованность всего
-репозитория пока не достигнута; утверждённые R01–R36 и Q1–Q4 сохранены,
-повторного интервью нет, `questions.yaml` остаётся `questions: []`.
+Шесть корректировок уже отражены в [SPEC](../SPEC.md),
+[контрактах](../contracts/README.md), [задачах](../tasks.yaml) и [PLAN](../PLAN.md).
+Документные замечания закрыты. Проверки реализации остаются в критериях приёмки.
 
-| Пункт | Изменённые документы brief | Наблюдаемый критерий и следующий владелец |
-| --- | --- | --- |
-| 1. Logical-order guard | 01_product.md, 02_scope.md, 04_stack/00_overview.md | A lost reply → edit/confirm B → begin B запрещён → late success A; один provider payment, current=B/paid=A, outbox/резерв A; гонки и reprepare не обходят guard. PLAN/solution, SPEC Financial invariants, contracts/state.md/payment-mcp.md/browser-api.yaml/store-tools.schema.json, T04/T12/T16/T17/T21 и coverage должны согласовать IDs, unique constraint, locks/intents/fencing и сценарий. |
-| 2. Ack и исполнение | 01_product.md, 02_scope.md, 04_stack/00_overview.md | fulfilled+committed → paid_confirmed; cannot_fulfill+released/expired+reason → succeeded/delivered/requires_review с paid_version; outage → retry, malformed ack не подтверждает исполнение. Владельцам PLAN/solution/SPEC, state/store-mcp/store-tools/integration mapping schemas, T15/T17/T19/T21 и coverage перенести одну таблицу outcome в state/mapping/worker/fixtures. |
-| 3. Одноразовый credential | 02_scope.md, 04_stack/00_overview.md | Response token required и не writeOnly, request password writeOnly; выдача → стандартный HTTP MCP → expiry/revoke; только hash в БД, без token в логах. Владелец SPEC Security/Contracts, contracts/browser-api.yaml MachineCredential и store-mcp.md, T05/T10/T21, coverage R09 исправляет wire schema/сценарий. |
-| 4. Порядок поставки и Q1 | 01_product.md, 02_scope.md, 04_stack/00_overview.md | S4/S5 локально завершаются без registry/кластера; pipeline build выдаёт настоящий digest, deploy развёртывает, поздняя приёмка проверяет HTTPS/PVC/Live. Без реального operator bundle/runner R04 блокирует checkout. PLAN/solution обновляют остаточные поручения; SPEC/contracts/tasks/coverage сохраняют уже исправленные delivery boundaries. |
-| 5. Актуальный residual handoff | 02_scope.md, 04_stack/00_overview.md | Закрытые delivery/tiers замечания отделены от действительных финансовых/schema расхождений и внешних evidence ниже. Владельцы PLAN/solution и SPEC Alignment handoff/coverage сверяют текущие файлы; одинаковое замечание в part-001–part-004 учитывается как один дефект. |
-| 6. Универсальный ассистент | 01_product.md, 02_scope.md, 04_stack/00_overview.md | Иной fixture меняет товары, количества, бюджет и поддерживаемое получение; результат следует текущему запросу. PLAN/solution/SPEC Product, contracts/ui-agent.md, T12/T13/T19/T21 и coverage фиксируют проверку без постоянной policy pizza/kvass/pickup/1200 RUB. |
+| Пункт | Что закреплено в документах и подлежит проверке при реализации |
+| --- | --- |
+| 1. Logical-order guard | [Контракт состояния](../contracts/state.md) и T04/T12/T16/T17/T19/T21 закрепляют уникальный индекс по `logical_order_id`, отдельные current/paid IDs, общий порядок блокировок и fencing reprepare. После потери ответа A и подтверждения B второй begin отклоняется. Поздний успех A сохраняет current=B, paid=A, событие и резерв A при одном платеже. Конфликтующий reprepare резерва A отклоняется до HTTP. |
+| 2. Ack и исполнение | [Схема инструментов](../contracts/store-tools.schema.json), [контракт магазина](../contracts/store-mcp.md), [mapping](../contracts/integration.md) и T15/T17/T19/T21 закрепляют типизированный `BusinessAck` и отдельный `RefundAck`. `fulfilled+committed` даёт `paid_confirmed`. `cannot_fulfill` с `released` или `expired` и причиной даёт `delivered/requires_review` с сохранением `succeeded` и оплаченной версии. Временный сбой требует повтора. Некорректный ack оставляет исполнение неподтверждённым. |
+| 3. Одноразовый credential | [Browser API](../contracts/browser-api.yaml), [контракт магазина](../contracts/store-mcp.md) и T05/T10/T21 закрепляют обязательный читаемый `token` в ответе и `writeOnly` для пароля в запросе. Проверка R09 охватывает выдачу, MCP initialize/list/call, отказ после expiry/revoke, хранение только хеша и отсутствие токена в логах. |
+| 4. Порядок поставки и Q1 | [Контракт поставки](../contracts/deployment.md) и T22/T23/T24 закрепляют локальное завершение S4/S5, отдельный блок e2e, затем build/push с registry digests, deploy и позднюю приёмку. Назначения T1/T2 согласованы в PLAN и задачах. T03 остаётся обязательной ранней проверкой перед checkout. |
+| 5. Статус передачи | Раздел Alignment handoff в SPEC и таблица согласования задач в PLAN фиксируют закрытие документных замечаний. [Матрица покрытия](../coverage.yaml) связывает R01–R36 с критериями задач. Статусы проверок определяются по фактическим результатам прогонов. |
+| 6. Универсальный ассистент | [Контракт UI и агента](../contracts/ui-agent.md) и T12/T13/T19/T21 задают два приёмочных запроса с разными товарами, количествами, бюджетом и способом получения. Агент следует текущему запросу и проверенным данным магазина. Неизвестный состав или превышение бюджета исключают оплату. |
 
-**Уже согласовано в прочитанных downstream-файлах:** SPEC Delivery boundaries,
-contracts/deployment.md/payment-mcp.md и T03/T07/T09/T22/T23/T24 отделяют локальное
-завершение от build/push/deploy/поздней приёмки; T03 содержит механизм operator
-bundle/runner, T24 независим от payment blocker. Tiers уже соответствуют смыслу
-T1/T2/T3. Это закрытие документных замечаний, не выполненная реализация.
+**Блокер перед checkout (Q1/R04, T03).** Достаточный обезличенный bundle
+реального probe либо результаты авторизованного runner пока не представлены.
+До подтверждения гарантий из [платёжного контракта](../contracts/payment-mcp.md)
+checkout T16 и зависящие T17/T18/T21/T23 остаются заблокированы. T03 фиксирует
+конкретный недостающий доступ или артефакт, а при недостаточных гарантиях —
+необходимое изменение MCP. Прямой API и симулятор не закрывают R04.
+Независимые работы, включая упаковку T22 и подготовку отчёта T24, продолжаются.
 
-**Действительно осталось в документах:** в contracts/state.md index пока по
-order_version_id, T16 ограничивает attempt версией; SPEC Product/state/T15
-связывают payment ack с paid_confirmed/commit; BusinessAck в store-tools.schema.json
-не содержит typed fulfillment outcome, store-mcp.md полагается на order_status;
-MachineCredential.token в browser-api.yaml ещё writeOnly. Универсальная policy
-и дополнительный fixture требуют согласования в SPEC/ui-agent/tasks. PLAN/solution
-содержат устаревшие поручения повторно исправить уже исправленные delivery/tiers;
-их владелец должен заменить список текущими дефектами выше. SPEC Alignment handoff
-также должен учитывать эти реальные противоречия.
-
-**Открытые внешние доказательства:** достаточный настоящий MCP probe Q1/R04
-ещё не представлен и блокирует checkout; полный аудит эксперимента — T06.
-Live-модель/активация A/B, продуктовый платёж/возвраты, registry digests и
-Helm/HTTPS/PVC/Loki при наличии обязательны на своих поздних этапах. Отсутствие
-чужих частей отдельного review-пакета или runtime-приёмки на планировании не
-создаёт новых продуктовых задач. Временные ограничения авторства не становятся
-требованиями приложения. Новых approval gates и сокращения scope нет.
+Полный аудит эксперимента остаётся за T06. Live-модель и активация планов A/B,
+продуктовый MCP-платёж после согласия, внешние возвраты, registry digests и
+приёмка Helm/публичного HTTPS/PVC/Loki при наличии остаются `not_verified` до
+фактических результатов на соответствующих этапах.
