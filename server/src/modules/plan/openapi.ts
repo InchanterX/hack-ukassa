@@ -50,8 +50,13 @@ export function indexOpenApi(document: any, tick: Tick): Map<string, HttpOperati
         if (!body.content?.['application/json']?.schema) throw new ProofError('JSON request schema required');
         result.body = resolve(body.content['application/json'].schema, document, tick); result.bodyRequired = body.required === true;
       }
-      for (const [status, response] of Object.entries(op.responses ?? {})) {
-        if (!/^2\d\d$/.test(status) && status !== '2XX') continue;
+      const responses = Object.entries(op.responses ?? {});
+      // default covers unlisted codes, including successes. It is error-only
+      // when 2XX or all 100 explicit success codes already cover that range.
+      const defaultCanSucceed = !Object.hasOwn(op.responses ?? {}, '2XX') && responses.filter(([status]) => /^2\d\d$/.test(status)).length < 100;
+      for (const [status, response] of responses) {
+        tick();
+        if (!/^2\d\d$/.test(status) && status !== '2XX' && !(status === 'default' && defaultCanSucceed)) continue;
         const content = deref(response, document)?.content?.['application/json'];
         if (!content?.schema) throw new ProofError('Every successful response requires a JSON schema');
         result.responses.push(resolve(content.schema, document, tick));
