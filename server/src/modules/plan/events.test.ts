@@ -20,6 +20,9 @@ const faults: Record<string, (f: ReturnType<typeof fixture>) => void> = {
   'missing refusal reason': f => { delete f.api.components.schemas.BusinessAck.allOf[0].else.required; f.refresh(); },
   'unknown result': f => { f.api.components.schemas.BusinessAck.properties.result.enum.push('accepted'); f.refresh(); },
   'literal outcome fabrication': f => { f.plan.operations.deliver_event.output = { source: 'object', fields: { event_id: stepRef('/payment/event_id'), result: stepRef('/payment/result'), fulfillment_outcome: { source: 'literal', value: 'fulfilled' }, reservation_status: { source: 'literal', value: 'committed' } } }; },
+  'undemonstrated mapping': f => { delete f.context.operationPolicy.event.acknowledgements; },
+  'wrong mapped semantics': f => { f.context.operationPolicy.event.acknowledgements!.payment!.fulfillment_outcome!.path = '/payment/order_status'; },
+  'unreviewed refund mapping': f => { f.context.operationPolicy.event.acknowledgements!.refund!.result!.evidence = ''; },
   'model event echo': f => { f.plan.operations.deliver_event.refund_output = { source: 'object', fields: { event_id: { source: 'input', path: '/event_id' }, result: stepRef('/refund/result') } }; },
 };
 for (const [name, fault] of Object.entries(faults)) it(`rejects ${name} and suspends the dependent action before HTTP`, () => {
@@ -46,4 +49,20 @@ it('keeps refund delivery separate from fulfillment and does not synthesize outa
   expect(validateEventAck(event, { event_id: 'refund-A', result: 'already_processed' })).toBe(true);
   expect(validateEventAck(event, { event_id: 'refund-A', result: 'processed', reservation_status: 'committed' })).toBe(false);
   expect(validateEventAck(event, undefined)).toBe(false);
+});
+it('accepts a reviewed finite enum translation while rejecting an unreviewed translation', () => {
+  const f = fixture(); f.event();
+  f.api.components.schemas.BusinessAck.properties.result.enum = ['done', 'duplicate'];
+  f.api.components.schemas.BusinessAck.required.push('reason');
+  const mapping = { done: 'processed', duplicate: 'already_processed' };
+  f.plan.operations.deliver_event.output = { source: 'object', fields: {
+    event_id: stepRef('/payment/event_id'),
+    result: { source: 'transform', kind: 'enum_map', value: stepRef('/payment/result'), mapping },
+    fulfillment_outcome: stepRef('/payment/fulfillment_outcome'), reservation_status: stepRef('/payment/reservation_status'), reason: stepRef('/payment/reason'),
+  } };
+  f.context.operationPolicy.event.acknowledgements!.payment!.result!.enum_map = copy(mapping);
+  f.refresh();
+  expect(validatePlan(JSON.stringify(f.plan), f.context).diagnostics).toEqual([]);
+  delete f.context.operationPolicy.event.acknowledgements!.payment!.result!.enum_map;
+  expect(validatePlan(JSON.stringify(f.plan), f.context).valid).toBe(false);
 });

@@ -46,18 +46,26 @@ export function infer(expr: Expr, scope: ExpressionScope): Schema {
     }
   }
 }
-/** An acknowledgement must carry actual observed fields, never fabricated literals/context. */
-export function observed(expr: Expr, path: string, scope: ExpressionScope): boolean {
+/** Trace each ack field to an observed response and its reviewed semantic mapping. */
+export function observed(
+  expr: Expr, path: string, scope: ExpressionScope,
+  approve: (step: string, pointer: string, mapping?: Record<string, string | number | boolean>) => boolean,
+  mapping?: Record<string, string | number | boolean>,
+): boolean {
   scope.tick();
-  if (expr.source === 'transform' && ['identity', 'enum_map'].includes(expr.kind)) return observed(expr.value, path, scope);
+  if (expr.source === 'transform' && expr.kind === 'identity') return observed(expr.value, path, scope, approve, mapping);
+  if (expr.source === 'transform' && expr.kind === 'enum_map') {
+    if (path || mapping) return false; // Nested/composed transforms require a separately demonstrable mapping.
+    return observed(expr.value, path, scope, approve, expr.mapping);
+  }
   if (expr.source === 'object') {
     const [head, ...tail] = path.slice(1).split('/');
-    return !!expr.fields[head] && observed(expr.fields[head], tail.length ? '/' + tail.join('/') : '', scope);
+    return Object.hasOwn(expr.fields, head) && observed(expr.fields[head], tail.length ? '/' + tail.join('/') : '', scope, approve, mapping);
   }
   if (expr.source === 'step') {
     const schema = scope.steps.get(expr.step_id);
     if (!schema) return false;
-    try { atSchema(schema, expr.path + path); return true; } catch { return false; }
+    try { atSchema(schema, expr.path + path); return approve(expr.step_id, expr.path + path, mapping); } catch { return false; }
   }
   return false;
 }

@@ -17,8 +17,17 @@ export interface BindingEvidence {
   /** Reference to a reviewed guarantee, not a model assertion. */
   evidence: string;
 }
+export interface EventFieldEvidence {
+  /** JSON Pointer in this HTTP step's response, reviewed against source docs/behavior. */
+  path: string; evidence: string;
+  enum_map?: Record<string, string | number | boolean>;
+}
 export interface OperationPolicy {
   purposes: Purpose[];
+  acknowledgements?: {
+    payment?: Partial<Record<'event_id' | 'result' | 'fulfillment_outcome' | 'reservation_status' | 'reason', EventFieldEvidence>>;
+    refund?: Partial<Record<'event_id' | 'result', EventFieldEvidence>>;
+  };
   idempotency?: BindingEvidence[];
 }
 export interface ValidationContext {

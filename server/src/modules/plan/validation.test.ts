@@ -44,6 +44,9 @@ describe('invalid declarations have zero HTTP effects', () => {
     'unknown request field': f => { f.plan.operations.get_product.steps[0].request.path.extra = { source: 'literal', value: 'x' }; },
     'missing request field': f => { delete f.plan.operations.get_product.steps[0].request.path.id; },
     'wrong request type': f => { f.plan.operations.get_product.steps[0].request.path.id = { source: 'literal', value: 12 }; },
+    'malformed required constraint': f => { f.api.components.schemas.ProductOutput.required = 'product checked_at'; f.refresh(); },
+    'malformed schema constraint': f => { f.api.components.schemas.ProductOutput.properties.checked_at.minLength = 'many'; f.refresh(); },
+    'unknown schema keyword': f => { f.api.components.schemas.ProductOutput.properties.checked_at.executable = true; f.refresh(); },
     'wrong response type': f => { f.api.components.schemas.ProductOutput.properties.checked_at = { type: 'integer' }; f.refresh(); },
     'missing response field': f => { delete f.api.components.schemas.ProductOutput.properties.product; f.refresh(); },
     'optional response field': f => { f.api.components.schemas.ProductOutput.required = ['checked_at']; f.refresh(); },
@@ -81,4 +84,38 @@ describe('invalid declarations have zero HTTP effects', () => {
     for (const raw of ['{"schema_version":1,"schema_version":2}', 'process.exit(1)', '{"x": NaN}']) expect(() => withValidatedPlan(raw, f.context, http)).toThrow(InvalidPlan);
     expect(http).not.toHaveBeenCalled();
   });
+});
+it('rejects invalid I-JSON unicode/non-finite values and preserves RFC8785 UTF-16 key ordering', () => {
+  expect(() => canonicalPlan({ bad: '\ud800' })).toThrow();
+  expect(() => canonicalPlan({ bad: Infinity })).toThrow();
+  expect(canonicalPlan({ '\ufb33': 1, '😀': 2, '\u20ac': 3 })).toBe('{"€":3,"😀":2,"דּ":1}');
+  const f = fixture();
+  f.plan.operations.get_product.steps[0].request.path.id = { source: 'literal', value: '\ud800' };
+  rejected(f);
+});
+
+it('enforces response combinations before entering the HTTP seam', () => {
+  const f = fixture(); f.event(); f.context.limits = { branches: 1 };
+  rejected(f);
+});
+it('rejects duplicate OpenAPI keys and optional schema references', () => {
+  const f = fixture();
+  f.context.openapi = '{"openapi":"3.1.0","openapi":"3.1.1","paths":{}}';
+  f.plan.openapi_sha256 = sha256(f.context.openapi);
+  rejected(f);
+});
+it('rejects escaped duplicate keys while accepting inert braces/quotes inside string data', () => {
+  const f = fixture(), effect = vi.fn();
+  const raw = '{"schema_version":1,"\\u0073chema_version":1}';
+  expect(() => withValidatedPlan(raw, f.context, effect)).toThrow(InvalidPlan);
+  expect(effect).not.toHaveBeenCalled();
+  f.plan.operations.get_product.steps[0].request.path.id = { source: 'literal', value: 'braces:{[}] \\" quoted' };
+  expect(validatePlan(JSON.stringify(f.plan), f.context).diagnostics).toEqual([]);
+});
+it('supports source YAML through the existing optional decoder and preserves original-byte checksum', async () => {
+  const { stringify } = await import('yaml');
+  const f = fixture(); f.context.openapi = stringify(f.api); f.plan.openapi_sha256 = sha256(f.context.openapi);
+  const report = validatePlan(JSON.stringify(f.plan), f.context);
+  expect(report.diagnostics).toEqual([]);
+  expect(report.openapi_sha256).toBe(sha256(f.context.openapi));
 });

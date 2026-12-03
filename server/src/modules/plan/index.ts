@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
+import { createRequire } from 'node:module';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import formats from 'ajv-formats';
 import canonicalize from 'canonicalize';
-import { parseDocument } from 'yaml';
+import { parseJson } from './json.js';
 import type { Expr, Step } from '../../generated/integration-plan.js';
 import { infer, observed, type ExpressionScope } from './expressions.js';
 import { forbiddenHeader, indexOpenApi, type HttpOperation } from './openapi.js';
@@ -23,7 +24,19 @@ const inputNames: Record<OperationName, string> = { search_products: 'SearchInpu
 const outputNames: Record<OperationName, string> = { search_products: 'SearchOutput', get_product: 'ProductOutput', prepare_order: 'PrepareOutput', get_order: 'OrderOutput', cancel_order: 'CancelOutput', deliver_event: 'BusinessAck', price_history: 'PriceHistory' };
 const names = Object.keys(purpose) as OperationName[];
 export const sha256 = (bytes: Uint8Array | string): string => createHash('sha256').update(bytes).digest('hex');
+function assertJson(value: unknown, seen = new Set<object>()): void {
+  if (typeof value === 'string' && /[\uD800-\uDFFF]/u.test(value)) throw new ProofError('Invalid Unicode for RFC8785');
+  if (typeof value === 'number' && !Number.isFinite(value)) throw new ProofError('Non-finite JSON number');
+  if (value === undefined || typeof value === 'bigint' || typeof value === 'function' || typeof value === 'symbol') throw new ProofError('Non-JSON value');
+  if (value && typeof value === 'object') {
+    if (seen.has(value)) throw new ProofError('Cyclic JSON value');
+    seen.add(value);
+    for (const [key, child] of Object.entries(value)) { assertJson(key, seen); assertJson(child, seen); }
+    seen.delete(value);
+  }
+}
 export function canonicalPlan(plan: unknown): string {
+  assertJson(plan);
   const result = (canonicalize as unknown as (v: unknown) => string | undefined)(plan);
   if (result === undefined) throw new ProofError('Plan is not canonicalizable JSON');
   return result;
@@ -41,9 +54,13 @@ function lexicalDepth(raw: string, depth: number, tick: () => void): void {
     else if (c === ']' || c === '}') level--;
   }
 }
-function parse(raw: string, json: boolean): any {
-  if (json) JSON.parse(raw); // Strict JSON lexical grammar; YAML adds duplicate-key detection.
-  const doc = parseDocument(raw, { uniqueKeys: true, strict: true });
+function parse(raw: string, json: boolean, tick: () => void): any {
+  if (json || /^[\s]*[\[{]/.test(raw)) return parseJson(raw, tick);
+  // YAML support is optional at runtime; a JSON installation has no dev-only decoder dependency.
+  let decoder: typeof import('yaml');
+  try { decoder = createRequire(import.meta.url)('yaml') as typeof import('yaml'); }
+  catch { throw new ProofError('YAML decoder unavailable: provide JSON or retain the pinned yaml runtime package'); }
+  const doc = decoder.parseDocument(raw, { uniqueKeys: true, strict: true });
   if (doc.errors.length) throw new ProofError('Invalid document or duplicate keys');
   return doc.toJS({ maxAliasCount: 0 });
 }
@@ -121,7 +138,7 @@ export function validatePlan(raw: string | Uint8Array, context: ValidationContex
     if (context.docs !== undefined) report.docs_sha256 = sha256(context.docs);
     const rawText = text(raw), apiText = text(context.openapi);
     lexicalDepth(rawText, limits.depth, tick);
-    const plan = parse(rawText, true);
+    const plan = parse(rawText, true, tick);
     walk(plan, 0, limits.depth, tick, () => { if (++expressions > limits.expressions) throw new ProofError('Expression count limit exceeded'); });
     field = '/';
     // Even malformed candidates report known capabilities as suspended; no untrusted names/values escape.
@@ -141,7 +158,8 @@ export function validatePlan(raw: string | Uint8Array, context: ValidationContex
     field = '/openapi_sha256';
     if (plan.openapi_sha256 !== report.openapi_sha256) throw new ProofError('OpenAPI source checksum mismatch');
     field = '/sources/openapi';
-    const document = parse(apiText, false);
+    lexicalDepth(apiText, limits.depth, tick);
+    const document = parse(apiText, false, tick);
     walk(document, 0, limits.depth, tick, () => {});
     const ops = indexOpenApi(document, tick);
     const schema = (name: string) => resolve(tools.$defs[name], tools, tick);
@@ -207,10 +225,16 @@ export function validatePlan(raw: string | Uint8Array, context: ValidationContex
           for (const scope of scopes) {
             compatible(infer(output, scope), schema(isRefund ? 'RefundAck' : outputNames[name]), tick);
             if (name === 'deliver_event') {
-              for (const key of isRefund ? ['event_id', 'result'] : ['event_id', 'result', 'fulfillment_outcome', 'reservation_status']) if (!observed(output, '/' + key, scope)) throw new ProofError('Acknowledgement mapping requires observed event/result/typed outcome');
+              const approved = (key: string) => (stepId: string, path: string, mapping?: Record<string, string | number | boolean>) => {
+                const source = operationPlan.steps.find(s => s.id === stepId);
+                const evidence = source && context.operationPolicy[source.operation_id]?.acknowledgements?.[isRefund ? 'refund' : 'payment'];
+                const proof = evidence && (evidence as Record<string, import('./types.js').EventFieldEvidence>)[key];
+                return !!proof?.evidence.trim() && proof.path === path && canonicalPlan(mapping ?? null) === canonicalPlan(proof.enum_map ?? null);
+              };
+              for (const key of isRefund ? ['event_id', 'result'] : ['event_id', 'result', 'fulfillment_outcome', 'reservation_status']) if (!observed(output, '/' + key, scope, approved(key))) throw new ProofError('Acknowledgement field semantics are not demonstrated');
               const result = infer(output, scope);
               const outcomes = result.properties?.fulfillment_outcome;
-              if (!isRefund && outcomes && JSON.stringify(outcomes).includes('cannot_fulfill') && !observed(output, '/reason', scope)) throw new ProofError('Refusal requires an observed reason');
+              if (!isRefund && outcomes && JSON.stringify(outcomes).includes('cannot_fulfill') && !observed(output, '/reason', scope, approved('reason'))) throw new ProofError('Refusal requires an observed reason');
             }
           }
         }
@@ -243,6 +267,7 @@ export function withValidatedPlan<T>(raw: string | Uint8Array, context: Validati
 const ackValidators = Object.fromEntries(['BusinessAck', 'RefundAck'].map(name => [name, ajv.compile({ ...tools.$defs[name], $defs: tools.$defs })]));
 /** Executor/worker seam: malformed/mismatched ack never proves delivery or fulfillment. */
 export function validateEventAck(event: { event_id: string; type: 'payment.succeeded' | 'refund.succeeded' }, ack: unknown): boolean {
+  if (!event || !['payment.succeeded', 'refund.succeeded'].includes(event.type)) return false;
   const validator = ackValidators[event.type === 'payment.succeeded' ? 'BusinessAck' : 'RefundAck'];
   return validator(ack) === true && (ack as { event_id: string }).event_id === event.event_id;
 }
