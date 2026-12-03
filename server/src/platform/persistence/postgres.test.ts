@@ -11,7 +11,7 @@ import { PostgresPersistence } from './repository.js';
 import { MIGRATION_LOCK, runMigrations } from './migrations.js';
 import { transaction, withLogicalOrder } from './transaction.js';
 import { retryDelayMs } from './jobs.js';
-import type { AttemptInput, IntentInput, OwnerContext, ServiceContext, VersionInput } from './ports.js';
+import type { AttemptInput, IntentInput, OwnerContext, ServiceContext, VerifiedIntentResolution, VersionInput } from './ports.js';
 
 // Real PostgreSQL is mandatory, including when checks run with --no-deps.
 const configuredDatabase = process.env.PERSISTENCE_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
@@ -249,6 +249,135 @@ describe('PostgreSQL durable state contracts', () => {
     await expect(repo.finishIntent(worker,'order',{id:started.id,revision:started.revision,fence:started.fence},'completed',{})).rejects.toMatchObject({ code:'stale_version' });
     expect((await repo.readOrder(owner,'order')).current_version_id).toBe('B');
     expect((await pool.query('SELECT status FROM operation_intents')).rows[0].status).toBe('prepared');
+  });
+
+  it.each([
+    ['prepared','edit'], ['processing','edit'], ['unknown','edit'],
+    ['prepared','second-intent'], ['processing','second-intent'], ['unknown','second-intent'],
+  ] as const)('reconciles a stale %s intent after %s without applying its result to current state', async (status, advance) => {
+    await prepared();
+    // No target means this intent blocks every version until its effect is resolved.
+    const { intent: started } = await repo.prepareIntent(owner,'order',{
+      ...intent('original'), scope:'prepare', versionId:undefined, reservationVersionId:undefined,
+    });
+    let token = { id:started.id, revision:started.revision, fence:started.fence };
+    const step = {id:'step',stepId:'POST-1',derivedKey:'original-key',argsFingerprint:'original-args',status:'prepared' as const,result:null};
+    await repo.saveStep(owner,'order',token,step);
+    if (status === 'processing') {
+      const claimed = await repo.fenceIntent(worker,'order',token);
+      token = {...token,fence:claimed.fence};
+    } else if (status === 'unknown') {
+      await repo.finishIntent(worker,'order',token,'unknown',{reason:'lost response'});
+    }
+    const second = advance === 'second-intent'
+      ? (await repo.prepareIntent(owner,'order',intent('second','2'))).intent : undefined;
+    if (advance === 'edit') {
+      await repo.saveVersion(owner,'order','2',version('B'));
+      await repo.confirmVersion(owner,'order','3','B','fingerprint/B');
+    }
+    const before = await repo.readOrder(owner,'order');
+    // A restarted worker obtains the persisted original token/step binding,
+    // rather than using the newer logical-order revision or manufacturing keys.
+    const restarted = new PostgresPersistence(pool);
+    const persisted = await restarted.readIntent(worker,'order',started.id);
+    expect(persisted.intent).toMatchObject({revision:'2',fence:token.fence,status,operation_key:'intent-key/original',tool:'prepare_order'});
+    expect(persisted.steps).toEqual([step]);
+    const versions = (await pool.query('SELECT * FROM order_versions ORDER BY id')).rows;
+    const reservations = (await pool.query('SELECT * FROM reservations ORDER BY order_version_id')).rows;
+    const consents = (await pool.query('SELECT * FROM consents ORDER BY order_version_id')).rows;
+    const attemptInput = begin('after-recovery',advance === 'edit' ? 'B' : 'A','3');
+    await expect(repo.beginAttempt(owner,'order',attemptInput)).rejects.toMatchObject({code:'state_conflict'});
+    await expect(repo.fenceIntent(worker,'order',token)).rejects.toMatchObject({code:'stale_version'});
+    await expect(repo.saveStep(worker,'order',token,{...step,status:'completed',result:{unverified:true}})).rejects.toMatchObject({code:'stale_version'});
+    await expect(repo.finishIntent(worker,'order',token,'completed',{unverified:true})).rejects.toMatchObject({code:'stale_version'});
+
+    const terminal = status === 'unknown' ? 'failed' as const : 'completed' as const;
+    const result = {external_order_id:' 000/original ',effect:terminal === 'completed' ? 'verified' : 'verified_absent'};
+    const recoveredToken = {id:persisted.intent.id,revision:persisted.intent.revision,fence:persisted.intent.fence};
+    const resolved = await restarted.reconcileIntent(worker,'order',recoveredToken,{
+      status:terminal, evidenceRef:'verified/original-operation', result,
+      steps:[{...step,status:terminal,result}],
+    });
+    expect(resolved).toMatchObject({id:started.id,revision:'2',fence:(BigInt(token.fence)+1n).toString(),status:terminal,
+      order_version_id:null,reservation_version_id:null,result:{evidence_ref:'verified/original-operation',result}});
+    expect((await pool.query('SELECT status,result,derived_key,args_fingerprint FROM operation_steps')).rows).toEqual([
+      {status:terminal,result,derived_key:'original-key',args_fingerprint:'original-args'},
+    ]);
+    expect(await restarted.readIntent(worker,'order',started.id)).toEqual({intent:resolved,steps:[{...step,status:terminal,result}]});
+    expect(await repo.readOrder(owner,'order')).toEqual(before);
+    expect((await pool.query('SELECT * FROM order_versions ORDER BY id')).rows).toEqual(versions);
+    expect((await pool.query('SELECT * FROM reservations ORDER BY order_version_id')).rows).toEqual(reservations);
+    expect((await pool.query('SELECT * FROM consents ORDER BY order_version_id')).rows).toEqual(consents);
+    for (const table of ['payment_attempts','outbox','reconciliation_jobs']) {
+      expect((await pool.query(`SELECT count(*) FROM ${table}`)).rows[0].count).toBe('0');
+    }
+    await expect(repo.reconcileIntent(worker,'order',{id:resolved.id,revision:resolved.revision,fence:resolved.fence},
+      {status:terminal,evidenceRef:'verified/duplicate',result})).rejects.toMatchObject({code:'stale_version'});
+    if (second) {
+      // Resolving one intent must not release another outstanding mutation.
+      await expect(repo.beginAttempt(owner,'order',attemptInput)).rejects.toMatchObject({code:'state_conflict'});
+      await repo.finishIntent(worker,'order',{id:second.id,revision:second.revision,fence:second.fence},'completed',{});
+    }
+    // Represents a fresh verified get_order of the current snapshot, outside SQL.
+    expect((await repo.beginAttempt(owner,'order',attemptInput)).inserted).toBe(true);
+  });
+
+  it('scopes verified intent recovery and fences competing reconcilers and obsolete tokens', async () => {
+    await prepared(); await prepared('other-order','X');
+    const { intent: started } = await repo.prepareIntent(owner,'order',intent('original'));
+    const obsolete = {id:started.id,revision:started.revision,fence:started.fence};
+    const claimed = await repo.fenceIntent(worker,'order',obsolete);
+    const token = {...obsolete,fence:claimed.fence};
+    await repo.saveVersion(owner,'order','2',version('B'));
+    const before = await repo.readOrder(owner,'order');
+    const verified: VerifiedIntentResolution = {status:'completed',evidenceRef:'verified/original',result:{external_order_id:' 000/A '}};
+    await expect(repo.readIntent({...owner,principalId:'other'},'order',started.id)).rejects.toMatchObject({code:'not_found'});
+    await expect(repo.readIntent({...worker,storeId:'other-store'},'order',started.id)).rejects.toMatchObject({code:'not_found'});
+    await expect(repo.readIntent(worker,'other-order',started.id)).rejects.toMatchObject({code:'not_found'});
+    await expect(repo.readIntent(worker,'order','missing')).rejects.toMatchObject({code:'not_found'});
+    expect((await repo.readIntent(owner,'order',started.id)).intent).toEqual(claimed);
+    await expect(repo.reconcileIntent(owner as unknown as ServiceContext,'order',token,verified)).rejects.toMatchObject({code:'not_found'});
+    await expect(repo.reconcileIntent({...worker,storeId:'other-store'},'order',token,verified)).rejects.toMatchObject({code:'not_found'});
+    await expect(repo.reconcileIntent(worker,'other-order',token,verified)).rejects.toMatchObject({code:'not_found'});
+    await expect(repo.reconcileIntent(worker,'order',obsolete,verified)).rejects.toMatchObject({code:'stale_version'});
+    await expect(repo.reconcileIntent(worker,'order',{...token,revision:'3'},verified)).rejects.toMatchObject({code:'stale_version'});
+    await expect(repo.reconcileIntent(worker,'order',token,{...verified,evidenceRef:''})).rejects.toMatchObject({code:'state_conflict'});
+    await expect(repo.reconcileIntent(worker,'order',token,{...verified,status:'unknown' as 'completed'})).rejects.toMatchObject({code:'state_conflict'});
+    expect((await pool.query("SELECT status,fence,result FROM operation_intents WHERE id='original'")).rows[0]).toEqual({status:'processing',fence:'2',result:null});
+
+    const otherReplica = new PostgresPersistence(pool);
+    const outcomes = await Promise.allSettled([
+      repo.reconcileIntent(worker,'order',token,verified),
+      otherReplica.reconcileIntent(worker,'order',token,verified),
+    ]);
+    expect(outcomes.filter(outcome => outcome.status === 'fulfilled')).toHaveLength(1);
+    expect(outcomes.filter(outcome => outcome.status === 'rejected')).toEqual([
+      expect.objectContaining({reason:expect.objectContaining({code:'stale_version'})}),
+    ]);
+    expect((await pool.query("SELECT status,fence,revision,result FROM operation_intents WHERE id='original'")).rows[0]).toEqual({
+      status:'completed',fence:'3',revision:'2',result:{evidence_ref:'verified/original',result:verified.result},
+    });
+    expect(await repo.readOrder(owner,'order')).toEqual(before);
+    await expect(repo.finishIntent(worker,'order',token,'unknown',{})).rejects.toMatchObject({code:'stale_version'});
+  });
+
+  it('rolls back reconciled steps and intent closure together if an immutable binding conflicts', async () => {
+    await prepared();
+    const {intent: started} = await repo.prepareIntent(owner,'order',intent('original'));
+    const token = {id:started.id,revision:started.revision,fence:started.fence};
+    const step = {id:'step',stepId:'POST-1',derivedKey:'original-key',argsFingerprint:'original-args',status:'prepared' as const,result:null};
+    await repo.saveStep(owner,'order',token,step);
+    await repo.saveVersion(owner,'order','2',version('B'));
+    const resolution: VerifiedIntentResolution = {status:'completed',evidenceRef:'verified/original',result:{external_order_id:' 000/A '},steps:[
+      {...step,status:'completed',result:{external_order_id:' 000/A '}},
+      {...step,status:'completed',argsFingerprint:'changed',result:{}},
+    ]};
+    await expect(repo.reconcileIntent(worker,'order',token,resolution)).rejects.toMatchObject({code:'idempotency_conflict'});
+    expect((await pool.query('SELECT status,result FROM operation_steps')).rows).toEqual([{status:'prepared',result:null}]);
+    expect((await pool.query('SELECT status,revision,fence,result FROM operation_intents')).rows).toEqual([{status:'prepared',revision:'2',fence:'1',result:null}]);
+    await expect(repo.reconcileIntent(worker,'order',token,{...resolution,steps:[{...step,status:'unknown' as 'completed'}]})).rejects.toMatchObject({code:'state_conflict'});
+    await repo.reconcileIntent(worker,'order',token,{...resolution,steps:resolution.steps!.slice(0,1)});
+    expect((await pool.query('SELECT status,result FROM operation_steps')).rows[0]).toEqual({status:'completed',result:{external_order_id:' 000/A '}});
   });
 
   it('keeps current B, settles late success A and emits only the immutable A event', async () => {
