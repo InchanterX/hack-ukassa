@@ -5,10 +5,16 @@
  * and run json-schema-to-typescript to regenerate this file.
  */
 
+/**
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "Expr".
+ */
 export type Expr = InputExpr | StepExpr | ContextExpr | LiteralExpr | ObjectExpr | MapExpr | ItemExpr | TransformExpr;
+/**
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "TransformExpr".
+ */
 export type TransformExpr = {
-  [k: string]: unknown;
-} & {
   source: "transform";
   kind: "identity" | "decimal_to_minor" | "enum_map";
   value: Expr;
@@ -16,6 +22,8 @@ export type TransformExpr = {
   mapping?: {
     [k: string]: string | number | boolean;
   };
+} & {
+  [k: string]: unknown;
 };
 
 export interface UkassaDeclarativeIntegrationPlanV1 {
@@ -40,6 +48,10 @@ export interface UkassaDeclarativeIntegrationPlanV1 {
     price_history?: Capability;
   };
 }
+/**
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "Operation".
+ */
 export interface Operation {
   /**
    * @minItems 1
@@ -60,6 +72,10 @@ export interface Operation {
     | [Step, Step, Step, Step, Step, Step, Step, Step, Step, Step, Step, Step];
   output: Expr;
 }
+/**
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "Step".
+ */
 export interface Step {
   id: string;
   operation_id: string;
@@ -77,40 +93,72 @@ export interface Step {
   };
   idempotency?: Idempotency;
 }
+/**
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "InputExpr".
+ */
 export interface InputExpr {
   source: "input";
   path: string;
 }
+/**
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "StepExpr".
+ */
 export interface StepExpr {
   source: "step";
   step_id: string;
   path: string;
 }
+/**
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "ContextExpr".
+ */
 export interface ContextExpr {
   source: "context";
   name:
     "local_order_id" | "operation_key" | "requested_ttl_seconds" | "store_id" | "logical_order_id" | "order_version_id";
 }
+/**
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "LiteralExpr".
+ */
 export interface LiteralExpr {
   source: "literal";
   value: unknown;
 }
+/**
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "ObjectExpr".
+ */
 export interface ObjectExpr {
   source: "object";
   fields: {
     [k: string]: Expr;
   };
 }
+/**
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "MapExpr".
+ */
 export interface MapExpr {
   source: "map";
   items: Expr;
   project: Expr;
   max_items: number;
 }
+/**
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "ItemExpr".
+ */
 export interface ItemExpr {
   source: "item";
   path: string;
 }
+/**
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "Idempotency".
+ */
 export interface Idempotency {
   location: "header" | "query" | "body";
   field: string;
@@ -122,6 +170,9 @@ export interface Idempotency {
 }
 /**
  * Worker-only deliver_event: output maps payment.succeeded to BusinessAck; refund_output maps refund.succeeded to RefundAck. Backend selects mapping using persisted event.type, never model or free order_status.
+ *
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "EventOperation".
  */
 export interface EventOperation {
   /**
@@ -144,6 +195,10 @@ export interface EventOperation {
   output: Expr;
   refund_output: Expr;
 }
+/**
+ * This interface was referenced by `UkassaDeclarativeIntegrationPlanV1`'s JSON-Schema
+ * via the `definition` "Capability".
+ */
 export interface Capability {
   enabled: boolean;
   depends_on: (
