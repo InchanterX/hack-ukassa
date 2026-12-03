@@ -54,11 +54,17 @@ export function indexOpenApi(document: any, tick: Tick): Map<string, HttpOperati
       // default covers unlisted codes, including successes. It is error-only
       // when 2XX or all 100 explicit success codes already cover that range.
       const defaultCanSucceed = !Object.hasOwn(op.responses ?? {}, '2XX') && responses.filter(([status]) => /^2\d\d$/.test(status)).length < 100;
+      const schemas = new Set<string>();
       for (const [status, response] of responses) {
         tick();
         if (!/^2\d\d$/.test(status) && status !== '2XX' && !(status === 'default' && defaultCanSucceed)) continue;
         const content = deref(response, document)?.content?.['application/json'];
         if (!content?.schema) throw new ProofError('Every successful response requires a JSON schema');
+        // Identical schemas in this same source document have identical proof
+        // obligations. Prove them once without weakening work/branch limits.
+        const identity = JSON.stringify(content.schema);
+        if (schemas.has(identity)) continue;
+        schemas.add(identity);
         result.responses.push(resolve(content.schema, document, tick));
       }
       if (!result.responses.length) throw new ProofError('No documented successful response');

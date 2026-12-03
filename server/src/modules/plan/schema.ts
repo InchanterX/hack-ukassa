@@ -44,10 +44,42 @@ function resolveSchema(schema: any, document: any, tick: Tick, trail: string[] =
   for (const key of ['if', 'then', 'else']) if (schema[key]) result[key] = resolveSchema(schema[key], document, tick, trail);
   return result;
 }
-export function finite(s: Schema): any[] | undefined { return own(s, 'const') ? [s.const] : s.enum; }
-function merge(a: Schema, b: Schema): Schema {
+const annotations = new Set(['title', 'description', 'default', 'examples', 'example', 'deprecated', 'readOnly', 'writeOnly']);
+const patterns = new Set(['^(0|[1-9][0-9]*)$', '^[A-Z]{3}$']);
+const scalar = (v: unknown) => v === null || ['string', 'number', 'boolean'].includes(typeof v);
+const valueType = (v: any) => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v === 'number' && Number.isInteger(v) ? 'integer' : typeof v;
+const hasType = (v: any, type: string) => valueType(v) === type || type === 'number' && typeof v === 'number';
+const length = (v: any) => typeof v === 'string' ? [...v].length : Array.isArray(v) ? v.length : Object.keys(v).length;
+const applies = (key: string, type: string) => key.includes('Length') || key === 'pattern' || key === 'format' ? type === 'string'
+  : key.includes('Items') ? type === 'array' : key.includes('Properties') ? type === 'object' : type === 'number' || type === 'integer';
+/** Exact finite scalar domain for the supported sibling constraints; never vacuous proof. */
+export function finite(s: Schema, tick: Tick): any[] | undefined {
+  if (!own(s, 'const') && !s.enum) return undefined;
+  const keys = new Set(['const', 'enum', 'type', 'minLength', 'maxLength', 'pattern', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum']);
+  for (const k of Object.keys(s)) if (!keys.has(k) && !annotations.has(k)) throw new ProofError('Unsupported finite schema constraints');
+  const candidates = own(s, 'const') ? [s.const] : s.enum;
+  const values = candidates.filter((v: any) => {
+    tick();
+    if (!scalar(v)) throw new ProofError('Unsupported finite object or array schema');
+    if (s.enum && !s.enum.some((item: any) => { tick(); return item === v; })) return false;
+    if (s.type && !(Array.isArray(s.type) ? s.type : [s.type]).some((t: string) => hasType(v, t))) return false;
+    if (typeof v === 'string') {
+      if (s.pattern !== undefined && !patterns.has(s.pattern)) throw new ProofError('Unsupported finite schema pattern');
+      if (s.minLength !== undefined && length(v) < s.minLength || s.maxLength !== undefined && length(v) > s.maxLength) return false;
+      if (s.pattern !== undefined && !new RegExp(s.pattern, 'u').test(v)) return false;
+    }
+    if (typeof v === 'number') {
+      if (s.minimum !== undefined && v < s.minimum || s.maximum !== undefined && v > s.maximum ||
+        s.exclusiveMinimum !== undefined && v <= s.exclusiveMinimum || s.exclusiveMaximum !== undefined && v >= s.exclusiveMaximum) return false;
+    }
+    return true;
+  });
+  if (!values.length) throw new ProofError('Impossible finite schema constraints');
+  return values;
+}
+function merge(a: Schema, b: Schema, tick: Tick): Schema {
+  tick();
   const out = { ...a, ...b };
-  const annotations = new Set(['title', 'description', 'default', 'examples', 'example', 'deprecated', 'readOnly', 'writeOnly']);
   const merged = new Set(['type', 'properties', 'required', 'enum', 'const', 'additionalProperties', 'items']);
   const minima = new Set(['minimum', 'exclusiveMinimum', 'minLength', 'minItems', 'minProperties']);
   const maxima = new Set(['maximum', 'exclusiveMaximum', 'maxLength', 'maxItems', 'maxProperties']);
@@ -62,7 +94,7 @@ function merge(a: Schema, b: Schema): Schema {
   if (a.properties || b.properties) {
     out.properties = { ...a.properties };
     for (const [k, s] of Object.entries(b.properties ?? {})) {
-      Object.defineProperty(out.properties, k, { value: own(out.properties, k) ? merge(out.properties[k], s as Schema) : s, enumerable: true, writable: true, configurable: true });
+      Object.defineProperty(out.properties, k, { value: own(out.properties, k) ? merge(out.properties[k], s as Schema, tick) : s, enumerable: true, writable: true, configurable: true });
     }
   }
   for (const k of ['additionalProperties', 'items']) {
@@ -70,12 +102,14 @@ function merge(a: Schema, b: Schema): Schema {
       if (a[k] === false || b[k] === false) out[k] = false;
       else if (a[k] === true) out[k] = b[k];
       else if (b[k] === true) out[k] = a[k];
-      else out[k] = merge(a[k], b[k]);
+      else out[k] = merge(a[k], b[k], tick);
     }
   }
-  out.required = [...new Set([...(a.required ?? []), ...(b.required ?? [])])];
-  if (finite(a) && finite(b)) {
-    out.enum = finite(a)!.filter(v => finite(b)!.includes(v)); delete out.const;
+  if (a.required || b.required) out.required = [...new Set([...(a.required ?? []), ...(b.required ?? [])])];
+  const av = finite(a, tick), bv = finite(b, tick);
+  if (av && bv) {
+    const values = new Set(bv);
+    out.enum = av.filter(v => { tick(); return values.has(v); }); delete out.const;
     if (!out.enum.length) throw new ProofError('Impossible schema branch');
   }
   return out;
@@ -84,43 +118,63 @@ function merge(a: Schema, b: Schema): Schema {
 export function variants(schema: Schema, tick: Tick): Schema[] {
   tick();
   const { oneOf, anyOf, allOf, if: condition, then, else: otherwise, ...base } = schema;
-  const groups: Schema[][] | undefined = oneOf?.map((s: Schema) => variants(merge(base, s), tick));
+  const groups: Schema[][] | undefined = oneOf?.map((s: Schema) => variants(merge(base, s, tick), tick));
   if (groups && groups.reduce((n, group) => n + group.length, 0) > 128) throw new ProofError('Schema branch limit exceeded');
   if (groups) for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) {
     tick();
     if (!groups[i].every(a => groups[j].every(b => disjoint(a, b, tick)))) throw new ProofError('OneOf branch exclusivity is not proven');
   }
-  let result: Schema[] = groups ? groups.flat() : anyOf ? anyOf.flatMap((s: Schema) => variants(merge(base, s), tick)) : [base];
-  const clauses = [...(condition ? [{ if: condition, then: then ?? {}, else: otherwise ?? {} }] : []), ...(allOf ?? [])];
-  for (const clause of clauses) {
-    tick();
-    if (clause.if) {
-      const entries = Object.entries(clause.if.properties ?? {});
-      if (entries.length !== 1 || Object.keys(clause.if).some(k => k !== 'properties')) throw new ProofError('Unsupported schema condition');
-      const [key, condition] = entries[0] as [string, Schema];
-      if (!own(condition, 'const')) throw new ProofError('Only finite const conditions supported');
-      // Selecting by const alone is sound only when it is the entire condition.
-      // A sibling constraint can make it false and select a different branch.
-      if (Object.keys(condition).some(k => k !== 'const')) throw new ProofError('Unsupported condition discriminator constraints');
-      result = result.flatMap(s => {
-        if (!(s.required ?? []).includes(key)) throw new ProofError('Optional condition is unprovable');
-        const values = finite(s.properties?.[key] ?? {});
-        if (!values) throw new ProofError('Condition discriminator must be finite');
-        return values.map(value => merge(merge(s, { properties: { [key]: { const: value } } }), value === condition.const ? clause.then ?? {} : clause.else ?? {}));
-      });
-    } else result = result.flatMap(s => variants(clause, tick).map(v => merge(s, v)));
+  let result: Schema[] = groups ? groups.flat() : anyOf ? anyOf.flatMap((s: Schema) => variants(merge(base, s, tick), tick)) : [base];
+  if (condition) {
+    const entries = Object.entries(condition.properties ?? {});
+    if (entries.length !== 1 || Object.keys(condition).some(k => k !== 'properties')) throw new ProofError('Unsupported schema condition');
+    const [key, discriminator] = entries[0] as [string, Schema];
+    if (!own(discriminator, 'const') || !scalar(discriminator.const)) throw new ProofError('Only finite scalar const conditions supported');
+    // Selecting by const alone is sound only when it is the entire condition.
+    // A sibling constraint can make it false and select a different branch.
+    if (Object.keys(discriminator).some(k => k !== 'const')) throw new ProofError('Unsupported condition discriminator constraints');
+    result = result.flatMap(s => {
+      if (!(s.required ?? []).includes(key)) throw new ProofError('Optional condition is unprovable');
+      const values = finite(s.properties?.[key] ?? {}, tick);
+      if (!values) throw new ProofError('Condition discriminator must be finite');
+      return values.flatMap(value => variants(merge(merge(s, { properties: { [key]: { const: value } } }, tick), value === discriminator.const ? then ?? {} : otherwise ?? {}, tick), tick));
+    });
   }
-  for (const key of Object.keys(base.properties ?? {})) {
-    result = result.flatMap(s => variants(s.properties[key], tick).map(v => ({ ...s, properties: { ...s.properties, [key]: v } })));
+  // Process each complete allOf clause, including its non-conditional siblings.
+  for (const clause of allOf ?? []) {
+    result = result.flatMap(s => variants(merge(s, clause, tick), tick));
     if (result.length > 128) throw new ProofError('Schema branch limit exceeded');
   }
+  // Recursive composition calls already expanded their properties. Expand a
+  // plain schema once, keeping the fixed work budget usable for many responses.
+  if (!oneOf && !anyOf && !condition && !allOf?.length) result = result.flatMap(s => {
+    let expanded = [s];
+    for (const key of Object.keys(s.properties ?? {})) {
+      expanded = expanded.flatMap(v => variants(v.properties[key], tick).map(p => ({ ...v, properties: { ...v.properties, [key]: p } })));
+      if (expanded.length > 128) throw new ProofError('Schema branch limit exceeded');
+    }
+    return expanded;
+  });
   if (result.length > 128) throw new ProofError('Schema branch limit exceeded');
+  for (const s of result) { finite(s, tick); consistentBounds(s); }
   return result;
 }
+function consistentBounds(s: Schema): void {
+  const type = Array.isArray(s.type) ? s.type : [s.type];
+  const sizes: Record<string, string> = { string: 'Length', array: 'Items', object: 'Properties' };
+  if (type.length === 1 && sizes[type[0]]) {
+    const size = sizes[type[0]];
+    if (s['min' + size] > s['max' + size]) throw new ProofError('Impossible schema bounds');
+  }
+  if (type.every(t => t === 'integer' || t === 'number')) {
+    const lo = Math.max(s.minimum ?? -Infinity, s.exclusiveMinimum ?? -Infinity);
+    const hi = Math.min(s.maximum ?? Infinity, s.exclusiveMaximum ?? Infinity);
+    if (lo > hi || lo === hi && (lo === s.exclusiveMinimum || hi === s.exclusiveMaximum)) throw new ProofError('Impossible schema bounds');
+  }
+}
 function disjoint(a: Schema, b: Schema, tick: Tick): boolean {
-  const scalar = (v: unknown) => v === null || ['string', 'number', 'boolean'].includes(typeof v);
   const separated = (x: Schema, y: Schema) => {
-    const xv = finite(x), yv = finite(y);
+    const xv = finite(x, tick), yv = finite(y, tick);
     if (!xv?.length || !yv?.length) return false;
     const values = new Set<unknown>();
     for (const v of yv) { tick(); if (!scalar(v)) return false; values.add(v); }
@@ -129,7 +183,7 @@ function disjoint(a: Schema, b: Schema, tick: Tick): boolean {
   };
   if (separated(a, b)) return true;
   try {
-    const at = types(a).map(t => t === 'integer' ? 'number' : t), bt = types(b).map(t => t === 'integer' ? 'number' : t);
+    const at = types(a, tick).map(t => t === 'integer' ? 'number' : t), bt = types(b, tick).map(t => t === 'integer' ? 'number' : t);
     if (!at.some(t => bt.includes(t))) return true;
     if (at.length === 1 && at[0] === 'object' && bt.length === 1 && bt[0] === 'object') {
       return (a.required ?? []).some((k: string) => { tick(); return (b.required ?? []).includes(k) && own(a.properties ?? {}, k) && own(b.properties ?? {}, k) && separated(a.properties[k], b.properties[k]); });
@@ -137,18 +191,17 @@ function disjoint(a: Schema, b: Schema, tick: Tick): boolean {
   } catch (error) { if (!(error instanceof ProofError)) throw error; }
   return false;
 }
-function types(s: Schema): string[] {
+function types(s: Schema, tick: Tick): string[] {
   if (s.type) return Array.isArray(s.type) ? s.type : [s.type];
-  const values = finite(s);
-  if (values) return [...new Set(values.map(v => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v === 'number' && Number.isInteger(v) ? 'integer' : typeof v))];
-  if (s.properties) return ['object'];
+  const values = finite(s, tick);
+  if (values) return [...new Set(values.map(valueType))];
   throw new ProofError('Missing provable type');
 }
-export function atSchema(schema: Schema, path: string): Schema {
+export function atSchema(schema: Schema, path: string, tick: Tick): Schema {
   if (!/^(\/([^~/]|~[01])*)*$/.test(path)) throw new ProofError('Invalid JSON Pointer');
   for (const token of path === '' ? [] : path.slice(1).split('/')) {
     const key = token.replace(/~1/g, '/').replace(/~0/g, '~');
-    if (types(schema).length !== 1 || types(schema)[0] !== 'object' || !own(schema.properties ?? {}, key)) throw new ProofError('Unknown or non-object reference field');
+    if (types(schema, tick).length !== 1 || types(schema, tick)[0] !== 'object' || !own(schema.properties ?? {}, key)) throw new ProofError('Unknown or non-object reference field');
     if (!(schema.required ?? []).includes(key)) throw new ProofError('Reference field is not guaranteed present');
     schema = schema.properties[key];
   }
@@ -165,22 +218,23 @@ function simpleCompatible(s: Schema, t: Schema, tick: Tick): void {
   tick();
   if (Object.keys(t).every(k => ['title', 'description', 'default', 'examples', 'example'].includes(k))) return;
   // Literal values carry finite schemas; their constraints still require proof.
-  const st = types(s), tt = types(t);
+  const st = types(s, tick), tt = types(t, tick);
   if (st.some(v => !tt.includes(v) && !(v === 'integer' && tt.includes('number')))) throw new ProofError('Incompatible type');
-  const sv = finite(s), tv = finite(t);
+  const sv = finite(s, tick), tv = finite(t, tick);
   if (tv) {
     if (!sv) throw new ProofError('Unproven enum mapping');
     const values = new Set(tv.map(v => { tick(); return JSON.stringify(v); }));
     for (const v of sv) { tick(); if (!values.has(JSON.stringify(v))) throw new ProofError('Unproven enum mapping'); }
   }
   for (const key of ['minimum', 'exclusiveMinimum', 'minLength', 'minItems', 'minProperties']) if (t[key] !== undefined && (s[key] === undefined || s[key] < t[key])) {
-    if (!sv || sv.some(v => key === 'minimum' ? v < t[key] : key === 'exclusiveMinimum' ? v <= t[key] : (typeof v === 'string' || Array.isArray(v)) ? v.length < t[key] : Object.keys(v).length < t[key])) throw new ProofError('Unproven minimum');
+    if (st.some(type => applies(key, type)) && (!sv || sv.some(v => applies(key, valueType(v)) && (key === 'minimum' ? v < t[key] : key === 'exclusiveMinimum' ? v <= t[key] : length(v) < t[key])))) throw new ProofError('Unproven minimum');
   }
   for (const key of ['maximum', 'exclusiveMaximum', 'maxLength', 'maxItems', 'maxProperties']) if (t[key] !== undefined && (s[key] === undefined || s[key] > t[key])) {
-    if (!sv || sv.some(v => key === 'maximum' ? v > t[key] : key === 'exclusiveMaximum' ? v >= t[key] : (typeof v === 'string' || Array.isArray(v)) ? v.length > t[key] : Object.keys(v).length > t[key])) throw new ProofError('Unproven maximum');
+    if (st.some(type => applies(key, type)) && (!sv || sv.some(v => applies(key, valueType(v)) && (key === 'maximum' ? v > t[key] : key === 'exclusiveMaximum' ? v >= t[key] : length(v) > t[key])))) throw new ProofError('Unproven maximum');
   }
   for (const key of ['pattern', 'format', 'multipleOf', 'uniqueItems']) if (t[key] !== undefined && s[key] !== t[key]) {
-    if (key !== 'pattern' || !['^(0|[1-9][0-9]*)$', '^[A-Z]{3}$'].includes(t.pattern) || !sv || sv.some(v => typeof v !== 'string' || !new RegExp(t.pattern, 'u').test(v))) throw new ProofError('Unproven constraint');
+    if (!st.some(type => applies(key, type))) continue;
+    if (key !== 'pattern' || !patterns.has(t.pattern) || !sv || sv.some(v => typeof v !== 'string' || !new RegExp(t.pattern, 'u').test(v))) throw new ProofError('Unproven constraint');
   }
   if (st.includes('object')) {
     for (const k of t.required ?? []) if (!(s.required ?? []).includes(k) || !Object.hasOwn(s.properties ?? {}, k)) throw new ProofError('Missing required field schema');
@@ -209,9 +263,9 @@ function simpleCompatible(s: Schema, t: Schema, tick: Tick): void {
 export function literalSchema(value: any): Schema {
   if (value === null) return { type: 'null', const: null };
   if (Array.isArray(value)) {
-    return { type: 'array', const: value, minItems: value.length, maxItems: value.length,
+    return { type: 'array', minItems: value.length, maxItems: value.length,
       items: value.length ? { anyOf: value.map(literalSchema) } : { type: 'null' } };
   }
-  if (typeof value === 'object') return { type: 'object', additionalProperties: false, properties: Object.fromEntries(Object.entries(value).map(([k, v]) => [k, literalSchema(v)])), required: Object.keys(value), const: value };
+  if (typeof value === 'object') return { type: 'object', additionalProperties: false, properties: Object.fromEntries(Object.entries(value).map(([k, v]) => [k, literalSchema(v)])), required: Object.keys(value) };
   return { type: typeof value === 'number' && Number.isInteger(value) ? 'integer' : typeof value, const: value };
 }
