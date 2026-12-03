@@ -1,0 +1,172 @@
+import { createHash } from 'node:crypto';
+import { lstat, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
+import { assertRedacted, redact } from './redact.mjs';
+export const probeVersion = '1.0.0';
+export const sha256 = value => createHash('sha256').update(value).digest('hex');
+const fail = message => { throw new Error(message); };
+const text = value => typeof value === 'string' && value.length > 0 && value.length <= 512;
+const date = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(value) && Number.isFinite(Date.parse(value));
+export async function writeBundle(directory, metadata, files, secrets = []) {
+  const entries = {};
+  for (const [name, value] of Object.entries(files)) {
+    if (!/^[a-z][a-z0-9-]*\.json$/.test(name) || name === 'manifest.json') fail('invalid bundle filename');
+    const bytes = JSON.stringify(redact(value, secrets), null, 2) + '\n';
+    await writeFile(resolve(directory, name), bytes, { flag: 'wx', mode: 0o600 });
+    entries[name] = sha256(bytes);
+  }
+  const manifest = { ...redact(metadata, secrets), format: 'payment-mcp-evidence/v1', files: entries };
+  assertRedacted(manifest);
+  await writeFile(resolve(directory, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+}
+async function readSafe(root, name) {
+  if (!/^[a-z][a-z0-9-]*\.json$/.test(name)) fail('unsafe bundle path');
+  const path = resolve(root, name);
+  const stat = await lstat(path);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 8 * 1024 * 1024 || !(await realpath(path)).startsWith(root + sep)) fail('unsafe or oversized bundle file');
+  return readFile(path);
+}
+/** Check integrity/completeness. This does NOT authenticate a live provider or enable checkout. */
+export async function inspectBundle(directory, receipt) {
+  const root = await realpath(directory);
+  const manifestBytes = await readSafe(root, 'manifest.json');
+  const manifestDigest = sha256(manifestBytes);
+  const manifest = JSON.parse(manifestBytes);
+  const problems = [];
+  const require = (condition, message) => { if (!condition) problems.push(message); };
+  require(manifest.format === 'payment-mcp-evidence/v1', 'unsupported bundle format');
+  require(date(manifest.generatedAt) && date(manifest.startedAt) && Date.parse(manifest.startedAt) <= Date.parse(manifest.generatedAt), 'missing/invalid observation times');
+  require(/^[a-f0-9]{40}$/.test(manifest.sourceRevision ?? ''), 'missing full source revision');
+  require(manifest.probe?.name === 'ukassa-payment-probe' && manifest.probe.version === probeVersion, 'unknown probe/version');
+  require(manifest.sdk?.name === '@modelcontextprotocol/sdk' && text(manifest.sdk.version), 'missing SDK version');
+  require(manifest.transport?.name === 'streamable-http' && text(manifest.transport.version) &&
+    manifest.transport.retryPolicy === 'no-tool-call-replay' && text(manifest.transport.proxyPolicyRef), 'missing transport/proxy retry boundaries');
+  require(['operator-run', 'authorized-runner'].includes(manifest.origin?.kind) && text(manifest.origin?.runnerId) && text(manifest.origin?.authorizationRef), 'missing authorized origin');
+  require(manifest.profile?.mode === 'test' && text(manifest.profile?.id) && text(manifest.profile?.storeId) && text(manifest.endpointLabel), 'missing explicit test profile/store/endpoint label');
+  // The receipt is supplied separately by the trusted attachment/runner channel.
+  // A self-authored manifest and checksums alone cannot establish provenance.
+  require(receipt?.manifestSha256 === manifestDigest && receipt?.profileId === manifest.profile?.id &&
+    receipt?.runnerId === manifest.origin?.runnerId && text(receipt?.artifactRef) &&
+    ['orchestra-attachment', 'authorized-runner-artifact'].includes(receipt?.channel), 'missing/mismatched independent artifact receipt');
+  const files = {};
+  const entries = Object.entries(manifest.files ?? {});
+  require(entries.length > 0 && entries.length <= 16, 'missing/excessive file inventory');
+  if (entries.length > 16) fail('excessive file inventory');
+  for (const [name, digest] of entries) {
+    const bytes = await readSafe(root, name);
+    require(/^[a-f0-9]{64}$/.test(digest) && sha256(bytes) === digest, 'checksum mismatch: ' + name);
+    const data = JSON.parse(bytes);
+    assertRedacted(data);
+    files[name] = data;
+  }
+  assertRedacted(manifest);
+  const listed = (await readdir(root)).sort();
+  require(JSON.stringify(listed) === JSON.stringify(['manifest.json', ...Object.keys(files)].sort()), 'unmanifested bundle files');
+  const events = files['trace.json'];
+  require(Array.isArray(events) && events.length > 0, 'missing protocol trace');
+  const trace = Array.isArray(events) ? events : [];
+  if (trace.length > 10000) fail('excessive trace event count');
+  const ids = new Set();
+  for (const event of trace) {
+    require(text(event.id) && !ids.has(event.id) && date(event.time) && Date.parse(event.time) >= Date.parse(manifest.startedAt) && Date.parse(event.time) <= Date.parse(manifest.generatedAt), 'invalid/duplicate trace identity/time');
+    ids.add(event.id);
+  }
+  const lists = trace.filter(event => event.layer === 'sdk' && event.method === 'tools/list' && event.outcome === 'result' && Array.isArray(event.result?.tools));
+  require(lists.length > 0, 'missing real MCP tools/list result');
+  require(lists.some(event => event.result.tools.some(tool => tool.name === 'create_payment' && tool.inputSchema?.type === 'object')), 'create_payment absent from observed schema');
+  const calls = trace.filter(event => event.layer === 'sdk' && event.method === 'tools/call');
+  require(calls.some(event => event.params?.name === 'create_payment' && event.outcome === 'result' && !event.result?.isError), 'missing successful tools/call create_payment');
+  for (const call of calls) {
+    require(lists.some(list => list.result.tools.some(tool => tool.name === call.params?.name)), 'call tool missing from observed tools/list');
+    if (call.outcome === 'local_conflict') {
+      require(call.networkRequests === 0 && !trace.some(event => event.layer === 'http' && event.callId === call.id), 'changed args reached network');
+    } else {
+      require(trace.some(event => event.layer === 'http' && event.callId === call.id && event.method === 'POST' && event.rpc?.method === 'tools/call' && event.rpc?.params?.name === call.params?.name), 'missing correlated SDK/HTTP call trace');
+    }
+  }
+  const lookup = ref => {
+    const event = trace.find(candidate => candidate.id === ref?.eventId);
+    if (!event || typeof ref?.pointer !== 'string' || !ref.pointer.startsWith('/')) return undefined;
+    let value = event;
+    for (const segment of ref.pointer.slice(1).split('/')) {
+      const key = segment.replace(/~1/g, '/').replace(/~0/g, '~');
+      value = value && typeof value === 'object' && Object.hasOwn(value, key) ? value[key] : undefined;
+    }
+    return value;
+  };
+  const observations = files['observations.json'];
+  const mandatory = ['correlation', 'idempotency', 'changed-args', 'lost-response', 'retry-boundaries', 'status', 'refunds', 'callback-authenticity', 'payment-expiry'];
+  for (const property of mandatory) {
+    const item = observations?.[property];
+    require(item?.outcome === 'observed' && text(item?.explanation) && Array.isArray(item?.refs) && item.refs.length > 0, 'missing observation: ' + property);
+    for (const ref of item?.refs ?? []) {
+      const event = trace.find(candidate => candidate.id === ref.eventId);
+      require(event !== undefined && typeof ref.pointer === 'string' && ref.pointer.startsWith('/'), 'missing trace reference: ' + property);
+      require(lookup(ref) !== undefined && JSON.stringify(lookup(ref)) === JSON.stringify(ref.value), 'mismatched trace value: ' + property);
+    }
+  }
+  const requiredRoles = {
+    correlation: ['key', 'correlation', 'providerPaymentId', 'money', 'status'],
+    idempotency: ['originalKey', 'repeatedKey', 'originalProviderId', 'repeatedProviderId', 'effectsBefore', 'effectsAfter'],
+    'changed-args': ['originalArgs', 'changedArgs', 'outcome', 'networkRequests'],
+    'lost-response': ['lostOutcome', 'recoveredKey', 'recoveredCorrelation', 'recoveredProviderId', 'effectsBefore', 'effectsAfter'],
+    'retry-boundaries': ['proxyPolicyRef'],
+    status: ['providerPaymentId', 'correlation', 'money', 'status', 'authentication'],
+    refunds: ['partialRefundId', 'fullRefundId', 'partialMoney', 'fullMoney', 'status', 'completeness', 'pagination', 'missedNotificationRecovery', 'authentication'],
+    'callback-authenticity': ['genuineOutcome', 'fakeOutcome', 'mismatchedOutcome', 'authentication'],
+    'payment-expiry': ['paymentExpiresAt', 'reservationExpiresAt'],
+  };
+  const roles = {};
+  for (const [property, names] of Object.entries(requiredRoles)) {
+    const refs = observations?.[property]?.refs ?? [];
+    roles[property] = Object.fromEntries(refs.map(ref => [ref.role, lookup(ref)]));
+    for (const name of names) require(roles[property][name] !== undefined, 'missing observation role: ' + property + '/' + name);
+  }
+  const c = roles.correlation;
+  const i = roles.idempotency;
+  const lost = roles['lost-response'];
+  const validMoney = value => value && typeof value.minor === 'string' && /^(0|[1-9][0-9]*)$/.test(value.minor) && typeof value.currency === 'string' && /^[A-Z]{3}$/.test(value.currency);
+  require(text(c.key) && text(c.correlation) && text(c.providerPaymentId) && validMoney(c.money) && text(c.status), 'missing exact correlated identity/Money/status');
+  require(i.originalKey === c.key && i.repeatedKey === c.key && i.originalProviderId === c.providerPaymentId && i.repeatedProviderId === c.providerPaymentId, 'repeat create identity mismatch');
+  for (const [name, observation] of [['idempotency', i], ['lost-response', lost]]) {
+    require(Number.isSafeInteger(observation.effectsBefore) && Number.isSafeInteger(observation.effectsAfter) && observation.effectsBefore >= 0 && observation.effectsAfter - observation.effectsBefore === 1, 'missing single-effect proof: ' + name);
+  }
+  require(lost.lostOutcome === 'unknown' && lost.recoveredKey === c.key && lost.recoveredCorrelation === c.correlation && lost.recoveredProviderId === c.providerPaymentId, 'lost-response recovery identity mismatch');
+  const changed = roles['changed-args'];
+  require(changed.originalArgs !== undefined && changed.changedArgs !== undefined && JSON.stringify(changed.originalArgs) !== JSON.stringify(changed.changedArgs) && changed.outcome === 'local_conflict' && changed.networkRequests === 0, 'changed arguments did not fail before network');
+  require(trace.some(event => event.layer === 'fault' && event.method === 'drop-response' && event.outcome === 'response_discarded'), 'missing actual injected response-loss boundary');
+  for (const call of calls) {
+    require(trace.filter(event => event.layer === 'http' && event.callId === call.id && event.outcome === 'send' && event.rpc?.method === 'tools/call').length <= 1, 'implicit tool-call replay observed');
+  }
+  require(roles['retry-boundaries'].proxyPolicyRef === manifest.transport?.proxyPolicyRef, 'proxy retry policy mismatch');
+  const status = roles.status;
+  require(status.providerPaymentId === c.providerPaymentId && status.correlation === c.correlation && status.money?.minor === c.money?.minor && status.money?.currency === c.money?.currency && text(status.status) && text(status.authentication), 'authenticated status correlation/Money missing');
+  const refund = roles.refunds;
+  require(text(refund.partialRefundId) && text(refund.fullRefundId) && refund.partialRefundId !== refund.fullRefundId && validMoney(refund.partialMoney) && validMoney(refund.fullMoney) && refund.completeness === true && text(refund.pagination) && text(refund.missedNotificationRecovery) && text(refund.authentication), 'incomplete authenticated refund scan');
+  const callback = roles['callback-authenticity'];
+  require(['verified', 'wakeup'].includes(callback.genuineOutcome) && ['rejected', 'wakeup'].includes(callback.fakeOutcome) && ['rejected', 'wakeup'].includes(callback.mismatchedOutcome) && text(callback.authentication), 'unsafe/unproven notification verification');
+  const expiry = roles['payment-expiry'];
+  const expiryRefs = observations?.['payment-expiry']?.refs ?? [];
+  const paymentRef = expiryRefs.find(ref => ref.role === 'paymentExpiresAt');
+  const reservationRef = expiryRefs.find(ref => ref.role === 'reservationExpiresAt');
+  require(date(expiry.paymentExpiresAt) && date(expiry.reservationExpiresAt) && paymentRef && reservationRef && (paymentRef.eventId !== reservationRef.eventId || paymentRef.pointer !== reservationRef.pointer), 'payment expiry not observed separately from reservation');
+  // Deliberately separate machine-checkable completeness from interpretation.
+  // One payment screenshot, booleans or normalized claims cannot prove behavior.
+  const mapping = files['mapping.json'];
+  for (const method of ['create', 'reconcile', 'refunds', 'verifyNotification']) {
+    const item = mapping?.[method];
+    require(text(item?.tool) && lists.some(list => list.result.tools.some(tool => tool.name === item.tool)) &&
+      text(item?.authenticationEvidence) && item.fields && Object.keys(item.fields).length > 0, 'missing actual mapping: ' + method);
+    for (const field of Object.values(item?.fields ?? {})) {
+      require(lookup(field) !== undefined, 'missing mapping field reference: ' + method);
+    }
+  }
+  return {
+    status: problems.length ? 'incomplete' : 'complete_for_mapping_review',
+    checkout: false,
+    manifestSha256: manifestDigest,
+    problems,
+    remaining: ['Review referenced raw protocol/effect/fault evidence against every AC; checksum integrity is not live provenance.',
+      'Bind only actual proven tool fields/authentication/retry/expiry semantics in payment-observed.md and the adapter; T03 remains open until then.'],
+  };
+}
