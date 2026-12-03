@@ -69,7 +69,10 @@ export class BoundedHttp {
   }
   async request(raw: string, method: string, headers: Readonly<Record<string, string>>, body?: string, signal?: AbortSignal): Promise<HttpReply> {
     const { url, internal } = allowedUrl(raw, this.policy);
-    if (body !== undefined && Buffer.byteLength(body) > this.policy.maxRequestBytes) throw new ExecutorError('limit_exceeded');
+    const requestBytes = Buffer.byteLength(`${method} ${url.pathname}${url.search} HTTP/1.1\r\nHost: ${url.host}\r\nAccept: application/json\r\n`)
+      + Object.entries(headers).reduce((bytes, [name, value]) => bytes + Buffer.byteLength(`${name}: ${value}\r\n`), 0)
+      + (body === undefined ? 0 : Buffer.byteLength(body)) + 32; // framing/content-length allowance
+    if (requestBytes > this.policy.maxRequestBytes) throw new ExecutorError('limit_exceeded');
     if (!/^(GET|POST|PUT|PATCH|DELETE)$/.test(method)) throw new ExecutorError('invalid_request');
     const controller = new AbortController();
     const abort = () => controller.abort();
