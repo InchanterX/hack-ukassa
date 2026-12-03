@@ -22,11 +22,43 @@ status/refund tools и payment expiry **неизвестны**. Контракт
    отсутствующие гарантии, без credentials/cookies/полных диалогов.
 
 Если доступа/гарантий нет: blocker с необходимым изменением MCP и наблюдаемым
-основанием; T03 не принимается как успешная prerequisite, T16/T17/T18/T24
-остаются незавершёнными. Независимые задачи продолжаются. Нет прямого API/mock
+основанием; T03 не принимается как успешная prerequisite, T16/T17/T18
+и зависящие T21/T23 остаются заблокированы. T24 готовит отчёт/поздние сценарии
+независимо, сохраняя блокирующий R04 и открытые финансовые AC. Независимые задачи продолжаются. Нет прямого API/mock
 fallback, нового approval gate или разрешения сменить путь из-за молчания.
 Fixture MCP реализует только явно синтетический внутренний профиль и никогда
 не подаётся как фактическое внешнее доказательство.
+
+## Operator-provided evidence/access
+
+T03 создаёт probe/ingestion-интерфейс и описание обязательного evidence без
+обращения к реальным ключам в authoring-среде. Для реальной prerequisite
+оператор предоставляет один из двух явных механизмов, без нового approval gate:
+
+1. Запускает `scripts/payment-probe/**` с настоящим MCP тестового магазина в
+   разрешённой ему среде и передаёт redacted bundle штатным Orchestra
+   attachment/artifact. Bundle manifest содержит SHA-256 файлов, время,
+   source revision/probe/SDK/transport versions, несекретные endpoint/profile,
+   tools/list schema и реальные tools/call inputs/results/трассы всех свойств
+   выше. Происхождение — операторский запуск, а не fixture/generated report;
+   checksum доказывает целостность, сам по себе не доказывает live-вызов.
+2. Даёт авторизованный runner с сетевым доступом, явно указанным разрешённым
+   тестовым профилем и scoped runtime credentials через защищённый file mount/
+   secret injection. Доступность runner/пути фиксируется, значения не попадают
+   в Git, shell arguments или отчёт. Runner запускает probe и выдаёт тот же bundle.
+
+T03 проверяет происхождение/полноту и mapping каждого обязательного свойства.
+Маскирование сохраняет устойчивые связи local attempt/key/provider IDs, точные
+суммы/валюты/статусы и наблюдение recovery без второго эффекта. Полных платёжных
+ссылок с чувствительными параметрами, credentials/cookies/диалогов в evidence нет.
+Описание гарантий или скриншот одного платежа не заменяют наблюдения каждого AC.
+Нельзя предполагать доступ Musician к Kubernetes Secret приложения.
+
+Нет bundle/runner/access — указать конкретный отсутствующий доступ/артефакт,
+R04 остаётся blocker, checkout не начинается. Недостаточные гарантии — указать
+необходимое изменение MCP и наблюдаемое основание. Истечение времени не
+закрывает prerequisite. Sessions/integration/orders/UI/outbox/fixtures/упаковка
+и подготовка T24 продолжаются, direct API/mock не заменяют реальный MCP.
 
 ## Internal adapter interface
 
@@ -73,5 +105,10 @@ Probe и component checks показывают exact match Money/correlation, un
 потере ответа после эффекта, отсутствие второго provider create, rejected fake
 callback, recovery без browser, внешние partial/full refunds и missed notification.
 Concurrent DB tests проверяют refund sum cap, duplicate IDs, success/outbox rollback.
-Реальный test MCP trace после consent закрывает R24; fixture не закрывает его.
-Live access предоставляет оператор; секреты не записываются в repository/evidence.
+T16/T17/T18 после успешной ранней T03 реализуют production-путь и проходят
+offline PG/component/protocol checks на verified contract mapping. Реальный
+test MCP trace после consent и внешние возвраты — отдельные обязательные
+поздние R24–R28 наблюдения; ранний probe и fixture не закрывают их. Отсутствие
+повторного Live доступа не блокирует code completion этих адаптеров после
+закрытого Q1, но сохраняет позднюю acceptance not_verified. Live access через
+операторский runner/evidence channel, без секретов в repository/evidence.

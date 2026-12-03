@@ -4,30 +4,54 @@
 
 S4 T01 создаёт минимальный Compose check bootstrap и locked workspace/types/
 build/module seams. T02 расширяет check bootstrap и создаёт каждый scaffold ниже,
-S5 T22 завершает независимую упаковку, T23 после feature-модулей пересобирает
-final images и проверяет каждый artifact повторно. T20 — health/runtime,
-T24 — external/recovery evidence. Это S4/S5 задачи, не planning/release stages.
+S5 T22 завершает независимую упаковку, T23 после feature-модулей повторяет
+локальные build/run и проверяет каждый artifact. T20 — health/runtime,
+T24 — подготовка поздних сценариев и отчёт доступных локальных evidence. Это S4/S5 задачи, не planning/release stages.
 Все упомянутые deployment файлы — будущие артефакты, сейчас не реализуются.
 
-| Артефакт | S4 scaffold | S5 implementation и observable check |
+| Артефакт | S4 scaffold | S5 implementation и локальный observable check |
 | --- | --- | --- |
 | Dockerfile | Multi-stage npm ci server/UI, один Node 24 non-root runtime, EXPOSE 8080, app/migrate команды, no secrets. | Чистая сборка стадий, UI/API/MCP и миграции тем же image, non-root/port, SIGTERM/drain, lease release/expiry, no secrets в слоях/client bundle. |
 | dev/fixtures/Dockerfile | Один test-only image для store-a/store-b/model/payment-mcp, locked deps. | Build и health/run каждой роли, seed/reset/fault/time controls, one-step A/two-step B. Results labeled fixture. |
 | compose.yaml, dev/proxy/Caddyfile, dev/checks/** | app, migrations, PG, Redis, обе stores, model/payment stubs, HTTPS Caddy, checks и check-profile e2e; runner из готового pinned image. | compose config и clean up без host runtime, dependencies health/completion; verified TLS/local CA в Node/browser, deterministic reset, missing tests/lockfile failure. Настоящие tests/e2e запускает следующий блок. |
-| charts/ukassa/** | Chart.yaml, values.yaml/schema, app Deployment/Service/Ingress/ConfigMap; DB StatefulSet/PVC/Service; Redis Deployment/Service; init migration. | helm lint/template A/B и все internal/external DB/Redis комбинации; unsupported enums отказ с field/allowed value; install/upgrade/smoke на предоставленном кластере, данные и readiness. |
-| deploy/images.yaml | Inventory app/fixtures, каждый Node build/runtime base, PG/Redis/Caddy/Playwright/check tool images; role/environment/version/digest. | Каждый FROM/image ref Dockerfile/compose/chart/base/demo учтён. Нет latest/floating refs/fictional digest. App/fixtures actual build/release digest, pinned external image run, все roles health. |
+| charts/ukassa/** | Chart.yaml, values.yaml/schema, app Deployment/Service/Ingress/ConfigMap; DB StatefulSet/PVC/Service; Redis Deployment/Service; init migration. | helm lint/template A/B и все internal/external DB/Redis комбинации; unsupported enums отказ с field/allowed value; сценарии install/upgrade/PVC/readiness подготовлены, исполняются после deploy. |
+| deploy/images.yaml | Inventory app/fixtures, каждый Node build/runtime base, PG/Redis/Caddy/Playwright/check tool images; role/environment, immutable upstream version/digest; app/fixtures context/Dockerfile/local ref и pending release digest. | Каждый FROM/image ref Dockerfile/compose/chart/base/demo учтён. Нет latest/floating refs/fictional digest. App/fixtures локально build/run с source-revision ref, pinned upstream refs, все roles health; реальные release digests выдаёт поздний build-блок. |
 | deploy/base/**, scripts/render-deploy.sh | Chart-generated app/Service/Ingress/ConfigMap, PG/PVC, Redis и Secret refs, kustomization.yaml; фиксированные render args/values. | Двойной render даёт zero diff; kubectl kustomize deploy/base, strict Kubernetes schema validation по выбранной версии. Chart единственный template authority. |
-| deploy/overlays/demo/** | kustomization и patches namespace/public HTTPS host/TLS/origin/app digest/storage/resources/test MCP profile. | kustomize/schema, host/TLS/PUBLIC_ORIGIN и ports/probes/PVC/Secret refs совпадают, smoke при предоставленном окружении. Production overlay не включает stubs/fixtures. |
+| deploy/overlays/demo/** | kustomization и patches namespace/public HTTPS host/TLS/origin/image ref input/storage/resources/test MCP profile. | kustomize/schema, host/TLS/PUBLIC_ORIGIN и ports/probes/PVC/Secret refs совпадают; публичный smoke сценарий готов, выполняется после deploy. Production overlay не включает stubs/fixtures. |
 | deploy/secrets.yaml | Inventory только name/keys по таблице ниже. | Каждый Secret ref chart/base/demo соответствует inventory, нет data/stringData/values/credential-shaped examples. Реальные secrets/TLS создаёт оператор. |
 | scripts/checks/**, docs/operations.md | Docker/Compose host entrypoints, check command dispatch, render/build/package validation interface и инструкции. | Команды реально выполняют pinned checks, не подавляют missing tests/errors; exit code сохраняется. Описаны config/secrets/install/upgrade/recovery/cleanup, external evidence limits. |
 
 Третий Dockerfile не нужен. Любой дополнительно необходимый Dockerfile/image
 требует S4 scaffold, S5 build/run и inventory; нельзя добавить image вне учёта.
-Node/dependency patches закрепляются lockfile, upstream images — digest с точной
-версией. Не выдумывать digest до сборки. Публикацию в registry делает оператор. Для app/fixtures фиксируется OCI
-manifest digest из reproducible build/export, а не local Docker image/config ID;
-OCI artifact можно получить без push. При публикации оператор сохраняет этот
-manifest/digest; публичная проверка ожидает доступный образ с тем же digest.
+Node/dependency patches закрепляются lockfile, upstream images — immutable refs
+с точной версией/digest. Для app/fixtures до штатного build inventory содержит
+build context, Dockerfile, local source-revision reference и `pending build`
+для release digest. Это честно обозначенные локальные refs для проверки,
+не floating upstream tags и не утверждение о готовом release. Запрещены latest,
+выдуманные sha256 и Docker config/image ID вместо OCI registry manifest digest.
+
+## Pipeline handoff
+
+S4/S5 завершаются при готовых Dockerfiles/chart/manifests/проверках/сценариях и
+локальных build/run evidence. Published image, Helm rollout и публичный HTTPS
+не являются AC завершения кодовых задач. Полный первый выпуск по-прежнему
+требует фактической поздней приёмки.
+
+1. Integration-блок после реализации пишет/запускает tests/e2e и доказывает
+   возврат настоящего exit code через defaults.e2e.
+2. Штатный build-блок окончательно собирает и публикует images, получает реальные
+   registry OCI manifest digests, согласует deploy/images.yaml и поставочные
+   chart/base/demo refs. Тот же scripts/render-deploy.sh получает release ref
+   как явный input; повторная генерация должна оставаться детерминированной.
+3. Deploy-блок развёртывает build outputs. Поздняя acceptance выполняет
+   install/upgrade, один chart/app digest A/B, публичный HTTPS, PVC/probes и
+   реальные provider/model сценарии; Conductor владеет scheduling/acceptance.
+
+Оператор предоставляет registry access, cluster/storage/DNS/TLS/реальные
+Secret, не публикует OCI вручную. Musician не предполагает доступ к Secret
+приложения. Ранний Q1/R04 требует операторского redacted evidence bundle либо
+авторизованного runner по payment-mcp.md **до реализации checkout**, это
+исключение по порядку не переносится в позднюю acceptance.
 
 ## Ports, probes, storage and resources
 
@@ -79,7 +103,8 @@ storage. JSON schema enum только openapi_autogenerate/same_origin, ник�
 key только если фактический MCP контракт его требует; не предполагать подпись.
 Нет secret data/stringData/values, plaintext примеров или credential-shaped
 строк в committed artifacts. API URL/PUBLIC_ORIGIN/model/DB user/name не секретны.
-TLS/private key, registry, cluster/bootstrap/storage/DNS/Live access — оператор.
+Реальные Secret/TLS, registry access, cluster/bootstrap/storage/DNS/Live access —
+оператор; окончательные build/push — build-блок, deployment — deploy-блок.
 
 ## Reproducible check interface
 
@@ -130,18 +155,43 @@ plan, не app digest. Browser artifacts/redacted logs вне production data.
 
 ## Verification evidence
 
-docs/evidence/release.md: R01–R36 + шесть исходных групп, каждый результат
-pass/fail/blocked/not_verified, command/environment/app digest/plan tuple/source.
-Fixtures, Live generation/dialogue, actual payment MCP и public HTTPS release
-отдельны. Redacted A/B protocol/HTTP traces, payment correlation/Money/status и
-store ack, DB counters/stock counts/lease recovery, stdout redaction обязательны.
-При Loki проверить collection/search; если Loki нет, applicability отмечена,
-stdout всё равно проверяется. Отдельный Loki не разворачивается.
+T24 подготавливает docs/evidence/release.md и исполнимые сценарии поздней приёмки
+в docs/evidence/live/** и docs/evidence/recovery/** (точные команды, входы,
+предусловия, ожидаемые наблюдения и безопасные места для evidence). Это не новый
+pipeline stage. T24 может завершиться при открытом R04; он не закрывает Q1 и не
+разрешает checkout. Зависимости T22/T11/T14 дают доступные локальные результаты,
+а не обещание готовых payment/T21/T23 результатов.
 
-T24 с provided environment проверяет install/upgrade и публичную guest session
-через TLS (cookie/Origin/forwarded), оба stores одним chart/image, restart process
-и PG на том же PVC, Redis flush, unknown/lost replies, late paid/requires_review,
-partial/full external refunds и missed notifications. Если внешние зависимости
-недоступны — blocked/not_verified, не pass и не замена local stub. Без registry/
-cluster/secret нельзя обещать release. Browser suite evidence добавит отдельный
-интеграционный блок после этого DAG, без S6 задачи здесь.
+Для каждого R01–R36 и всех шести исходных групп отчёт содержит сценарий/команду,
+владельца поздней проверки, среду, source revision/local image ref, plan tuple
+(version ID/OpenAPI hash/plan digest), ссылки на доступные redacted артефакты и
+статус pass/fail/blocked/not_verified конкретного наблюдения. Registry digest
+добавляется из build output позднее. Отсутствующий результат и подготовленный
+сценарий никогда не считаются pass. Local component/fixtures, integration e2e,
+Live model, actual payment MCP и public Helm release маркируются раздельно.
+
+Подготовленные поздние сценарии охватывают:
+
+- Helm install/upgrade A/B одним chart/app digest, concurrent migrations,
+  PostgreSQL на том же PVC, retention, probes outage/recovery и external DB/Redis.
+- Публичную guest HTTPS-сессию с TLS verification, Secure/HttpOnly/SameSite cookie,
+  чужой/отсутствующий Origin, forged forwarded и разделение guest/operator;
+  readiness и local CA не заменяют публичного наблюдения.
+- Live model generation/dialogue A/B, operator activation tuples и штатный MCP
+  list/call, HTTP traces одного prepare A/двух POST B с исходными keys.
+- Реальный test MCP create после consent, exact correlation/Money/status и
+  единственное применение payment/refund event магазином.
+- Process restart, PG на том же PVC, Redis loss, provider/store lost replies,
+  unknown/cancel/late review, внешние full/partial refunds/missed notifications;
+  отсутствие financial/stock дублей по DB/effect counters, не одному UI.
+- Stdout correlation/redaction; collection/search только при существующем Loki,
+  без отдельного Loki. При отсутствии Loki — неприменимость сбора, stdout
+  остаётся обязательной проверкой.
+
+При доступах можно приложить фактическое наблюдение, но исполнение этих внешних
+сценариев не требуется для code completion T24. Недоступные модель/registry/
+кластер/Secret/эксперимент/контракт явно указаны как not_verified/blocker с
+необходимым доступом или артефактом. Для раннего R04 — блокирующая prerequisite
+checkout, независимая подготовка отчёта продолжается. После integration/build/
+deploy штатные владельцы дополняют отчёт реальными доказательствами. Browser
+suite принадлежит отдельному integration-блоку, без S6 задачи в этом DAG.

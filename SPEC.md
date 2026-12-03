@@ -3,13 +3,13 @@
 ## Basis
 
 Проект `ukassa`, режим `new_project`, исходный checkout
-`691931f8cd6ed2c76b774418884e95f2e4375f47`. Авторитетны
+`aece4a7f05680b929227adb587f14107dce009dd`. Авторитетны
 [requirements.yaml](requirements.yaml), [brief](brief/01_product.md),
 [scope](brief/02_scope.md), [PLAN.md](PLAN.md) и [DECISIONS.md](DECISIONS.md).
 Все R01–R36 обязательны; четыре sealed answers revision 5 от
 `2026-12-03T07:13:52.741585Z` сохраняются без нового интервью.
 
-Этот результат содержит только спецификацию, контракты и новый DAG.
+Этот результат адресно согласует существующие спецификацию, контракты и DAG.
 Приложение, deployment, Live-проверки и тесты ещё не реализованы.
 Исторические стадии S1–S5 описывают предметную последовательность решения.
 Для текущего исполнительского контракта `tasks.yaml` использует **S4 scaffold**
@@ -56,8 +56,9 @@ UI: «Проверяем результат операции. Статус об�
 
 TypeScript, Node.js 24 LTS, Fastify, React/Vite; npm workspaces `server`, `web`,
 `dev/fixtures`, один корневой package-lock.json. Точные совместимые patch versions
-и реальные image digests закрепляются в scaffold/implementation, без фиктивных
-значений. Одна non-root production image обслуживает UI/API/MCP на 8080;
+и upstream image refs закрепляются в scaffold/implementation. Финальные
+app/fixtures registry digests выдаёт штатный build-блок; до него используются
+явные локальные source-revision refs, без фиктивных digest. Одна non-root production image обслуживает UI/API/MCP на 8080;
 worker работает в каждой replica этого модульного монолита. PostgreSQL 17 —
 источник истины; Redis 7.4 — допускающий потерю кеш и distributed limiter.
 
@@ -185,17 +186,18 @@ Secret refs и модель/магазин/MCP/лимиты документир
 
 S4 T01 предоставляет проверяемый workspace и минимальный Compose check bootstrap;
 T02 расширяет его до scaffold каждого обязательного артефакта. S5 T22 независимо
-завершает упаковку, T23 после всех feature-модулей повторно собирает final images
-и синхронизирует digests/inventories/manifests. T24 проверяет внешние и
-восстановительные границы как часть реализации и оформляет evidence. Все эти
-задачи относятся к S4/S5, не публикуют image и не создают кластер.
+завершает упаковку, T23 после всех feature-модулей повторяет локальные
+build/run и проверки inventories/производных manifests. T24 подготавливает
+сценарии поздней приёмки и отчёт доступных локальных доказательств, сохраняя
+открытые внешние пункты. Эти задачи относятся к S4/S5; опубликованный image,
+кластерный rollout и публичный HTTPS pass не требуются для завершения кода.
 
 Полный список Dockerfile: `Dockerfile` (production), `dev/fixtures/Dockerfile`
 (test-only роли). Runner — готовый pinned Playwright image, третьего Dockerfile
 нет. Обязательны compose.yaml, dev/proxy/Caddyfile, charts/ukassa/**,
 deploy/images.yaml, deploy/base/**, deploy/overlays/demo/**,
 deploy/secrets.yaml и scripts/render-deploy.sh. На каждый из них есть S4/S5
-работа в T02/T22/T23, включая build/run всех ролей, immutable inventory,
+работа в T02/T22/T23, включая локальные build/run всех ролей, inventory refs,
 Helm/kustomize/schema/drift, names/keys-only Secret inventory.
 
 App 8080, Service 80→8080, ingress HTTPS 443; PostgreSQL 5432 и Redis 6379
@@ -205,6 +207,42 @@ DB/schema/local modules/Redis, без модели/магазина/платеж
 Внешние DB/Redis выключают соответствующие внутренние workload/Service/PVC.
 InitContainer тем же app image ждёт DB и применяет migrations под advisory lock;
 нет pre-install DB hook. Точные probes/resources перечислены в deployment.md.
+
+## Delivery boundaries
+
+| Владелец | Проверяемый результат и момент |
+| --- | --- |
+| S4/S5 implementation (T01–T24) | Исходники, оба Dockerfile, chart/compose/base/demo, inventories, pinned upstream refs, локальные component/SQL/protocol/packaging checks и сценарии поздней приёмки. Для app/fixtures — build context/Dockerfile/local source-revision ref, release digest честно pending build. |
+| Последующий integration-блок | Пишет и запускает настоящий `tests/e2e`, сохраняет browser artifacts и реальный exit code defaults.e2e. В DAG нет S6 или задания на этот каталог. |
+| Штатный build-блок | Окончательно собирает и публикует images, получает реальные OCI registry manifest digests, согласует inventory и поставочные manifests тем же renderer. Локальный Docker config ID не является release digest. |
+| Штатный deploy-блок | Развёртывает предоставленные build outputs; Conductor владеет scheduling/publication/acceptance. |
+| Поздняя Live/release acceptance | После доступов и deployment исполняет подготовленные сценарии Live-модели/магазинов/MCP, install/upgrade/PVC/probes, публичной HTTPS-сессии и Loki при наличии. Результаты остаются обязательными и `not_verified` до фактической проверки. |
+| Оператор | Предоставляет внешние доступы, registry access, кластер/storage, DNS/TLS и реальные Secret. Кластерный bootstrap и выпуск секретов вне приложения; ручная публикация OCI от оператора не требуется. |
+
+Исключение по порядку — Q1/R04: реальный MCP probe и достаточные гарантии
+обязательны **до реализации checkout T16**, независимо от поздней приёмки.
+T03 → T16 → T17 → T18 → T21/T23 сохраняют эту prerequisite. T24 зависит
+от локальной упаковки T22 и UI T11/T14, а не T23/платёжной ветви: отчёт
+доступных доказательств и подготовка сценариев не требуют закрытого payment
+блокера. В отчёте незавершённые зависимости остаются `blocked/not_verified`.
+Sessions, plans, store, orders, UI, outbox, fixtures и T22 также независимы
+от T03. Это не разрешает начать checkout без реального evidence.
+
+Для T07/T09/T13/T16/T18 завершение кода означает production adapter/сценарий,
+конфигурацию и осмысленные offline checks. Вызовы модели и провайдера остаются
+настоящими продуктовыми путями; fixtures используются только в проверках.
+Live-модель, A/B generation/activation и интегрированный реальный платёж после
+согласия/внешние возвраты принимаются отдельно, при наличии разрешённых
+доступов. Musician не предполагает доступ к Kubernetes Secret приложения.
+Ранняя T03 prerequisite не заменяет продуктовую R24 приёмку после согласия.
+
+T1 означает наиболее сложную/критичную работу: T03–T10, T12, T15–T18, T21.
+T2 — обычную реализацию остальных задач; T3 — только ограниченную работу
+меньшей сложности, в этом DAG таких задач нет. Сохраняются только выбранные
+оператором `module:architecture-patterns@2` и `skill:codebase-design@1`
+в task context; дополнительные catalog references не выбираются.
+Оценки предварительны, не обещают сроков. Зависимости пересчитаны по текущим
+контрактам/ownership, без переноса состояний прежних исполнений.
 
 ## Verification
 
@@ -238,7 +276,8 @@ runner/browser, без отключения TLS validation. Артефакты �
 Нужны узкие проверки контрактов, реальный PostgreSQL для locks/concurrency,
 компонентные проверки отказов и упаковки. Browser e2e остаются следующему блоку.
 Evidence для каждого R01–R36: pass/fail/blocked/not_verified, команда, окружение,
-app digest, plan version, обезличенные HTTP/MCP/DB/browser источники.
+source revision/local image ref, plan tuple, обезличенные HTTP/MCP/DB/browser
+источники. Registry digest добавляется из build output позднее, не выдумывается.
 Отдельно маркируются fixtures, Live model, настоящий тестовый MCP и публичный
 HTTPS release. Проверяется реальная гостевая HTTPS-сессия/TLS/cookie/Origin,
 не только readiness. Шесть групп исходной приёмки сохраняются в evidence.
@@ -254,19 +293,36 @@ Stdout коррелирует request/order/attempt/event/integration version б
 секретов/cookie/диалогов. Loki collection/search проверяется только если Loki
 есть; его отсутствие помечается неприменимостью, stdout всё равно проверяется.
 
-### Проверка документов этого раунда
+### Coverage and evidence ownership
 
-Строгий `orchestra_contracts.tasks_dag.load_tasks_file` проверил 24 задачи,
-циклы/зависимости/параллельное ownership/shared files. Проверены точное покрытие
-R01–R36, ссылки/anchors, nonempty e2e и отсутствие stages кроме S4/S5,
-а также доступность независимых задач без payment prerequisite.
-Обе JSON Schema проверены Draft202012Validator; OpenAPI 3.1 прошёл
-openapi-spec-validator 0.8.0 с внешними schema references. Положительные и
-отрицательные примеры проверили Money/prepare/B-plan и запреты дробных/числовых/
-отрицательных minor, неверного source idempotency, произвольного URL/кода,
-нулевого количества и refund event без refund ID. Diff ограничен разрешёнными
-артефактами, git diff --check проходит. Это проверки документов; runtime,
-Docker/Helm, Live-MCP/модель, публичный HTTPS и e2e здесь не запускались.
+`coverage.yaml` связывает R01–R36 с реализацией и подготовкой проверок, не
+со статусом pass. T24 агрегирует доступные evidence и подготавливает сценарии;
+его присутствие в coverage не доказывает чужие Live/rollout критерии.
+Полные формулировки остаются в requirements.yaml; исторические ограничения
+authoring-раунда в R36/constraints не становятся требованиями продукта.
+
+| Требования | Реализация / наблюдаемая локальная проверка | Отдельная обязательная приёмка |
+| --- | --- | --- |
+| R01–R03 | T01/T02/T19/T22/T23: chart/image interfaces, A/B config, modes, Compose TLS/runner failure без tests. T24: сценарии и матрица. | Integration: настоящий e2e exit code; build: registry digest; deploy/release acceptance: один chart/digest A/B, публичный HTTPS. |
+| R04 | T03: проверенное операторское реальное list/call evidence до T16. | Уже ранняя prerequisite; не переносится после реализации. |
+| R05–R08 | T05–T09/T11: auth/validator/executor/candidate/tuple/reject/drift проверки. | Live A/B generation, просмотр/правка/явная активация интегратором. |
+| R09–R10 | T08/T10/T19/T21: стандартный MCP-клиент, HTTP traces A/B, оба POST key, repeats/conflicts/cancel/event dedup. | Те же вызовы после Live generation/activation одним release. |
+| R11–R13 | T04/T07/T10/T12–T14/T16/T18: adapter/лимиты, основной запрос, бюджет, точные деньги/ID, отказы. | Live compatibility генерации/диалога и наблюдаемый покупательский сценарий. |
+| R14–R16 | T04/T05/T12/T14/T21: PG/Redis, owner/Origin, expiry/retention/reload/limiter fail-closed. | Публичный TLS, реальная guest session/cookie/Origin/operator separation, не одна readiness. |
+| R17–R18 | T12–T14/T16/T21: buy/decline/stale/ambiguous, новая версия/consent, price до/после согласия, reserve expiry. | Integration browser suite и реальный checkout текущей подтверждённой версии. |
+| R19–R23 | T04/T12/T15–T18/T21: раздельные состояния, SQL uniqueness/rollback/leases/refund dedup. | Те же гарантии на поставленном release с фактическим provider contract. |
+| R24–R26 | T14–T18/T21: product MCP path, verified IDs/Money/status, rejected callback/redirect, atomic outbox/ack. | Реальный test MCP create после consent, сумма/валюта/корреляция/статус, единственное применение магазином. |
+| R27–R29 | T11/T12/T15/T17/T18/T21: cancel vs unknown, late review, full/partial refunds, missed events, restart/check volume/Redis loss. | Live external refunds/reconciliation, deployed PG на том же PVC и отсутствие финансовых/stock дублей. |
+| R30–R32 | T10/T12/T14/T16/T18/T19: widget/component checks всех optional-data/flag/status вариантов. | Browser tests/e2e отдельного integration-блока. |
+| R33–R34 | T02/T04/T20/T22/T23: ports/probes/resources/PVC config, migration lock, inventories/secret refs/render/schema без drift. | Build outputs digests/manifests; после deploy install/upgrade/PVC retention/replica migrations/probes outage/recovery. |
+| R35–R36 | T20/T21/T23: stdout/evidence; T24: сценарии, матрица R01–R36/шести групп и доступные локальные результаты. | Loki при существующем Loki и финальный отчёт реальных integration/Live/public release наблюдений. |
+
+Шесть групп: Helm/HTTPS/права; два OpenAPI/Live/MCP; диалог/резерв/согласие/
+реальная оплата/событие; повторы/unknown/цены/отказы/reload; возвраты/restart/
+Redis; условный UI/отказ режимов/stdout/Loki. Отсутствие runtime evidence
+означает `not_verified/blocked`, не pass. Авторинг проверяет строгий TasksFile,
+циклы/ownership, coverage, ссылки и wire schemas; итог этих проверок фиксируется
+после исполнения. Приложение, Docker/Helm, Live и tests/e2e здесь не запускались.
 
 ## Limits and evidence gaps
 
@@ -280,10 +336,12 @@ T03 завершён только при достаточном доказате
 Эксперимент commit fa0422e3278e9a02dc1fe5ec4b44b4127f707c52 существует в локальной
 истории по PLAN.md; полный аудит DSL/executor/tests/dependencies включён в T06.
 Старые in-memory/Python/Live inconclusive результаты не считаются приёмкой.
-Точные versions/digests, Live-совместимость модели, внешний платёжный контракт и
-публичный rollout пока неизвестны. Внешние доступы, registry publication,
-кластер/storage/bootstrap, DNS/публичный TLS и реальные Secret предоставляет
-оператор. При их отсутствии evidence — blocked/not_verified, без ложного pass.
+Точные package patches/upstream refs фиксируются реализацией, app/fixtures
+registry digests — поздним build-блоком. Live-совместимость модели, фактический
+платёжный контракт и публичный rollout пока не проверены. Оператор предоставляет
+доступы/registry access/cluster/storage/DNS/TLS/Secret, build выполняет build/push,
+deploy — deployment. Без внешнего evidence результат blocked/not_verified,
+не pass; подробный механизм раннего Q1 задан в payment-mcp.md.
 
 Не входят SSO, iframe, внешний MCP бизнеса, HTTP без OpenAPI, полный импорт
 каталога, SaaS tenant-management, создание refund агентом, реальные деньги в demo,
@@ -291,3 +349,15 @@ T03 завершён только при достаточном доказате
 данных не исключает обязательную проверку соответствующего UI поведения.
 Историческое ограничение R36 на артефакты requirements-раунда описывает прошлый
 результат; этот раунд создаёт только предписанные SPEC/contracts/tasks/coverage.
+
+### Alignment handoff
+
+Изменения разрешены только SPEC/contracts/tasks/coverage; PLAN.md/solution.yaml
+уже задают целевые границы, их исторический список остаточных расхождений
+описывает состояние до этой коррекции и не является новым заданием на код.
+Для штатного alignment/человеческого Gate Conductor остаются внешние evidence:
+достаточный операторский MCP bundle/runner до checkout (блокирующий R04),
+полный аудит экспериментальных исходников T06, Live модель/планы A/B и
+продуктовые платежи/возвраты, реальные build outputs и последующая публичная
+Helm/HTTPS/PVC приёмка. Их отсутствие не сокращает scope и не означает pass.
+Новый approval gate не вводится.
