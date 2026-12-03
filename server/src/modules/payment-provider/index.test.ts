@@ -70,7 +70,7 @@ it('validates ID, exact Money, correlation, status, evidence, expiry and proven 
     { providerPaymentId: 'provider-B' }, { correlation: 'correlation-B' },
     { money: { minor: '120001', currency: 'RUB' } }, { money: { minor: '120000', currency: 'USD' } },
     { status: 'paid' }, { verification: { method: 'browser_redirect', evidenceRef: 'untrusted' } },
-    { expiresAt: 'reservation-default' }, { paymentUrl: 'https://evil.example/checkout' },
+    { expiresAt: 'reservation-default' }, { expiresAt: '2026-02-31T22:00:00Z' }, { paymentUrl: 'https://evil.example/checkout' },
   ]) expect(() => validatePaymentSnapshot({ ...snapshot, ...patch } as PaymentSnapshot, bound, options)).toThrow('invalid_payment_data');
 });
 it('does not disclose raw sensitive input in validation diagnostics', async () => {

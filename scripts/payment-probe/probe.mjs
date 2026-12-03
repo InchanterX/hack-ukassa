@@ -2,19 +2,12 @@ import { readFile, mkdir, lstat } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { probeVersion, sha256, writeBundle } from './bundle.mjs';
+import { probeVersion, writeBundle } from './bundle.mjs';
+
+import { pointer, createArgumentGuard, createObservedFetch } from './runner.mjs';
 
 // Deliberately no default endpoint/profile or discovery of application Secrets.
 // This entrypoint is for an explicitly authorized OPERATOR runner only.
-const canonical = value => {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
-  return value;
-};
-function pointer(value, path) {
-  if (typeof path !== 'string' || !path.startsWith('/')) throw new Error('invalid binding pointer');
-  return path.slice(1).split('/').reduce((item, key) => item?.[key.replace(/~1/g, '/').replace(/~0/g, '~')], value);
-}
 const startedAt = new Date().toISOString();
 const trace = [];
 let transport;
@@ -56,32 +49,10 @@ try {
   if (execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], { encoding: 'utf8', timeout: 5000 }).trim()) throw new Error('probe requires committed clean source');
   await mkdir(outputPath, { recursive: false, mode: 0o700 });
   const sdkPackage = JSON.parse(await readFile(new URL('../../node_modules/@modelcontextprotocol/sdk/package.json', import.meta.url), 'utf8'));
-  const sentCalls = new Set();
-  const instrumentedFetch = async (input, init) => {
-    const requestUrl = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
-    if (requestUrl.origin !== endpoint.origin || requestUrl.pathname !== endpoint.pathname || requestUrl.search) throw new Error('transport target escaped authorized endpoint');
-    let rpc;
-    if (typeof init?.body === 'string') {
-      try { rpc = JSON.parse(init.body); } catch { /* Transport protocol validation reports this. */ }
-    }
-    if (rpc?.method === 'tools/call') {
-      if (sentCalls.has(activeCall)) {
-        record({ layer: 'boundary', callId: activeCall, method: 'tools/call', outcome: 'implicit_replay_blocked' });
-        throw new Error('implicit tool replay blocked');
-      }
-      sentCalls.add(activeCall);
-    }
-    record({ layer: 'http', callId: activeCall, method: init?.method ?? 'GET', outcome: 'send', rpc });
-    const response = await fetch(input, { ...init, redirect: 'error', signal: AbortSignal.any([...(init?.signal ? [init.signal] : []), AbortSignal.timeout(config.timeoutMs)]) });
-    record({ layer: 'http', callId: activeCall, method: init?.method ?? 'GET', outcome: 'response', status: response.status });
-    if (lossCall === activeCall && rpc?.method === 'tools/call') {
-      lossCall = undefined; // Only the explicit step injects a fault; no hidden retry loop.
-      await response.body?.cancel();
-      record({ layer: 'fault', callId: activeCall, method: 'drop-response', outcome: 'response_discarded', status: response.status });
-      throw new Error('operator-injected response loss');
-    }
-    return response;
-  };
+  const instrumentedFetch = createObservedFetch({
+    endpoint, timeoutMs: config.timeoutMs, currentCall: () => activeCall,
+    currentLoss: () => lossCall, clearLoss: () => { lossCall = undefined; }, record,
+  });
   transport = new StreamableHTTPClientTransport(endpoint, {
     requestInit: { headers: { authorization: `Bearer ${token}` } },
     fetch: instrumentedFetch,
@@ -102,21 +73,17 @@ try {
     cursor = result.nextCursor;
   }
   if (!tools.some(tool => tool.name === 'create_payment')) throw new Error('required actual create_payment tool absent');
-  const keys = new Map();
+  const bindArguments = createArgumentGuard();
   for (const step of config.steps) {
     activeCall = step.id;
     if (!tools.some(tool => tool.name === step.tool)) throw new Error('configured tool absent from observed list');
     const event = { id: step.id, time: new Date().toISOString(), layer: 'sdk', method: 'tools/call', params: { name: step.tool, arguments: step.arguments }, scenario: step.scenario };
     if (step.tool === 'create_payment') {
-      const key = pointer(step.arguments, step.binding.keyPointer);
-      const correlation = pointer(step.arguments, step.binding.correlationPointer);
-      if (typeof key !== 'string' || typeof correlation !== 'string') throw new Error('key and correlation must preserve strings');
-      const fingerprint = sha256(JSON.stringify(canonical(step.arguments)));
-      if (keys.has(key) && keys.get(key) !== fingerprint) {
-        trace.push({ ...event, outcome: 'local_conflict', key, correlation, networkRequests: 0 });
+      const binding = bindArguments(step);
+      if (!binding.allowed) {
+        trace.push({ ...event, outcome: 'local_conflict', key: binding.key, correlation: binding.correlation, networkRequests: 0 });
         continue;
       }
-      keys.set(key, fingerprint);
     }
     lossCall = step.fault ? step.id : undefined;
     try {
