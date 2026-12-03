@@ -105,6 +105,32 @@ describe('production shared orders policy with PostgreSQL 17 and HTTP', () => {
     expect([...effects]).toEqual([['/estimate', 1], ['/reserve', 1]]);
   });
 
+  it('executes A through the same production policy as one POST and saves the real snapshot', async () => {
+    f.api.paths['/prepare'] = { post: structuredClone(f.api.paths['/estimate'].post) };
+    f.api.paths['/prepare'].post.operationId = 'prepare_one';
+    f.api.paths['/prepare'].post.responses = structuredClone(f.api.paths['/reserve'].post.responses);
+    f.context.operationPolicy.prepare_one = { purposes: ['prepare'], idempotency: [{ location: 'body', field: 'request_key', evidence: 'synthetic A replay' }] };
+    const step = structuredClone(f.plan.operations.prepare_order.steps[0]); step.operation_id = 'prepare_one'; step.id = 'reserve';
+    f.plan.operations.prepare_order.steps = [step]; f.refresh();
+    const result = await run().execute('prepare_order', input, owner) as any;
+    expect(await run().execute('prepare_order', input, owner)).toEqual(result);
+    expect(journal).toEqual([{ path: '/prepare', key: '/prepare:original-key', body: { items: input.items, request_key: input.operation_key } }]);
+    expect((await repo.readOrder(owner, 'order')).current_version_id).toBe(result.version_id);
+    expect((await pool.query('SELECT id FROM order_versions')).rows).toEqual([{ id: result.version_id }]);
+    expect([...effects]).toEqual([['/prepare', 1]]);
+  });
+
+  it('cannot change keys or arguments to bypass unresolved effects, or replay without proof', async () => {
+    config.replay = {}; lostReply = true;
+    await expect(run().execute('prepare_order', input, owner)).rejects.toMatchObject({ code: 'operation_unknown' });
+    await expect(run().execute('prepare_order', input, owner)).rejects.toMatchObject({ code: 'operation_unknown' });
+    await expect(run().execute('prepare_order', { ...input, requested_ttl_seconds: 30 }, owner)).rejects.toMatchObject({ code: 'idempotency_conflict' });
+    await expect(run().execute('prepare_order', { ...input, operation_key: 'another-key' }, owner)).rejects.toMatchObject({ code: 'state_conflict' });
+    expect(journal.map(j => j.path)).toEqual(['/estimate', '/reserve']);
+    expect((await intents()).map(intent => intent.status)).toEqual(['unknown']);
+    expect((await pool.query('SELECT id FROM order_versions')).rows).toEqual([]);
+  });
+
   it('rolls back snapshot and reservation together on a completion failure and recovers saved steps', async () => {
     await pool.query(`CREATE FUNCTION fail_reserve() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected' USING ERRCODE='23514'; END $$;
       CREATE TRIGGER injected BEFORE INSERT ON reservations FOR EACH ROW EXECUTE FUNCTION fail_reserve()`);
@@ -169,6 +195,21 @@ describe('production shared orders policy with PostgreSQL 17 and HTTP', () => {
     const guard = await new PostgresOrdersPolicy(pool).prepare(request());
     await expect(repo.beginAttempt(owner, 'order', { id: 'attempt', versionId: 'A', revision: guard.intent.revision, fingerprint: 'fingerprint-A', provider: 'synthetic', operationKey: 'payment', correlation: 'correlation', argsFingerprint: 'args', total: money, minimumReserveMs: 0 })).rejects.toMatchObject({ code: 'state_conflict' });
     expect((await pool.query('SELECT id FROM payment_attempts')).rows).toEqual([]); expect(journal).toEqual([]);
+  });
+
+  it('cannot bypass shared orders policy by mapping normalized cancel to GET', async () => {
+    const operation = structuredClone(f.api.paths['/cancel'].post);
+    delete operation.requestBody;
+    operation.parameters = ['external_order_id', 'reason'].map(name => ({ name, in: 'query', required: true, schema: str }));
+    f.api.paths['/cancel'] = { get: operation };
+    const step = f.plan.operations.cancel_order.steps[0]; delete step.idempotency;
+    step.request = { query: { external_order_id: { source: 'input', path: '/external_order_id' }, reason: { source: 'input', path: '/reason' } } }; f.refresh();
+    await seedA();
+    const args = { external_order_id: 'external-A', operation_key: 'cancel', reason: 'buyer request' };
+    await expect(run().execute('cancel_order', args, owner)).rejects.toMatchObject({ code: 'state_conflict' });
+    const missingPolicy = new Executor(JSON.stringify(f.plan), f.context, config, repo);
+    await expect(missingPolicy.execute('cancel_order', args, owner)).rejects.toMatchObject({ code: 'dependency_unavailable' });
+    expect(journal).toEqual([]); expect(await intents()).toEqual([]);
   });
 
   it('rejects foreign principal/store/worker and foreign external ID before network', async () => {

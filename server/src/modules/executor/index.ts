@@ -112,9 +112,12 @@ export class Executor {
       const input = budget.json(canonicalPlan(suppliedInput)) as any;
       validateInput(operation, input);
       const mutates = plan.steps.some(s => this.operations.get(s.operation_id)!.method !== 'get');
+      // The normalized action owns its state policy even if a reviewed store
+      // happens to expose it through GET. HTTP method cannot bypass orders guards.
+      const guarded = mutates || ['prepare_order', 'cancel_order', 'deliver_event'].includes(operation);
       request = { operation, input, principal: structuredClone(principal), argsFingerprint: digest(input), storeId: this.config.storeId, integrationVersionId: this.config.integrationVersionId };
       let context: Readonly<Record<string, unknown>> = { store_id: this.config.storeId };
-      if (mutates) {
+      if (guarded) {
         if (!this.orders) throw new ExecutorError('dependency_unavailable');
         guard = structuredClone(await this.orders.prepare(request));
         this.checkGuard(guard, request);
