@@ -1,0 +1,12 @@
+{
+  "profile": "synthetic-internal-only",
+  "scenarios": [
+    {"request":"Собери заказ на двоих до 1 200 ₽. Нужна пицца без грибов и по квасу каждому. Самовывоз.","items":[{"product_id":"pizza-vegetable","quantity":1},{"product_id":"kvass","quantity":2}],"budget_minor":"120000","fulfillment":"pickup"},
+    {"request":"Два овощных супа без сельдерея и три морса, доставка, до 1800 ₽.","items":[{"product_id":"soup-vegetable","quantity":2},{"product_id":"mors","quantity":3}],"budget_minor":"180000","fulfillment":"delivery"}
+  ],
+  "edge_products": [
+    {"id":"unknown-ingredients","name":"Неизвестный состав","ingredients":null,"price":{"minor":"10000","currency":"RUB"},"stock":10},
+    {"id":"mushroom","name":"Грибной продукт","ingredients":["грибы"],"price":{"minor":"10000","currency":"RUB"},"stock":10},
+    {"id":"overbudget","name":"Дорогой продукт","ingredients":["овощи"],"price":{"minor":"999999","currency":"RUB"},"stock":10}
+  ]
+}
