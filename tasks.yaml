@@ -218,17 +218,20 @@ tasks:
   - server/src/domain/**
   - server/db/migrations/**
   acceptance_criteria:
-  - Миграции создают все группы таблиц state.md для sessions/history/cart/results/integration/orders/consents/reservations/steps/attempts/refunds/outbox/reconcile/agent
-    usage; store/owner FK и financial non-cascade retention соблюдены.
+  - Миграции создают все группы state.md, включая logical_orders/order_versions/consents/reservations, operation_intents/steps
+    и attempts/outbox. Раздельные current_version_id/paid_version_id, immutable version/intent/attempt→logical_order
+    FK и owner/store связи проверяются; session/dialogue cleanup не каскадирует удаление finance/jobs.
   - Money decimal strings → BIGINT minor units конвертируются точно, JSON minor strings; unknown currency/precision/overflow/mixed
     currency отвергаются, external IDs не преобразуются. Проверены суммы и валюта строк/итога.
-  - Partial unique attempt index на order_version для created/pending/unknown/succeeded, unique provider IDs/refund
-    IDs/event IDs/operation scope+key и immutable fingerprint защищают concurrency в реальном PostgreSQL.
-  - Repository transaction/row-lock/SKIP LOCKED/fencing primitives и owner-scoped queries доступны typed ports;
-    network calls не удерживают SQL locks. Все state enums отдельны и migrations сериализуются advisory lock с ожиданием
-    DB.
-  - Повтор миграции безопасен; clean install и upgrade на реальном PG сохраняют данные. Concurrent inserts/refund
-    sum cap/rollback success+outbox и FK cleanup проверены осмысленными DB component checks.
+  - Partial unique index на payment_attempts(logical_order_id) WHERE status IN (created,pending,unknown,succeeded)
+    охватывает все версии/replicas; succeeded сохраняет барьер после refund. Unique provider/refund/event IDs, operation
+    scope+key и immutable fingerprint защищены PostgreSQL, не Redis.
+  - Общие guard primitives edit/reprepare/confirm/begin/settlement берут lock logical order, затем attempt/дочерние
+    записи. Durable mutating intent, revision/fencing и SKIP LOCKED/lease доступны typed ports; network вне SQL
+    locks. Все state enums отдельны, migrations advisory-locked с ожиданием DB.
+  - Clean install/upgrade/repeat migrations сохраняют данные. Real PG connections проверяют concurrent attempt inserts
+    A/B одного logical order (одна барьерная строка), независимые logical orders, cross-order FK denial, intent
+    fencing, refund cap/atomic rollback success+paid_version+outbox и non-cascade cleanup.
   estimate_min: 180
   context_refs:
   - SPEC.md#Architecture
@@ -270,6 +273,10 @@ tasks:
   - Redis rate limiter и login limit распределённые, fail-closed при outage; cache keys store/integration/principal
     scoped. Durable finance/reconcile/outbox не зависят от guest/Redis. Component проверки двух principals/replicas/expiry/Origin/cleanup
     проходят.
+  - 'Same-origin issuance возвращает одноразовые required token/expires_at/scope по browser-api.yaml: response token
+    не writeOnly, request OperatorLogin.password writeOnly. В БД только hash, token не логируется/повторно не читается.
+    Component checks issuance/expiry/credential+session revoke и owner/store scope проходят; logout отзывает machine
+    credentials.'
   estimate_min: 180
   context_refs:
   - SPEC.md#Security
@@ -307,6 +314,10 @@ tasks:
   - OpenAPI SHA256 исходных bytes, docs checksum и RFC8785 canonical plan SHA256 воспроизводимы; capabilities согласованы
     с операциями/dependency graph. Сценарии bad route/type/reference/cycle/binding/limit проверяются без HTTP side
     effect.
+  - EventOperation deliver_event требует payment output→BusinessAck и refund_output→RefundAck. Semantic validator
+    проверяет mapping event_id/result/typed fulfillment_outcome/reservation_status/reason и допустимые сочетания
+    state.md; order_status не заменяет outcome. Отсутствующий/недоказуемый mapping приостанавливает зависимое действие;
+    fixture checks отвергают неполный output до HTTP.
   estimate_min: 150
   context_refs:
   - SPEC.md#Contracts
@@ -384,6 +395,10 @@ tasks:
   - B calculate_estimate → allocate_estimate передаёт estimate key и исходные idempotency bindings обоих POST; lost
     reply/crash шага восстанавливается только по доказанному safe store replay, не blind retry. Exact Money/IDs/output
     validation соблюдены.
+  - Orders передаёт guarded durable intent/version/revision/fencing; executor сохраняет шаги и применяет поздний
+    ответ только к своему действующему intent. Browser/agent/MCP не обходят orders policy прямым mutating execution;
+    конфликтующий reprepare резерва A при барьере отклонён до HTTP. Проверки stale intent/response показывают ноль
+    запрещённых эффектов.
   estimate_min: 180
   context_refs:
   - SPEC.md#Security
@@ -470,6 +485,13 @@ tasks:
   - Browser GET /api/results/{result_id} и price-history для продукта в owned unexpired result возвращают structured
     schema data; history требует enabled flag и validated capability. Auth/TTL/membership/unknown dates/currency
     проверяются, шестой buyer MCP tool не добавляется.
+  - Выдача required token/expires_at/scope → стандартный HTTP MCP initialize/tools/list/tools/call в owner/store
+    scope → отказ после expiry/revoke credential или сессии проверены штатным клиентом. Cookie не заменяет bearer,
+    foreign IDs denied; response token не writeOnly, password writeOnly, persistence hash-only и token отсутствует
+    в логах.
+  - PrepareOutput возвращает local_order_id=logical_order_id и immutable version_id; shared orders port применяет
+    logical-order guards для browser/agent/MCP. До реализации orders capability unavailable; прямой HTTP обход policy
+    отсутствует. Отсутствие local ID не создаёт новую покупку ради обхода барьера.
   estimate_min: 180
   context_refs:
   - SPEC.md#Contracts
@@ -531,10 +553,14 @@ tasks:
   owned_files:
   - server/src/modules/orders/**
   acceptance_criteria:
-  - Owner cart/chat edits вызывают prepare с stable key и выбранным fulfillment; PG snapshot содержит lines/quantity/prices/currency/total/external
-    order/reservation/integration version. Карточка использует saved data, не модельный текст.
-  - Пицца проверяется get_product ingredients, ровно два кваса и pickup store total≤120000 RUB minor; неизвестный
-    состав/overbudget/unavailable plan/reserve исключают checkout с конкретной причиной.
+  - Owner cart/chat edits вызывают prepare с stable key и выбранным по текущему запросу fulfillment; PG snapshot
+    содержит logical_order_id/immutable version_id, lines/quantity/prices/currency/total/external order/reservation/integration
+    version. Browser отдаёт current snapshot и отдельные paid_version_id/paid_snapshot; карточка использует saved
+    data, не модельный текст.
+  - 'Policy проверяет состав/количества/бюджет/получение текущего запроса. Fixture 1: проверенная без грибов пицца,
+    ровно 2 кваса, pickup, итог≤120000 копеек RUB. Fixture 2: 2 овощных супа без сельдерея, 3 морса, delivery, итог
+    с доставкой≤180000 копеек RUB. Все четыре параметра меняются; unknown ingredients/overbudget/unavailable plan/reserve
+    исключают checkout с причиной.'
   - Confirm/decline текущей версии сохраняют отдельное owner consent; «купи» только prepare, неоднозначное сообщение
     требует уточнения. Изменение создаёт новую версию и отменяет consent; старая кнопка конфликтует, decline не
     создаёт payment.
@@ -547,6 +573,14 @@ tasks:
   - CartItem сохраняет selected_snapshot_id/name/quantity/unit_price для восстановления отображения до prepare;
     snapshot не считается актуальным checkout подтверждением. Total магазина включает получение и не выводится из
     одних товарных строк без store breakdown.
+  - Edit/reprepare/confirm используют общий logical-order guard и lock order state.md. B/новое согласие не удаляют
+    attempt A, не меняют её сумму/key/paid_version и не снимают барьер. Mutating intent сохраняется под guard; begin
+    блокируется при затрагивающем версию/резерв незавершённом intent. Reprepare резерва A при created/pending/unknown/succeeded
+    получает state_conflict до HTTP; late replies проверяют intent/version/revision/fencing. Component checks B/current
+    при A/unknown и no-HTTP conflict проходят без реального checkout.
+  - Версии связаны одним logical order; автоматический новый ID для обхода запрещён. Новая самостоятельная покупка
+    требует явного намерения и отдельного согласия. Consent/current изменения не регрессируют уже paid logical-order
+    state; paid snapshot/reserve A неизменны.
   estimate_min: 180
   context_refs:
   - SPEC.md#Product
@@ -576,8 +610,10 @@ tasks:
   acceptance_criteria:
   - Chat run сохраняет owner conversation/messages, использует normalized tool results/result IDs и server policy,
     не раскрывает model cookie/secrets и не принимает от неё права/сумму/financial status.
-  - Исходная русская фраза приводит к проверенному составу пиццы без грибов, ровно двум квасам, pickup и подтверждённому
-    budget; задаются только обязательные уточнения. Unknown ingredients/no suitable basket объясняются без оплаты.
+  - 'Из текущего запроса извлекаются товары/состав, количества, бюджет и поддерживаемое получение, уточняются только
+    обязательные условия. Оба fixture ui-agent.md проверены: пицца/2 кваса/pickup/≤120000 копеек RUB и 2 супа без
+    сельдерея/3 морса/delivery/≤180000 с доставкой. Второй не наследует pizza/kvass/pickup defaults; неизвестный
+    состав/no suitable basket/overbudget объясняются без оплаты.'
   - «Купи» только prepare; однозначное отдельное согласие связывается с текущей картой через orders policy. Ambiguous
     answer/stale/decline не создают payment. Успех сообщается только после tool success.
   - Все input/context/steps/deadline/tokens/cost/rate limits применены сервером, exceeded limit останавливает новые
@@ -628,6 +664,10 @@ tasks:
     Unsafe external text/links/images не исполняются.
   - 'UI работает при checkout capability unverified: показывает конкретную недоступность, не имитирует платёж. Browser
     e2e остаются следующему блоку, здесь проверяются компоненты/контракты.'
+  - Current B и оплаченный снимок A показываются раздельно по browser schema. Только fulfilled+committed даёт успех
+    заказа; cannot_fulfill+released/expired+reason показывает succeeded/delivered/requires_review и необходимость
+    сотрудника. Outage/lost ack остаётся paid_pending_business. Component проверки этих исходов и late A при current
+    B проходят.
   estimate_min: 180
   context_refs:
   - SPEC.md#Product
@@ -658,13 +698,17 @@ tasks:
     attempts/next_at/lease token и ack. Worker replicas claim через SKIP LOCKED, I/O вне transaction.
   - Expired processing возвращается в работу, stale lease ack отвергается; bounded backoff+jitter без удаления незавершённых
     jobs. Закрытый chat/expired session/Redis loss не прекращают delivery.
-  - Payment/refund event содержит local/external order/payment/refund IDs/Money/provider time при наличии. Повтор
-    использует тот же event_id+payload, lost store reply не создаёт второй business effect.
-  - Только matching processed/already_processed ставит delivered; payment ack завершает существующий reserve и paid_confirmed,
-    не списывает stock повторно. Temporary outage сохраняет paid_pending_business, явный late cannot_fulfill сохраняет
-    review incident.
-  - DB+HTTP component checks concurrency/claim crash/fenced ack/retry/dedup/atomic enqueue работают на реальном
-    PG и синтетическом store; provider dependency не блокирует реализацию outbox.
+  - Payment/refund BusinessEvent содержит logical_order_id=local_order_id, order_version_id оплаченного снимка,
+    external order/payment/refund IDs/Money/provider time при наличии. Повтор использует неизменные event_id+payload
+    и резерв оплаченной версии A, даже если current=B; lost reply не создаёт второй business effect.
+  - Processed/already_processed с matching event_id подтверждает доставку, не исполнение. BusinessAck fulfilled+committed
+    атомарно даёт delivered/paid_confirmed и commit существующего резерва без второго stock decrement. Cannot_fulfill+released/expired+reason
+    атомарно даёт delivered/requires_review, сохраняет succeeded/paid_version и терминально завершает доставку.
+    Outage/timeout/lost ack/ещё нет решения → needs_retry/paid_pending_business; malformed/чужой outcome не подтверждает
+    исполнение. Ack/state применяются с lease fencing. RefundAck завершает только refund delivery, не commit оплаты.
+  - 'Real PG+HTTP component checks проверяют claim crash/fenced ack/retry/dedup/atomic enqueue и все строки outcome
+    state.md на A/B: fulfilled, cannot_fulfill released/expired, already_processed, outage/lost ack, contradictory/foreign
+    ack. Сверяются DB/event/reservation/stock counters. Provider prerequisite не блокирует реализацию outbox.'
   estimate_min: 150
   context_refs:
   - SPEC.md#Financial invariants
@@ -675,6 +719,9 @@ tasks:
   - contracts/payment-mcp.md
   - requirements.yaml
   - DECISIONS.md
+  - contracts/store-tools.schema.json
+  - contracts/integration-plan.schema.json
+  - contracts/integration.md
 - id: T16
   title: 'S5: consent-gated MCP payment creation and verified atomic settlement'
   context:
@@ -695,20 +742,26 @@ tasks:
   - Реализация checkout начинается только после успешного T03 actual MCP prerequisite. Backend повторно проверяет
     owner/current consent/get_order composition/Money/store version/active reserve; stale/expired требует новой
     карточки/consent.
-  - Attempt/key/correlation committed в PG до create_payment; unique/row locks дают максимум один created/pending/unknown/succeeded
-    attempt на version при tabs/replicas/restart. Повтор возвращает существующую link/state, succeeded запрещает
-    новое списание.
+  - После get_order вне SQL begin под logical-order lock повторяет owner/current consent/version membership/fingerprint/Money/reserve/barrier/pending-intent
+    checks, затем commit attempt/logical_order_id/immutable order_version_id/key/correlation до MCP. Partial unique
+    logical-order constraint для created/pending/unknown/succeeded действует по всем версиям/tabs/replicas/restart.
+    Same-version replay возвращает прежний state/link; B при барьере A получает state_conflict без create. Refund
+    не снимает succeeded barrier.
   - Production checkout вызывает настоящий tools/call create_payment по проверенному T03 mapping после отдельного
     consent с exact saved Money; сохраняет provider ID/correlation/validated HTTPS URL. Lost response/crash становится
     unknown с durable job, retries только доказанно safe, timeout не failed_to_create. Offline protocol checks наблюдают
     порядок consent→guard→persist→MCP call без подмены production пути.
   - Notification path применяет actual verification contract/при необходимости authenticated status read; чужой
     ID/correlation/Money/currency/status/fake callback и frontend/redirect/model/user не дают succeeded.
-  - Verified succeeded+paid_pending_business+outbox фиксируются атомарно под lock даже при store outage. Provider
-    terminal retry policy требует доказанного исхода и полной повторной проверки. Meaningful PG race/rollback/unknown/mismatch
-    component checks проходят. R24 реальный test MCP trace после consent — отдельная обязательная поздняя приёмка,
-    сценарий подготовлен и остаётся not_verified без доступа; ранняя успешная T03 до начала реализации по-прежнему
-    обязательна.
+  - Settlement берёт logical-order lock, затем attempt lock, сверяет provider ID/correlation/Money/status и атомарно
+    сохраняет succeeded+paid_version=A+paid_pending_business+outbox(A), даже при current=B/store outage. Edit/reprepare/confirm
+    используют тот же guard; late result привязан к своей версии/intent/fence. Новая попытка только после доказанного
+    canceled/failed_to_create и полной revalidation, без нового ID для обхода. PG race/rollback/unknown/mismatch
+    checks проходят. R24 real test MCP после consent — отдельная поздняя not_verified приёмка; успешная реальная
+    T03 обязательна до начала checkout.
+  - A send/lost reply → edit/confirm B → begin B denied → late success A проверяется с сохранением current=B/paid=A,
+    outbox/reserve/snapshot A и одного provider effect. Отдельно reprepare, затрагивающий резерв A, отклоняется
+    до HTTP; гонки begin/edit/settlement/tabs/replicas не обходят constraint.
   estimate_min: 180
   context_refs:
   - SPEC.md#Delivery boundaries
@@ -743,10 +796,14 @@ tasks:
     после crash, job не исчезает до достоверного результата.
   - Cancel сначала сверяет unknown; только достоверно unpaid outcome + store cancel ack освобождает reserve, UI
     не заявляет неподтверждённую отмену. Достоверный terminal result и revalidation обязательны для нового attempt.
-  - Поздняя оплата после expiry/cancel сохраняется; explicit business cannot_fulfill даёт requires_review с фактом
-    оплаты и operator case, без автоматического refund. Temporary store outage остаётся pending delivery.
-  - Component checks crash до/после send, unknown→verified result, cancel races, expiry/late payment и lease recovery
-    доказывают отсутствие второго списания/ложного unpaid статуса.
+  - 'Late success после expiry/cancel применяется через общий settlement guard к attempt.order_version_id=A: current=B
+    остаётся, paid=A и outbox/reserve A сохранены. Reconciliation использует оплаченную версию. Fulfilled+committed
+    → paid_confirmed; cannot_fulfill+released/expired+reason → succeeded/delivered/requires_review с operator case
+    без refund. Outage/lost ack → needs_retry/paid_pending_business, malformed outcome не paid_confirmed; terminal
+    cannot_fulfill не повторяется бесконечно.'
+  - Component checks crash до/после send, unknown→verified result, cancel races, expiry/late payment/lease recovery,
+    A unknown→confirm B→begin denied→late success A и concurrent settlement доказывают один provider effect/current=B/paid=A/event+reserve
+    A. Проверяются все typed outcomes state.md и отсутствие ложного unpaid статуса.
   estimate_min: 150
   context_refs:
   - SPEC.md#Financial invariants
@@ -758,6 +815,9 @@ tasks:
   - contracts/ui-agent.md
   - requirements.yaml
   - DECISIONS.md
+  - contracts/store-tools.schema.json
+  - contracts/store-mcp.md
+  - contracts/integration.md
 - id: T18
   title: 'S5: external refunds, deduplication, sum guards and refund events'
   context:
@@ -822,13 +882,20 @@ tasks:
   - A prepare одношаговый, B calculate_estimate POST→allocate_estimate POST с estimate key и исходной идемпотентностью
     обоих. Same key+args повтор без нового эффекта, changed args conflict; cancel/event dedup возвращают consistent
     ack/stock counters.
-  - Есть pizzas с проверенным/неизвестным составом/грибами, два кваса, pickup/budget positive+negative; media/characteristics/history
-    present+absent и flag-off configurations.
+  - 'Synthetic fixtures включают исходный запрос: проверенная/неизвестная/грибная пицца, 2 кваса, pickup, ≤120000
+    копеек RUB и negative budget. Второй запрос: 2 овощных супа без сельдерея, 3 морса, delivery, ≤180000 с доставкой.
+    Он меняет товары/количества/бюджет/получение; media/characteristics/history present+absent и flag-off configurations
+    сохранены.'
   - Fault controls воспроизводят price до/после consent, reservation expiry, provider response loss после эффекта,
-    callbacks missed/forged, store ack loss/outage/late cannot_fulfill, refunds full/partial/duplicate. Traces/counts
-    дают наблюдаемое отсутствие дублей.
+    callbacks missed/forged, full/partial/duplicate refunds. A/B OpenAPI/mapping поддерживают typed BusinessAck
+    fulfilled+committed, cannot_fulfill+released/expired+reason, already_processed, outage/lost ack/contradictory
+    ack и отдельный RefundAck; free order_status не доказывает fulfillment. Durable event/reserve/stock counters
+    различают delivery/fulfillment и единственное применение.
   - Model/payment stubs явно fixture-only, реализуют synthetic internal profile и не приписывают реальному MCP неподтверждённую
     schema. Все роли build/run/health проверяются T22/T23; fixtures contract checks проходят.
+  - Управляемые задержки и барьеры воспроизводят A send/lost reply→edit/confirm B→begin B denied→late success A,
+    reprepare резерва A и гонки tabs/replicas. Журналы сохраняют logical/version/event/reserve IDs и счётчики provider/stock
+    effects; детерминированные reset/time доступны component сценариям без выдачи stub за Live.
   estimate_min: 150
   context_refs:
   - SPEC.md#Architecture
@@ -904,14 +971,24 @@ tasks:
   - Process остановлен до/после внешней операции; PG перезапущен с тем же Compose check volume (кластерный PVC —
     поздняя приёмка), Redis flush/outage не меняет attempts/financial IDs/history и не открывает limiter обход.
     Expired session/dialogue cleanup не останавливают background delivery/reconcile.
-  - Late payment сохраняется/review при cannot_fulfill, external full/partial refunds/missed notifications/duplicates/concurrent
-    cap сверены. DB rows + HTTP/MCP provider/store effect counters показывают одну активную попытку, отсутствие
-    второго списания/stock change, successful refunds≤capture.
-  - Стандартный MCP-клиент подтверждает пять tools, A/B original keys и estimate chaining; foreign entity IDs/Origin/forwarded/guest
-    operator denial проверены. Reload state и conditional widget component variants проверены без подмены backend
-    authority.
+  - 'Проверены A send/lost reply → edit/confirm B → begin B denied → late success A и гонки edit/reprepare/confirm/begin/settlement/tabs/replicas/restart/параллельной
+    сверки. DB rows показывают current=B/paid=A, событие/резерв A и partial unique logical-order barrier; provider
+    effects=1. Отдельно конфликтующий reprepare резерва A получает state_conflict до HTTP. External refunds/missed
+    notifications/duplicates/concurrent cap сверены: successful refunds≤capture.'
+  - Credential issuance с required readable token/expires_at/scope → стандартный HTTP MCP initialize/list/call в
+    owner/store scope → отказ после expiry/revoke credential/сессии. В persistence только hash, token отсутствует
+    в логах/повторной выдаче, password request writeOnly. Пять tools/A+B original keys/estimate chaining и foreign
+    IDs/Origin/forwarded/guest operator denial проверены. Reload/conditional widget variants сохраняют backend authority.
   - Команды scenarios задокументированы и запускаются pinned Compose checks, deterministic reset. Evidence обозначает
     fixture sources; не выдаёт их за Live-модель/реальную ЮKassa/публичный HTTPS, tests/e2e не создаются и не запускаются.
+  - 'A/B outcome matrix проверяется по DB/HTTP/stock counters: fulfilled+committed→delivered/paid_confirmed без
+    второго stock effect; cannot_fulfill+released/expired+reason→succeeded/delivered/requires_review с paid_version
+    и без бесконечных retry; already_processed без повторного эффекта; outage/lost ack→needs_retry; malformed/foreign
+    ack не paid_confirmed. RefundAck не commit исходного резерва.'
+  - 'Оба запроса ui-agent.md проходят через agent/store/orders: меняются товары, количества, бюджет и поддерживаемое
+    получение, а не только тексты fixture. Проверены unknown ingredients/current budget denial; исходные пицца/2
+    кваса/pickup/1200 RUB не являются policy. Evidence различает fixture/component результаты и обязательные поздние
+    Live проверки.'
   estimate_min: 180
   context_refs:
   - SPEC.md#Verification
@@ -924,6 +1001,9 @@ tasks:
   - contracts/ui-agent.md
   - requirements.yaml
   - DECISIONS.md
+  - contracts/store-tools.schema.json
+  - contracts/integration-plan.schema.json
+  - contracts/integration.md
 - id: T22
   title: 'S5: implement and validate independent packaging, inventories and check services'
   context:
@@ -970,6 +1050,16 @@ tasks:
     и cleanup только ukassa-check. T23 повторяет локальные build/run/packaging checks после всех модулей. Штатный
     build-блок окончательно build/push, выдаёт registry OCI manifest digests и поставочные manifests; deploy выполняет
     deployment. Локальные refs не выдаются за release, ручная публикация оператором не нужна.
+  checks:
+  - name: validate
+    cmd: sh scripts/checks/run.sh validate
+    timeout_s: 900
+  - name: component
+    cmd: sh scripts/checks/run.sh component
+    timeout_s: 1200
+  - name: packaging
+    cmd: sh scripts/checks/run.sh packaging
+    timeout_s: 1800
   estimate_min: 180
   context_refs:
   - SPEC.md#Delivery boundaries
@@ -1027,6 +1117,16 @@ tasks:
   - Packaging evidence содержит команды/tool versions/source revision/local image refs/результаты всех локальных
     проверок и явные pending build/deploy/Live пункты. Registry push и cluster bootstrap здесь не выполняются. Tests/e2e
     не создаются/не запускаются, фактический e2e exit code подтвердит отдельный integration-блок.
+  checks:
+  - name: validate
+    cmd: sh scripts/checks/run.sh validate
+    timeout_s: 900
+  - name: component
+    cmd: sh scripts/checks/run.sh component
+    timeout_s: 1200
+  - name: packaging
+    cmd: sh scripts/checks/run.sh packaging
+    timeout_s: 1800
   estimate_min: 150
   context_refs:
   - SPEC.md#Delivery boundaries
@@ -1069,14 +1169,17 @@ tasks:
   - Подготовлен сценарий публичной HTTPS guest session с TLS verification/Secure+HttpOnly+SameSite cookie, foreign/missing
     Origin/forged forwarded denial и operator separation, помимо readiness. Его ожидаемые проверки и evidence paths
     явны; local CA не подменяет публичный pass, до deployment результат not_verified.
-  - Сценарии поздней Live model generation+dialogue A/B, operator activation tuples и штатного MCP list/call, original
-    keys двух POST B, реального test MCP create после consent с exact correlation/Money/status и единственного business
-    event ack описаны воспроизводимо. Operator bundle/runner доступ указан, доступ Musician к Secret не предполагается.
-    Fixtures, реальные MCP и Live-модель маркируются отдельно.
+  - Поздние Live model generation+dialogue A/B, operator activation tuples, штатный MCP initialize/list/call и original
+    keys двух POST B имеют воспроизводимые сценарии. Оба запроса ui-agent.md меняют все четыре параметра. Real test
+    MCP create после consent проверяет exact IDs/correlation/Money/status/paid version; store trace отдельно доказывает
+    delivered и typed fulfilled+committed либо terminal cannot_fulfill+released/expired+reason. Operator bundle/runner
+    указан без предположения о Secret access; fixtures/Live/MCP evidence разделены.
   - Подготовлены recovery-сценарии process restart/PG тот же PVC/Redis loss, lost provider/store replies, unknown/cancel/late
-    review, внешних full+partial refunds/missed callbacks с DB/effect counters для отсутствия financial/stock дублей.
-    Отчёт включает фактически доступные локальные T20/T22 и UI/component evidence, явно отмечает ещё не выполненные
-    T21/T23/Live пункты. Browser tests/e2e пишет/запускает последующий integration-блок.
+    review, full+partial external refunds/missed callbacks. A lost reply→edit/confirm B→begin denied→late success
+    A сохраняет current=B/paid=A/event+reserve A и один provider effect; reprepare резерва A rejected до HTTP. A/B
+    typed outcomes, terminal cannot_fulfill vs outage/malformed ack и DB/effect counters проверяются отдельно. Отчёт
+    агрегирует доступные T20/T22/UI evidence и явно оставляет невыполненные T21/T23/Live not_verified/blocked. Tests/e2e
+    пишет/запускает последующий integration-блок.
   - Сценарий stdout correlation/redaction и Loki collection/search при существующем Loki подготовлен; без Loki collection
     неприменим, stdout проверяем. Missing access/cluster/experiment/contract и необходимый доступ/артефакт явно
     перечислены для штатного alignment/человеческого Gate Conductor, без нового approval gate. Нет раннего R04 evidence
@@ -1097,3 +1200,5 @@ tasks:
   - contracts/ui-agent.md
   - requirements.yaml
   - DECISIONS.md
+  - contracts/store-tools.schema.json
+  - contracts/browser-api.yaml

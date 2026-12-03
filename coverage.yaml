@@ -1,6 +1,8 @@
 # Maps requirements to implementation/scenario obligations, not runtime pass.
 # T24 prepares reports and later acceptance; SPEC.md#Coverage and evidence ownership
 # assigns integration/build/deploy/Live evidence. R04 remains mandatory before T16.
+# R09: credential issuance/MCP/expiry/revoke; R12: both current-request fixtures.
+# R19-R29: logical-order barrier, current B/paid A and typed delivery/fulfillment outcomes.
 coverage:
   R01:
   - T01
@@ -39,6 +41,8 @@ coverage:
   R09:
   - T10
   - T05
+  - T21
+  - T24
   R10:
   - T08
   - T10
@@ -53,6 +57,9 @@ coverage:
   - T12
   - T13
   - T14
+  - T19
+  - T21
+  - T24
   R13:
   - T04
   - T10
@@ -75,6 +82,8 @@ coverage:
   - T13
   - T14
   - T16
+  - T04
+  - T21
   R18:
   - T12
   - T16
@@ -84,17 +93,24 @@ coverage:
   - T12
   - T16
   - T17
+  - T15
+  - T19
+  - T21
   R20:
   - T03
   - T04
   - T16
   - T17
   - T21
+  - T12
+  - T19
   R21:
   - T04
   - T12
   - T15
   - T17
+  - T19
+  - T21
   R22:
   - T04
   - T18
@@ -103,6 +119,8 @@ coverage:
   - T04
   - T15
   - T21
+  - T17
+  - T19
   R24:
   - T16
   - T14
@@ -119,6 +137,8 @@ coverage:
   - T14
   - T21
   - T24
+  - T17
+  - T19
   R27:
   - T12
   - T17
@@ -132,6 +152,11 @@ coverage:
   R29:
   - T21
   - T24
+  - T04
+  - T12
+  - T16
+  - T17
+  - T19
   R30:
   - T14
   R31:
