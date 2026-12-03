@@ -10,9 +10,13 @@ import { ExecutorError } from './errors.js';
 import { BoundedHttp, type NetworkPolicy } from './transport.js';
 import { Budget, compile, evaluate, parseOpenApi, validateInput, validateOutput, type RuntimeLimits } from './runtime.js';
 import type { GuardedIntent, OrdersPolicy, PolicyRequest } from './policy.js';
+import type { Pool } from 'pg';
+import { PostgresPersistence } from '../../platform/persistence/repository.js';
+import { PostgresOrdersPolicy } from './orders-policy.js';
 export * from './errors.js';
 export * from './transport.js';
 export * from './policy.js';
+export { PostgresOrdersPolicy } from './orders-policy.js';
 export type { RuntimeLimits } from './runtime.js';
 
 export interface ReplayProof {
@@ -238,5 +242,13 @@ export class Executor {
   }
 }
 
-// Pure module. The integration/store/orders owners inject config, persistence and policy.
+/** Common production entrypoint for browser, agent, MCP and worker adapters.
+ * Transport adapters supply authenticated context; they cannot select another policy.
+ * Both persistence and policy use the same PostgreSQL pool and order-lock protocol.
+ */
+export function createPostgresExecutor(raw: string | Uint8Array, validation: ValidationContext, config: ExecutorConfig, pool: Pool): Executor {
+  return new Executor(raw, validation, config, new PostgresPersistence(pool), new PostgresOrdersPolicy(pool));
+}
+
+// Transport routes belong to their authenticated adapters; none bypass policy here.
 export default { name: 'executor', async register() {} };
