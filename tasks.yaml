@@ -836,6 +836,8 @@ tasks:
     role; UID/ports/graceful lifecycle/no-secret checks подтверждены на final source revision.
   - Реальные final app/fixtures digests и pinned upstream refs согласованы в deploy/images.yaml, Compose/chart/base/demo;
     каждый FROM/image присутствует, latest/floating/fictional digest отсутствуют. A/B используют один app digest/chart.
+    Для app/fixtures используется OCI manifest digest из build/export, не Docker config/image ID; публикацию неизменного
+    OCI artifact выполняет оператор, эта задача push не делает.
   - Helm lint/template internal/external DB+Redis и invalid modes, kustomize base/demo, strict Kubernetes schema,
     double render drift, Secret names/keys refs и no-values audit проходят повторно на final artifacts.
   - PG StatefulSet PVC retention/external workload omission, app8080→Service80→HTTPS443, PG5432/Redis6379 internal,

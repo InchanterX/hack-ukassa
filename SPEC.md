@@ -254,6 +254,20 @@ Stdout коррелирует request/order/attempt/event/integration version б
 секретов/cookie/диалогов. Loki collection/search проверяется только если Loki
 есть; его отсутствие помечается неприменимостью, stdout всё равно проверяется.
 
+### Проверка документов этого раунда
+
+Строгий `orchestra_contracts.tasks_dag.load_tasks_file` проверил 24 задачи,
+циклы/зависимости/параллельное ownership/shared files. Проверены точное покрытие
+R01–R36, ссылки/anchors, nonempty e2e и отсутствие stages кроме S4/S5,
+а также доступность независимых задач без payment prerequisite.
+Обе JSON Schema проверены Draft202012Validator; OpenAPI 3.1 прошёл
+openapi-spec-validator 0.8.0 с внешними schema references. Положительные и
+отрицательные примеры проверили Money/prepare/B-plan и запреты дробных/числовых/
+отрицательных minor, неверного source idempotency, произвольного URL/кода,
+нулевого количества и refund event без refund ID. Diff ограничен разрешёнными
+артефактами, git diff --check проходит. Это проверки документов; runtime,
+Docker/Helm, Live-MCP/модель, публичный HTTPS и e2e здесь не запускались.
+
 ## Limits and evidence gaps
 
 Q1 требует реальных tools/list и тестового tools/call create_payment с доказанными

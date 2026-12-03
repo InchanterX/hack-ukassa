@@ -24,7 +24,10 @@ T24 — external/recovery evidence. Это S4/S5 задачи, не planning/rel
 Третий Dockerfile не нужен. Любой дополнительно необходимый Dockerfile/image
 требует S4 scaffold, S5 build/run и inventory; нельзя добавить image вне учёта.
 Node/dependency patches закрепляются lockfile, upstream images — digest с точной
-версией. Не выдумывать digest до сборки. Публикацию в registry делает оператор.
+версией. Не выдумывать digest до сборки. Публикацию в registry делает оператор. Для app/fixtures фиксируется OCI
+manifest digest из reproducible build/export, а не local Docker image/config ID;
+OCI artifact можно получить без push. При публикации оператор сохраняет этот
+manifest/digest; публичная проверка ожидает доступный образ с тем же digest.
 
 ## Ports, probes, storage and resources
 
