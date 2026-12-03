@@ -69,20 +69,14 @@ reason обязательно при отказе. Свободный order_stat
 Валидатор схемы и подтверждённого mapping отвергает неполные/противоречивые
 сочетания и чужой event/version/reservation до финансового state transition.
 
-| Payment ack / наблюдение | Доставка и результат оплаченной версии |
-| --- | --- |
-| fulfilled + committed | delivered, succeeded/paid_confirmed; существующий резерв committed, без второго stock decrement. |
-| cannot_fulfill + released либо expired + reason | delivered, терминально; succeeded/requires_review и paid_version сохранены. |
-| Outage/timeout/lost ack/ещё нет решения | needs_retry/сверка, succeeded/paid_pending_business; нет выдуманного cannot_fulfill. |
-| Неполный/противоречивый ack либо чужой event/version | Ошибка контракта, сверка/разбор; не paid_confirmed/committed и не отмена succeeded. |
-
-Processed/already_processed сам по себе не доказывает fulfillment. Mapping реального
-API должен явно доказать typed outcome; невозможность mapping приостанавливает
-зависимую возможность, без угадывания. Retry использует прежний payload/event_id;
-ack и state применяются атомарно с lease fencing по state.md. Terminal cannot_fulfill
-не повторяется бесконечно. Refund response использует отдельный RefundAck
-{event_id,result}; он подтверждает только доставку возврата, не исполнение покупки.
-Правила stock при partial refund принадлежат магазину.
+[state.md#Delivery and fulfillment](state.md#delivery-and-fulfillment) is the
+single outcome table: fulfilled+committed confirms; cannot_fulfill+released|expired+
+reason terminates delivered/requires_review preserving succeeded/paid version;
+outage/lost ack retries; malformed/foreign ack never proves fulfillment.
+Processed/already_processed alone is not fulfilled. Mapping must prove typed
+outcomes or suspend dependent capability. Ack/state apply atomically with lease
+fencing and stable event/payload. RefundAck {event_id,result} only confirms refund
+delivery; store owns partial-refund stock decisions.
 
 Price history — проверенная необязательная backend capability, не шестой buyer
 tool: product ID → [{date, price: Money}], единая валюта/валидные даты.

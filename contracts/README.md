@@ -51,11 +51,6 @@ install не отменяет изоляции. Нормативные contracts
 фиксируется в обезличенном evidence, не заполняется предположениями о direct API.
 
 
-Завершение кода и поздняя Live/release acceptance разделены в SPEC Delivery
-boundaries и deployment.md. Штатный build владеет финальными build/push/registry
-digests/поставочными manifests, deploy — deployment; оператор предоставляет
-окружение/доступы/реальные Secret. Q1 — обязательное раннее исключение:
-операторский real MCP evidence bundle/runner проверяется T03 до checkout.
-Подготовка локального отчёта T24 не блокируется отсутствием этого evidence и
-не закрывает финансовые AC. Все непроверенные внешние результаты остаются
-явно открытыми, продуктовый объём не сокращается.
+Delivery/evidence ownership is defined in [SPEC](../SPEC.md#delivery-boundaries).
+Q1 real MCP evidence precedes checkout; missing evidence never passes, while
+independent implementation and T24 continue. No scope reduction.

@@ -83,36 +83,20 @@ Return URL принадлежит PUBLIC_ORIGIN, переход по нему н
 
 ## Use and trust
 
-Checkout выполняет get_order и проверки state.md; attempt commit раньше сети.
-Один created/pending/unknown/succeeded attempt на logical_order_id по всем версиям
-и replicas: partial unique index и общий logical-order guard из state.md.
-Double click той же версии возвращает существующее состояние/ссылку; begin B
-при барьере A получает state_conflict, не новый create. Opening link не вызывает create повторно.
-Unknown останавливает новую попытку/cancel, сохраняет durable reconcile job.
-Текст UI точно задан в ui-agent.md. Failed_to_create только при доказанном
-отсутствии создания. SDK/proxy retries выключены, кроме доказанного безопасного
-idempotent поведения; сам запрет retries без recovery недостаточен для выпуска.
+[state.md](state.md#transactions-and-concurrency) defines the shared logical-order
+guard, insert-before-I/O, immutable attempt/version, unknown recovery and atomic
+verified settlement/paid_version/outbox. Same-version replay reuses state/link;
+A barrier prevents B create across replicas, including after refund; opening the
+link never creates again. Edit/reprepare/confirm/begin/settlement follow that guard,
+with no network inside SQL and no reserve-A mutation at a barrier.
 
-Callbacks имеют отдельную аутентификацию по actual contract, guest/machine cookie
-их не авторизует. Перед succeeded сравниваются provider ID, correlation, amount,
-currency, status с immutable attempt. Несовпадение сохраняет защищённый review
-incident, не платит заказ. Redirect/frontend/model/user text не доказательство.
-Verified success + outbox атомарны даже при store outage. Внешний partial/full
-refund связывается с payment/order, дедуплицируется и доставляется; agent refund
-create отсутствует. Late success сохраняется; невозможность fulfillment даёт
-requires_review без автоматического refund.
-
-Edit/reprepare/confirm/begin/settlement берут logical-order lock, затем attempt/
-дочерние записи. Begin после внешнего get_order повторяет owner/current consent/
-fingerprint/Money/reserve/barrier/intent проверки и commit attempt до сети.
-Reprepare не меняет резерв A при барьерной попытке; durable intent/revision/fencing
-защищают поздние ответы, конфликт отклоняется до изменяющего HTTP. Settlement
-под тем же guard атомарно сохраняет succeeded + paid_version=A +
-paid_pending_business + outbox(A), не подменяя current=B. Сеть вне SQL.
-Refund не снимает succeeded barrier. Новая самостоятельная покупка требует
-нового logical order ID и отдельного согласия, без автоматического обхода.
-Payment event ack только доставляет событие; fulfillment/reserve outcome
-обрабатывается по таблице state.md, не по свободному order_status.
+Callback authentication follows only the observed contract. Verify immutable
+attempt provider ID/correlation/Money/status before settlement; mismatches produce
+protected review incidents. Browser/redirect/model/user never establish money.
+Unknown cannot become failed_to_create without proof; disabled retries alone
+cannot replace reliable recovery. External refunds deduplicate under payment
+lock/cap and emit events; no buyer refund creation. Late success survives expiry,
+with staff review on inability to fulfill. Typed store outcomes follow state.md.
 
 ## Observable validation
 
@@ -123,10 +107,7 @@ Concurrent DB tests проверяют refund sum cap, duplicate IDs, success/ou
 Проверяется A send/lost reply → edit/confirm B → begin B denied → late success A:
 current=B, paid=A, event/reserve A, один provider effect. Отдельно reprepare
 резерва A отклоняется до HTTP; гонки tabs/replicas/restart не обходят guard.
-T16/T17/T18 после успешной ранней T03 реализуют production-путь и проходят
-offline PG/component/protocol checks на verified contract mapping. Реальный
-test MCP trace после consent и внешние возвраты — отдельные обязательные
-поздние R24–R28 наблюдения; ранний probe и fixture не закрывают их. Отсутствие
-повторного Live доступа не блокирует code completion этих адаптеров после
-закрытого Q1, но сохраняет позднюю acceptance not_verified. Live access через
-операторский runner/evidence channel, без секретов в repository/evidence.
+T16/T17/T18 code completion follows closed Q1 and verified-mapping offline
+PG/protocol checks. Consent-gated actual R24 payment and external refunds remain
+mandatory later observations via operator runner/evidence. Early probe/fixtures
+never replace them; absent later access leaves not_verified (SPEC Delivery boundaries).

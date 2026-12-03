@@ -91,12 +91,7 @@ reason, already_processed, outage/lost ack и malformed/unknown outcome. EventOp
 без refund_output либо с недоказуемым typed payment output не активируется.
 
 
-T07/T09 реализуют настоящий настраиваемый HTTP model adapter и production
-candidate/activation/drift пути; завершение кода проверяется component/protocol
-сценариями на synthetic fixtures. Live compatibility генерации/диалога и
-Live A/B generation/activation остаются отдельной обязательной приёмкой при
-операторском model runner либо redacted evidence channel. Подготовленный
-сценарий указывает endpoint/model profile, synthetic input, source revision,
-ожидаемый plan tuple/trace и результат; нет доступа — not_verified, не pass.
-MCP/модельные Secret приложения Musician не предполагаются доступными.
-Fixture-план не становится продуктовым fallback для Live generation.
+T07/T09 adapter/offline checks and mandatory later Live evidence are separated
+by SPEC Delivery boundaries; static fixture plans never replace production
+Live generation. Operator runner/bundle supplies allowed synthetic profile;
+missing access leaves Live not_verified without presuming Secret access.

@@ -89,10 +89,7 @@ explicit activate по tuple version ID/hash/digest. UI показывает war
 unsupported/suspended capabilities и requires_review случаи. Нет переключателей
 на unsupported integration/embedding, SSO и buyer refund creation.
 
-Observable component checks покрывают narrow layout/composer/scroll/empty actions,
-media fallback/comparison/history variants, cart back-navigation, saved confirmation
-и stale/decline, тексты/иконки всех статусов и refund. Browser end-to-end suite
-пишет следующий интеграционный блок; здесь определён потребляемый им контракт.
-Agent component checks проходят оба запроса и отрицательные варианты неизвестного
-состава/превышения текущего бюджета; UI различает paid A/current B, terminal
-cannot_fulfill и временный outage без фиктивного успеха/отказа.
+T13/T14/T19/T21 observable component ACs cover both buyer requests, unknown/
+overbudget denial, responsive and conditional UI variants, current B/paid A,
+terminal refusal vs outage and authoritative reload. Integration later owns
+browser tests/e2e; this file is the UI/agent behavior contract.

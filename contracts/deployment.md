@@ -32,26 +32,12 @@ build context, Dockerfile, local source-revision reference и `pending build`
 
 ## Pipeline handoff
 
-S4/S5 завершаются при готовых Dockerfiles/chart/manifests/проверках/сценариях и
-локальных build/run evidence. Published image, Helm rollout и публичный HTTPS
-не являются AC завершения кодовых задач. Полный первый выпуск по-прежнему
-требует фактической поздней приёмки.
-
-1. Integration-блок после реализации пишет/запускает tests/e2e и доказывает
-   возврат настоящего exit code через defaults.e2e.
-2. Штатный build-блок окончательно собирает и публикует images, получает реальные
-   registry OCI manifest digests, согласует deploy/images.yaml и поставочные
-   chart/base/demo refs. Тот же scripts/render-deploy.sh получает release ref
-   как явный input; повторная генерация должна оставаться детерминированной.
-3. Deploy-блок развёртывает build outputs. Поздняя acceptance выполняет
-   install/upgrade, один chart/app digest A/B, публичный HTTPS, PVC/probes и
-   реальные provider/model сценарии; Conductor владеет scheduling/acceptance.
-
-Оператор предоставляет registry access, cluster/storage/DNS/TLS/реальные
-Secret, не публикует OCI вручную. Musician не предполагает доступ к Secret
-приложения. Ранний Q1/R04 требует операторского redacted evidence bundle либо
-авторизованного runner по payment-mcp.md **до реализации checkout**, это
-исключение по порядку не переносится в позднюю acceptance.
+[SPEC Delivery boundaries](../SPEC.md#delivery-boundaries) defines owners:
+implementation/local checks → integration e2e → pipeline final build/push/OCI
+digests and rendered derivatives → deploy → mandatory public/Live acceptance.
+S4/S5 completion requires no publication/rollout/public HTTPS; real Q1 evidence
+remains mandatory before checkout. Operator supplies access/cluster/Secret/TLS,
+not manual OCI publication. Renderer accepts the eventual build release ref.
 
 ## Ports, probes, storage and resources
 
@@ -155,43 +141,19 @@ plan, не app digest. Browser artifacts/redacted logs вне production data.
 
 ## Verification evidence
 
-T24 подготавливает docs/evidence/release.md и исполнимые сценарии поздней приёмки
-в docs/evidence/live/** и docs/evidence/recovery/** (точные команды, входы,
-предусловия, ожидаемые наблюдения и безопасные места для evidence). Это не новый
-pipeline stage. T24 может завершиться при открытом R04; он не закрывает Q1 и не
-разрешает checkout. Зависимости T22/T11/T14 дают доступные локальные результаты,
-а не обещание готовых payment/T21/T23 результатов.
+T24 prepares docs/evidence/release.md and executable docs/evidence/live/** and
+recovery/** scenarios; it remains independent of R04 and does not close Q1.
+Each R01–R36/six-group observation records scenario/command, owner/stage,
+environment, source/local image ref, plan tuple, redacted artifacts and
+pass/fail/blocked/not_verified; build adds registry digest later. Prepared/missing
+runs never pass. Fixture/component, integration e2e, Live model, actual MCP and
+public release evidence remain separate.
 
-Для каждого R01–R36 и всех шести исходных групп отчёт содержит сценарий/команду,
-владельца поздней проверки, среду, source revision/local image ref, plan tuple
-(version ID/OpenAPI hash/plan digest), ссылки на доступные redacted артефакты и
-статус pass/fail/blocked/not_verified конкретного наблюдения. Registry digest
-добавляется из build output позднее. Отсутствующий результат и подготовленный
-сценарий никогда не считаются pass. Local component/fixtures, integration e2e,
-Live model, actual payment MCP и public Helm release маркируются раздельно.
-
-Подготовленные поздние сценарии охватывают:
-
-- Helm install/upgrade A/B одним chart/app digest, concurrent migrations,
-  PostgreSQL на том же PVC, retention, probes outage/recovery и external DB/Redis.
-- Публичную guest HTTPS-сессию с TLS verification, Secure/HttpOnly/SameSite cookie,
-  чужой/отсутствующий Origin, forged forwarded и разделение guest/operator;
-  readiness и local CA не заменяют публичного наблюдения.
-- Live model generation/dialogue A/B, operator activation tuples и штатный MCP
-  list/call, HTTP traces одного prepare A/двух POST B с исходными keys.
-- Реальный test MCP create после consent, exact correlation/Money/status и
-  единственное применение payment/refund event магазином.
-- Process restart, PG на том же PVC, Redis loss, provider/store lost replies,
-  unknown/cancel/late review, внешние full/partial refunds/missed notifications;
-  отсутствие financial/stock дублей по DB/effect counters, не одному UI.
-- Stdout correlation/redaction; collection/search только при существующем Loki,
-  без отдельного Loki. При отсутствии Loki — неприменимость сбора, stdout
-  остаётся обязательной проверкой.
-
-При доступах можно приложить фактическое наблюдение, но исполнение этих внешних
-сценариев не требуется для code completion T24. Недоступные модель/registry/
-кластер/Secret/эксперимент/контракт явно указаны как not_verified/blocker с
-необходимым доступом или артефактом. Для раннего R04 — блокирующая prerequisite
-checkout, независимая подготовка отчёта продолжается. После integration/build/
-deploy штатные владельцы дополняют отчёт реальными доказательствами. Browser
-suite принадлежит отдельному integration-блоку, без S6 задачи в этом DAG.
+Late scenarios cover Helm A/B install/upgrade/same chart+digest/concurrent migrations,
+same-PVC recovery/retention/probes/external DB+Redis; public verified TLS guest
+cookie/Origin/forwarded/operator boundaries; Live generation/dialogue/activation
+and standard MCP A/B original keys; consent-gated actual test payment/refunds;
+process/DB/Redis failures/unknown/late review/lost replies/effect counters; safe
+stdout and existing-Loki search (collection inapplicable without Loki).
+T24 task ACs specify inputs/expected results and artifact links. Missing access
+is explicit; owners add actual results after integration/build/deploy. No S6.
