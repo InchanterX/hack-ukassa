@@ -1,84 +1,70 @@
 # Local payment boundary checks — not real MCP evidence
 
 Recorded 2026-12-03. Current implementation revision:
-`b40c11f8a5b4ff502780a63ccdd9090ba4c35fee`.
+`763cb802c02313ef42e24c33281be4ad8d6f94ca`.
 These checks validate local code and deliberate fake seams. No real provider
 bundle/endpoint/runner/profile/credential mount was supplied and no external
 payment was attempted. T03 remains open, T16 blocked and R04 a blocker.
 
-The current continuation closes the status/recovery source-check gap. Tests
-were added with/after implementation; no preimplementation behavioral RED is
-claimed. The new cases detect these faults and forbidden effects:
+This continuation closes source-linkage gaps in create/repeat/conflict evidence.
+The 26 new regressions were added with/after implementation; no preimplementation
+behavioral RED is claimed. They exercise these observable contracts and faults:
 
-- Status ID/correlation/Money/status must share a successful result of the
-  mapped reconcile tool. Recovery ID/correlation must also share one successful
-  result of that tool. Detached summaries, failed results, wrong mapped tools,
-  create results and request fields cannot substitute for those read records.
-- Duplicate role references and values split across otherwise successful reads
-  are rejected even with matching values and recomputed hashes/receipts.
-- References into the original MCP text JSON still resolve status and recovery
-  fields structurally; the SDK envelope is retained and checkout remains false.
+- The caller key and `inputCorrelation` belong to one successful actual
+  `create_payment` request; returned correlation/ID/Money/status must share its
+  actual result. Input-only echoes, detached summaries, wrong mapped tools and
+  missing caller correlation cannot establish returned payment identity.
+- Original and repeated keys identify distinct ordered create calls with equal
+  whole arguments. The original ID comes from the original successful result
+  or, after response loss, its mapped recovery read before replay. A single
+  repeated result, an ID copied into a request, a status read used as the repeated
+  create, changed repeat arguments and duplicate roles are rejected.
+- Recovery must follow the actual lost create and reference its input key.
+  Reordered recovery, a key borrowed from replay and duplicate loss outcomes fail.
+- Whole changed arguments/key and the zero-network `local_conflict` outcome must
+  reference actual source events. Partial argument objects, detached conflict
+  summaries, outcomes from a different event and duplicate network-count roles
+  cannot substitute, even when values, SHA-256 inventory and receipt agree.
+- Valid original-success and lost-original/recovery/repeat scenarios still pass
+  structural ingestion. Original MCP text JSON is retained and can supply the
+  returned create fields. The best result remains `complete_for_mapping_review`,
+  with `checkout:false`; source checks do not prove authentication or safe replay.
 
-Earlier regressions remain in the focused/component suite:
+Earlier regressions remain in the focused/component suite: complete correlated
+tools/list pagination and HTTP results; actual source-linked status/recovery and
+partial/full refund records with payment links, exact Money and separate statuses;
+redaction preserving IDs/keys/Money (including embedded JSON) and failing on secret
+overlap; safe bundle inventory/paths/receipt binding; probe argument guard and
+transport replay/redirect boundary; unavailable provider, forged notification
+rejection, exact IDs/Money/currency/correlation/expiry/destinations and no inference
+of failed_to_create from missing or incomplete evidence.
 
-- An operator summary, failed tool result, missing envelope, HTTP authentication
-  failure or a different mapped tool cannot stand in for the actual refund MCP
-  read. Each partial/full refund record must retain its ID, original payment
-  link, exact Money and separate status in that successful result.
-- Wrong payment linkage, missing statuses, mixed currencies, duplicate roles
-  and request fields masquerading as returned statuses are rejected even with
-  recomputed hashes and unchanged correlated values.
-- Linked records from one result or separate pages are accepted structurally.
-  Explicit `jsonPointer` references address fields inside the original MCP text
-  JSON; malformed JSON/pointers and absent fields are rejected. No detached
-  normalized event replaces the raw SDK result.
-
-- A known credential embedded in an ID/key/Money field inside MCP text JSON
-  must abort capture, rather than silently rewriting correlation evidence.
-  Ordinary token redaction still preserves unrelated identity and exact Money.
-- Discovery must form one connected chain starting without a cursor and ending
-  without nextCursor. Missing/skipped/repeated/empty cursors, duplicate tools,
-  disconnected terminal pages and calls before discovery finishes are rejected.
-- SDK discovery must match HTTP cursor requests and successful HTTP responses.
-  Successful tool calls require the MCP content envelope and an HTTP success
-  response; an errored read cannot serve as recovered financial proof.
-- A response-loss fault from another call cannot establish recovery of the
-  unknown create. Intact recomputed hashes/receipts do not bypass these checks.
-- Existing provider/validation tests retain no-network behavior, no forged
-  verified snapshots, exact Money/IDs/correlation/expiry/destinations and no
-  failed_to_create inference from missing/incomplete evidence.
-
-Current verification uses the repository's pinned Node 24.11.1 image through
-Compose. A temporary COMPOSE_FILE override changes only the dependency volume
-name to a task-owned volume, avoiding other tasks' npm ci. Source is
-streamed exactly as in the configured check dispatcher. No repository
-manifest/configuration, shared dependency volume or shared network is changed.
+Verification uses the repository's pinned Node 24.11.1 image through Compose.
+A temporary COMPOSE_FILE override changes only the dependency volume name to
+`t03-payment-check-kdw1mg`, avoiding other tasks' npm ci. Source is streamed as in
+the configured dispatcher. No repository manifest/configuration, shared dependency
+volume or shared network was changed.
 
 | Executed command | Scope | Actual outcome |
 | --- | --- | --- |
-| `npx vitest run server/src/modules/payment-provider` after `npm ci` in the configured check service | Focused provider/evidence regressions, pinned Node 24 | PASS, exit 0: 2 files, 90 tests (64 evidence, 26 provider). Start 21:39:58 UTC; duration 4.43s. |
+| `npx vitest run server/src/modules/payment-provider` after `npm ci` in the configured check service | Focused provider/evidence regressions, pinned Node 24 | PASS, exit 0: 2 files, 116 tests (90 evidence, 26 provider). Start 21:49:40 UTC; duration 7.20s. |
 | `sh scripts/checks/run.sh validate` with temporary volume-only COMPOSE_FILE override | All workspaces build/typecheck and schema compilation | PASS, exit 0. |
-| `sh scripts/checks/run.sh component` with the same volume-only override | Full configured component suite, pinned Node 24 | PASS, exit 0: 10 files, 109 tests, including 90 payment tests. Start 21:41:48 UTC; duration 24.88s. |
+| `sh scripts/checks/run.sh component` with the same volume-only override | Full configured component suite, pinned Node 24; includes final original-success test refinement | PASS, exit 0: 10 files, 135 tests, including 116 payment tests. Start 21:51:59 UTC; duration 25.52s. |
 | `node --check scripts/payment-probe/bundle.mjs` | Host Node 22 script syntax only | PASS, exit 0. Supported-runtime behavior is covered by the pinned Node 24 checks above. |
-| Prior `909db85`: `node --check scripts/payment-probe/<file>.mjs` for probe, runner, bundle, seal, redact, ingest | Host Node 22 script syntax only | PASS for all six files. |
-| Prior `909db85`: direct Node assert regression for plain/embedded secret overlap and unchanged identity/Money | Redaction helper only | PASS. Supported-runtime coverage is included in focused/component checks. |
-| Prior `909db85`: `node scripts/payment-probe/ingest.mjs /run/payment/not-provided /run/payment/no-receipt.json` | Explicit missing-access path | Expected exit 2 with sanitized diagnostic and no checkout capability. |
 | `git diff --check` | Patch whitespace | PASS. |
 
-Prior `10bf32e` verification passed configured validate/component (97 total
-tests, 78 payment tests) and the focused suite (78 tests). Prior `909db85`
-verification passed configured validate and component (79 total
-tests, 60 payment tests). Prior implementation verification at `ba8f2ed` passed
-configured validate and component (63 total tests, 44 payment tests). That run encountered a shared-volume
-npm ci ENOTEMPTY setup failure; it passed using an isolated volume. The current
-run uses isolation from the start. Historical details remain in Git at `c17b0b7`.
-Compose emits pre-existing network/volume-label warnings; those shared resources
-are left untouched. Focused tests also emit Fastify's existing logging-option
-deprecation. Neither is evidence about payment behavior.
+Prior `b40c11f` checks passed configured validate/component (109 total tests,
+90 payment tests) and focused checks (90 payment tests). Earlier check history
+is retained in Git at `5536509`. Compose emits pre-existing network/volume-label
+warnings; those shared resources were left untouched. Tests emit Fastify's existing
+logging-option deprecation. These warnings do not establish payment behavior.
 
-This attempt also inspected exposed MCP resources and resource templates: both
-were empty, and no payment runner tool or operator attachment/profile/mount was
-supplied. No external payment or Kubernetes Secret operation was attempted.
+Exposed MCP resources and resource templates were empty; no payment runner tool,
+operator attachment, explicit permitted test profile or scoped credential mount
+was supplied. No credential search, external payment or Kubernetes Secret operation
+was attempted. The excluded access question was queued without waiting; the
+existing no-access assumption remains. Independent work continues without a new
+approval gate or alternate payment route.
 
 No local pass establishes actual MCP correlation/idempotency/recovery, upstream
 retry behavior, status/refund authentication, callback authenticity or payment
