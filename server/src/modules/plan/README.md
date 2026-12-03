@@ -82,19 +82,44 @@ server. OpenAPI `servers` are metadata: they never select a destination here.
 Executor destinations and source fetching still require the network owner's
 allowlist/DNS/redirect policy. No network permissions derive from this module.
 
-Schema proof supports local acyclic refs, objects/arrays/scalars, constrained
+Schema proof supports local acyclic refs, objects/arrays/scalars, finite scalar
 enums/consts, unions with proven oneOf exclusivity, intersections of supported
-constraints, and finite one-property const conditional branches. Conditional
+constraints, and finite one-property scalar const conditional branches. Conditional
 discriminators must contain only `const`; siblings (including `enum`, `type`,
 string constraints and nested compositions) are unsupported and reject the
-candidate before the effect callback. Proof retains outcome/reservation
+candidate before the effect callback. The discriminator's source domain is checked
+before branch selection. Complete allOf clauses retain their siblings, and selected
+then/else branches are recursively expanded. Proof retains outcome/reservation
 correlation through nested object branches. Every
 possible documented success response must normalize correctly. Unsupported
 schema constructs or constraints that cannot be proven fail closed, including
 external/recursive refs, optional pointer targets and arbitrary correlations
 between independent fields. This is deliberately conservative, not a complete
 JSON Schema implication solver. Source regexes are not executed; literal pattern
-proof is restricted to fixed audited money/currency patterns.
+proof is restricted to fixed audited money/currency patterns. Identical successful
+response schema declarations in the same source document share one proof;
+every distinct applicable default schema still requires its own proof.
+
+`const` intersects `enum`; neither overrides sibling `type`, numeric inclusive or
+exclusive bounds, Unicode code-point length bounds or the two audited patterns.
+Finite domains are filtered by all these constraints, including before enum_map,
+currency-scale and branch-exclusivity checks. Empty domains and contradictory
+length/numeric/integer/object bounds reject the candidate, including in unused
+response fields, array items and additional-property schemas. Impossible branches
+are rejected conservatively rather than used as vacuous compatibility evidence.
+Keywords apply to their JSON types; a numeric bound does not restrict a boolean.
+
+Explicit refusals include object/array-valued const/enum, finite format/multipleOf
+or other unsupported sibling constraints, unexpanded finite compositions,
+arbitrary regex patterns, format combined with length/pattern constraints, formats
+other than date-time/uri, multipleOf and uniqueItems=true. Boolean subschemas
+(including false if/then/else/items) are unsupported and rejected; false
+additionalProperties remains supported for closed objects. Conflicting type
+intersections and unprovable union/condition correlations also reject. Types
+must be declared or proven from finite scalars; properties alone cannot
+establish an object type. Object/array literal expressions are instead proved
+structurally, without claiming support for composite finite-domain equality.
+This subset deliberately avoids a general JSON Schema evaluator.
 
 Default validation limits: 256 KiB plan, 2 MiB per source, depth 32, 2000 expression
 nodes, 12 steps per normalized operation, 1000 ms, 128 response combinations.

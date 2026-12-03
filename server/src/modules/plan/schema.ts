@@ -38,10 +38,10 @@ function resolveSchema(schema: any, document: any, tick: Tick, trail: string[] =
   }
   const result = { ...schema };
   if (schema.properties) result.properties = Object.fromEntries(Object.entries(schema.properties).map(([k, v]) => [k, resolveSchema(v, document, tick, trail)]));
-  if (schema.items) result.items = resolveSchema(schema.items, document, tick, trail);
+  if (schema.items !== undefined) result.items = resolveSchema(schema.items, document, tick, trail);
   if (schema.additionalProperties && typeof schema.additionalProperties === 'object') result.additionalProperties = resolveSchema(schema.additionalProperties, document, tick, trail);
   for (const key of ['oneOf', 'anyOf', 'allOf']) if (schema[key]) result[key] = schema[key].map((s: Schema) => resolveSchema(s, document, tick, trail));
-  for (const key of ['if', 'then', 'else']) if (schema[key]) result[key] = resolveSchema(schema[key], document, tick, trail);
+  for (const key of ['if', 'then', 'else']) if (schema[key] !== undefined) result[key] = resolveSchema(schema[key], document, tick, trail);
   return result;
 }
 const annotations = new Set(['title', 'description', 'default', 'examples', 'example', 'deprecated', 'readOnly', 'writeOnly']);
@@ -156,20 +156,42 @@ export function variants(schema: Schema, tick: Tick): Schema[] {
     return expanded;
   });
   if (result.length > 128) throw new ProofError('Schema branch limit exceeded');
-  for (const s of result) { finite(s, tick); consistentBounds(s); }
+  for (const s of result) {
+    finite(s, tick); consistentBounds(s);
+    // Validate nested domains even when the plan does not project them. Keep
+    // item alternatives together; an array may contain different item variants.
+    if (s.items) variants(s.items, tick);
+    if (s.additionalProperties && typeof s.additionalProperties === 'object') variants(s.additionalProperties, tick);
+  }
   return result;
 }
 function consistentBounds(s: Schema): void {
   const type = Array.isArray(s.type) ? s.type : [s.type];
+  if (s.pattern !== undefined && !patterns.has(s.pattern)) throw new ProofError('Unsupported schema pattern');
+  if (s.format !== undefined && (!['date-time', 'uri'].includes(s.format) || s.pattern !== undefined || s.minLength !== undefined || s.maxLength !== undefined)) throw new ProofError('Unsupported combined format constraints');
+  if (s.multipleOf !== undefined || s.uniqueItems === true) throw new ProofError('Unsupported multipleOf or uniqueItems proof');
   const sizes: Record<string, string> = { string: 'Length', array: 'Items', object: 'Properties' };
-  if (type.length === 1 && sizes[type[0]]) {
-    const size = sizes[type[0]];
+  for (const t of type) if (sizes[t]) {
+    const size = sizes[t];
     if (s['min' + size] > s['max' + size]) throw new ProofError('Impossible schema bounds');
   }
-  if (type.every(t => t === 'integer' || t === 'number')) {
+  if (type.includes('string') && s.pattern !== undefined) {
+    const min = Math.max(s.minLength ?? 0, 1), max = s.maxLength ?? Infinity;
+    if (max < min || s.pattern === '^[A-Z]{3}$' && (min > 3 || max < 3)) throw new ProofError('Impossible schema bounds');
+  }
+  if (type.includes('object')) {
+    if ((s.required?.length ?? 0) > (s.maxProperties ?? Infinity) || s.additionalProperties === false &&
+      ((s.minProperties ?? 0) > Object.keys(s.properties ?? {}).length || (s.required ?? []).some((k: string) => !own(s.properties ?? {}, k)))) throw new ProofError('Impossible schema bounds');
+  }
+  if (type.some(t => t === 'integer' || t === 'number')) {
     const lo = Math.max(s.minimum ?? -Infinity, s.exclusiveMinimum ?? -Infinity);
     const hi = Math.min(s.maximum ?? Infinity, s.exclusiveMaximum ?? Infinity);
     if (lo > hi || lo === hi && (lo === s.exclusiveMinimum || hi === s.exclusiveMaximum)) throw new ProofError('Impossible schema bounds');
+    if (type.includes('integer')) {
+      const integerLo = Math.max(Math.ceil(s.minimum ?? -Infinity), s.exclusiveMinimum === undefined ? -Infinity : Math.floor(s.exclusiveMinimum) + 1);
+      const integerHi = Math.min(Math.floor(s.maximum ?? Infinity), s.exclusiveMaximum === undefined ? Infinity : Math.ceil(s.exclusiveMaximum) - 1);
+      if (integerLo > integerHi) throw new ProofError('Impossible schema bounds');
+    }
   }
 }
 function disjoint(a: Schema, b: Schema, tick: Tick): boolean {
