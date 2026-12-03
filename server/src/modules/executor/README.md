@@ -13,7 +13,10 @@ remain unsupported and fail validation. Source fetches never receive store auth.
 Network allowlists match exact origin and a path boundary. Private/loopback access
 requires `internal.operatorPermission` on the matching entry; metadata is always
 blocked. All DNS answers are checked; one checked IP is pinned to a fresh socket.
-TLS verifies the original hostname. Redirects fail explicitly without following.
+TLS verifies the original hostname. Metadata addresses, translation/tunnel ranges
+and unusable destinations are denied even with internal permission. Redirects
+fail explicitly without following. Store auth is configured only as server-owned
+headers; model mappings into declared API-key header/query fields are rejected.
 
 `OrdersPolicy` is a REQUIRED shared boundary for every mutation and owner-bound
 get_order. Without it these operations return dependency_unavailable before HTTP.
@@ -37,8 +40,9 @@ Replay is scoped by store/integration/tool/original key and a canonical immutabl
 input fingerprint. A completed intent returns the saved result. Completed steps
 are reused, including B's estimate key. Every mutating step receives the exact
 original operation key. Step suffixes fail closed until the validator proves their
-semantics. After a lost reply/crash, an existing processing/unknown intent can
-resume only when every mutation has trusted `config.replay[operation_id]` evidence
+semantics. Completed durable steps can finish a crashed operation without HTTP or replay
+proof. After a lost reply/crash, an unresolved processing/unknown mutation can
+resume only with trusted `config.replay[operation_id]` evidence
 of original-key, same-result and concurrent-safe replay. A declaration in a plan
 or model text is insufficient. Without that proof it remains operation_unknown;
 external reconciliation must use the existing persistence reconciliation port.

@@ -23,13 +23,16 @@ describe('bounded network boundary (actual local sockets)', () => {
     await expect(new BoundedHttp(policy(target.origin, false), resolve).request(target.href, 'POST', { authorization: 'synthetic-private-value' }, '{}')).rejects.toMatchObject({ code: 'destination_denied' });
     expect(received).toEqual([]); expect(resolve).toHaveBeenCalledTimes(1);
   });
-  it.each(['169.254.169.254', '169.254.170.2', '100.100.100.200', 'fd00:ec2::254', '::ffff:169.254.169.254', '::ffff:a9fe:a9fe'])('never permits metadata %s, even with internal permission', async address => {
+  it.each(['169.254.169.254', '169.254.170.2', '100.100.100.200', 'fd00:ec2::254', 'fd20:ce::254', '::ffff:169.254.169.254', '::ffff:a9fe:a9fe'])('never permits metadata %s, even with internal permission', async address => {
     expect(addressAllowed(address, true)).toBe(false);
     const resolve = vi.fn(async () => [{ address, family: address.includes(':') ? 6 : 4 }]);
     await expect(new BoundedHttp(policy('http://store.test'), resolve).request('http://store.test', 'GET', {})).rejects.toMatchObject({ code: 'destination_denied' });
   });
   it.each(['10.0.0.1', '127.0.0.1', '172.16.0.1', '192.168.1.1', '100.64.1.1', '0.0.0.0', '::', '::1', 'fc00::1', 'fe80::1', '2001:db8::1', '2002:7f00:1::', '::ffff:7f00:1'])('denies non-public %s by default', address => {
     expect(addressAllowed(address, false)).toBe(false);
+  });
+  it.each(['64:ff9b::a9fe:a9fe', '64:ff9b:1::a9fe:a9fe', '2002:a9fe:a9fe::', '2001::a9fe:a9fe', '224.0.0.1', '0.0.0.0', '::'])('rejects translation/tunnel or unusable %s even with internal permission', address => {
+    expect(addressAllowed(address, true)).toBe(false);
   });
   it('pins DNS once to the checked socket and does not reconnect on a rebind', async () => {
     const received: unknown[] = [];
@@ -57,6 +60,10 @@ describe('bounded network boundary (actual local sockets)', () => {
     expect(effects).toBe(0);
     await expect(http.request(origin, 'GET', {})).rejects.toMatchObject({ code: 'limit_exceeded' });
     await expect(http.request(origin + '/compressed', 'GET', {})).rejects.toMatchObject({ code: 'upstream_invalid' });
+  });
+  it('enforces the streaming byte bound when Content-Length is absent', async () => {
+    const origin = await listen((_req, res) => { res.write('x'.repeat(512)); res.write('x'.repeat(512)); res.end('x'); });
+    await expect(new BoundedHttp(policy(origin)).request(origin, 'GET', {})).rejects.toMatchObject({ code: 'limit_exceeded' });
   });
   it('bounds DNS and stalled response duration, including cancellation', async () => {
     vi.useFakeTimers();

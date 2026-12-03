@@ -24,17 +24,24 @@ for (const [ip, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], [
 const public6 = new BlockList(); public6.addSubnet('2000::', 3, 'ipv6');
 const denied6 = new BlockList();
 for (const [ip, bits] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20]] as const) denied6.addSubnet(ip, bits, 'ipv6');
-const metadata = new BlockList(); metadata.addSubnet('169.254.0.0', 16, 'ipv4'); metadata.addAddress('100.100.100.200', 'ipv4'); metadata.addAddress('fd00:ec2::254', 'ipv6');
+const metadata = new BlockList(); metadata.addSubnet('169.254.0.0', 16, 'ipv4'); metadata.addAddress('100.100.100.200', 'ipv4'); metadata.addAddress('fd00:ec2::254', 'ipv6'); metadata.addAddress('fd20:ce::254', 'ipv6');
+// Translation/tunnel ranges can hide forbidden IPv4 destinations. Do not route
+// them even when an operator permits a normal private service.
+const unusable4 = new BlockList();
+for (const [ip, bits] of [['0.0.0.0', 8], ['224.0.0.0', 4], ['240.0.0.0', 4]] as const) unusable4.addSubnet(ip, bits, 'ipv4');
+const tunnels6 = new BlockList();
+for (const [ip, bits] of [['64:ff9b::', 96], ['64:ff9b:1::', 48], ['2002::', 16], ['2001::', 32]] as const) tunnels6.addSubnet(ip, bits, 'ipv6');
 const mapped4 = new BlockList(); mapped4.addSubnet('::ffff:0:0', 96, 'ipv6');
 export function addressAllowed(address: string, internal: boolean): boolean {
   const family = isIP(address);
   if (!family || address.includes('%')) return false;
   if (family === 6 && mapped4.check(address, 'ipv6')) {
     // BlockList compares IPv4 rules against mapped IPv6, including hex spelling.
-    if (metadata.check(address, 'ipv6')) return false;
+    if (metadata.check(address, 'ipv6') || unusable4.check(address, 'ipv6')) return false;
     return internal || !denied4.check(address, 'ipv6');
   }
   if (metadata.check(address, family === 4 ? 'ipv4' : 'ipv6')) return false;
+  if (family === 4 && unusable4.check(address, 'ipv4') || family === 6 && (tunnels6.check(address, 'ipv6') || address === '::')) return false;
   if (internal) return true;
   return family === 4 ? !denied4.check(address, 'ipv4') : public6.check(address, 'ipv6') && !denied6.check(address, 'ipv6');
 }

@@ -57,11 +57,14 @@ export class Executor {
       }
       return value;
     };
+    const used = new Set(Object.values(this.plan.operations).flatMap(operation => operation?.steps.map(step => step.operation_id) ?? []));
     for (const http of this.operations.values()) {
+      if (!used.has(http.id)) continue;
       const rawOperation = deref(document.paths[http.path][http.method]);
       const responses = new Map<string, ValidateFunction>();
+      const defaultCanSucceed = !Object.hasOwn(rawOperation.responses, '2XX') && Object.keys(rawOperation.responses).filter(status => /^2\d\d$/.test(status)).length < 100;
       for (const [status, response] of Object.entries(rawOperation.responses)) {
-        if (!/^2[0-9X]{2}$/.test(status) && status !== 'default') continue;
+        if (!/^2\d\d$/.test(status) && status !== '2XX' && !(status === 'default' && defaultCanSucceed)) continue;
         const schema = deref(response)?.content?.['application/json']?.schema;
         if (schema) responses.set(status, compile(resolve(schema, document, () => undefined)));
       }
@@ -89,6 +92,7 @@ export class Executor {
   async execute(operation: OperationName, suppliedInput: unknown, principal: OrderContext, signal?: AbortSignal): Promise<unknown> {
     if (!principal || principal.storeId !== this.config.storeId || !['owner', 'financial-worker'].includes(principal.kind) || principal.kind === 'owner' && !principal.principalId) throw new ExecutorError('state_conflict');
     if (operation === 'deliver_event' && principal.kind !== 'financial-worker') throw new ExecutorError('state_conflict');
+    principal = structuredClone(principal);
     const plan = this.plan.operations[operation];
     if (!plan || !this.plan.capabilities[operation]?.enabled) throw new ExecutorError('unsupported_capability');
     const controller = new AbortController();
@@ -108,7 +112,7 @@ export class Executor {
       let context: Readonly<Record<string, unknown>> = { store_id: this.config.storeId };
       if (mutates) {
         if (!this.orders) throw new ExecutorError('dependency_unavailable');
-        guard = await this.orders.prepare(request);
+        guard = structuredClone(await this.orders.prepare(request));
         this.checkGuard(guard, request);
         context = guard.context;
         if (guard.intent.status === 'completed') {
@@ -176,6 +180,8 @@ export class Executor {
   }
   private checkGuard(guard: GuardedIntent, request: PolicyRequest): void {
     const i = guard.intent, c = guard.context, input = request.input as any;
+    if (!i || !c || typeof c.order_version_id !== 'string' || !c.order_version_id || !Array.isArray(guard.steps)) throw new ExecutorError('state_conflict');
+    if (request.operation === 'prepare_order' && !['prepare', 'reprepare'].includes(i.scope) || request.operation === 'cancel_order' && i.scope !== 'cancel') throw new ExecutorError('state_conflict');
     if (!i || !i.mutates || i.store_id !== request.storeId || i.integration_version_id !== request.integrationVersionId || i.tool !== request.operation || i.args_fingerprint !== request.argsFingerprint || !i.operation_key || !i.id || !i.logical_order_id || !i.revision || !i.fence || c.store_id !== i.store_id || c.local_order_id !== i.logical_order_id || c.logical_order_id !== i.logical_order_id || c.operation_key !== i.operation_key || i.order_version_id !== null && c.order_version_id !== i.order_version_id || input.operation_key !== undefined && input.operation_key !== i.operation_key || input.local_order_id !== undefined && input.local_order_id !== i.logical_order_id) throw new ExecutorError('state_conflict');
     if (request.operation === 'deliver_event' && (input.event_id !== i.operation_key || input.logical_order_id !== i.logical_order_id || input.order_version_id !== c.order_version_id)) throw new ExecutorError('state_conflict');
   }
@@ -198,6 +204,7 @@ export class Executor {
     if (http.method !== 'get') {
       if (!binding || typeof context.operation_key !== 'string') throw new ExecutorError('invalid_plan');
       if (binding.location === 'body') {
+        if (body === undefined) body = {};
         if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ExecutorError('invalid_plan');
         body = { ...body, [binding.field]: context.operation_key };
       } else {

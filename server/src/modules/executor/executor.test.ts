@@ -117,6 +117,22 @@ describe('durable executor against PostgreSQL 17 and real synthetic store HTTP',
     expect(journal).toEqual([{ path: '/prepare', body: { items: input.items, request_key: input.operation_key }, auth: 'synthetic-server-auth' }]);
     expect(effects).toEqual({ '/prepare': 1 });
   });
+  it('injects a body-only original key when the validated request has no explicit body expression', async () => {
+    const implicit = compositeFixture();
+    const body = implicit.api.paths['/estimate'].post.requestBody.content['application/json'].schema;
+    delete body.properties.items; body.required = ['request_key'];
+    delete implicit.plan.operations.prepare_order.steps[0].request.body;
+    implicit.refresh();
+    expect(await new Executor(JSON.stringify(implicit.plan), implicit.context, config, repo, policy()).execute('prepare_order', input, owner)).toEqual(output());
+    expect(journal[0].body).toEqual({ request_key: input.operation_key });
+    expect(effects).toEqual({ '/estimate': 1, '/reserve': 1 });
+  });
+  it('rejects a policy result missing its server-assigned version before HTTP', async () => {
+    const incomplete = policy(), prepare = incomplete.prepare;
+    incomplete.prepare = async request => { const guard = await prepare(request); return { ...guard, context: { ...guard.context, order_version_id: undefined } }; };
+    await expect(executor(config, incomplete).execute('prepare_order', input, owner)).rejects.toMatchObject({ code: 'state_conflict' });
+    expect(journal).toEqual([]);
+  });
   it('finishes from completed durable steps after a completion crash without POST replay proof', async () => {
     const crashing = policy(); crashing.complete = async () => { throw new Error('injected completion crash'); };
     await expect(executor({ ...config, replay: {} }, crashing).execute('prepare_order', input, owner)).rejects.toBeDefined();
