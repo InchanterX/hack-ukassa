@@ -64,9 +64,6 @@ constraints:
     предоставляет оператор. Приложение не устанавливает отдельный Loki и не
     создаёт возвраты по команде покупательского агента.
 
-defaults:
-  e2e: docker compose -p ukassa-check --profile check run --build --rm e2e
-
 requirements:
   - id: R01
     statement: >-
@@ -105,7 +102,9 @@ requirements:
       которое отделяет симуляцию от фактических внешних интеграций.
     acceptance_criteria:
       - >-
-        defaults.e2e запускается из корня на Docker Engine/Compose v2 и возвращает
+        Команда defaults.e2e, определённая в UNDERSTANDING.md, —
+        docker compose -p ukassa-check --profile check run --build --rm e2e.
+        Она запускается из корня на Docker Engine/Compose v2 и возвращает
         код результата tests/e2e, предоставленных отдельным интеграционным блоком;
         отсутствие набора тестов является ошибкой, а не успешной пустой проверкой.
       - >-
@@ -684,10 +683,12 @@ requirements:
 
 assumptions:
   - >-
-    Прямые поля схемы заданы заданием; отдельной формальной схемы требований
-    в отслеживаемом checkout не найдено. Используются goals/constraints/
-    requirements/assumptions, requirements с id/statement/acceptance_criteria,
-    questions с text/proposed_default и обязательный defaults.e2e.
+    Схема установленного orchestra_contracts.authoring_artifacts.Requirements
+    запрещает дополнительное корневое поле defaults. requirements.yaml содержит
+    goals/constraints/requirements/assumptions; элементы requirements имеют
+    id/statement/acceptance_criteria. questions.yaml содержит questions с
+    text/proposed_default. Непустой defaults.e2e определён в UNDERSTANDING.md
+    как договорённость для последующей конфигурации проверок и закреплён в R03.
   - >-
     Это новый проект. Default стек — TypeScript/Node.js 24 LTS, Fastify,
     React/Vite, PostgreSQL 17 и Redis 7.4. Точные совместимые patch versions,

@@ -5,10 +5,14 @@
 Это анализ полного первого выпуска по замороженному запросу, а не реализация.
 Исходный коммит: `551db5b49b1d9245cb9087509119ea8c48b6adea`.
 В checkout есть README и discovery, но нет приложения, схемы БД, Helm chart,
-Dockerfile, тестов или локальной схемы документов. Схема этого раунда:
+Dockerfile, тестов или отслеживаемой локальной схемы документов. Схема этого раунда:
 `requirements.yaml` содержит `goals`, `constraints`, `requirements` с полями
-`id`, `statement`, `acceptance_criteria`, `assumptions` и требуемый `defaults.e2e`;
+`id`, `statement`, `acceptance_criteria` и `assumptions`;
 `questions.yaml` содержит `questions` с `text` и `proposed_default`.
+Установленная модель `orchestra_contracts.authoring_artifacts.Requirements`
+подтверждает эту структуру и запрещает дополнительное корневое поле `defaults`.
+Поэтому требуемый `defaults.e2e` определён ниже как договорённость для будущей
+конфигурации проверок и закреплён в R03, без расширения схемы requirements.
 
 Материалы discovery полезны как история выбора и предупреждения о MCP.
 Их ограничения «импорт фиксированного каталога», «без резервов и возвратов»
@@ -237,9 +241,15 @@ Requests/limits задаются для всех workloads, для demo app ис
 
 ## Воспроизводимая проверка
 
-Непустой `defaults.e2e` в requirements:
+Непустой `defaults.e2e` для последующей конфигурации проверок (R03):
 
-`docker compose -p ukassa-check --profile check run --build --rm e2e`
+```yaml
+defaults:
+  e2e: docker compose -p ukassa-check --profile check run --build --rm e2e
+```
+
+Это фрагмент будущей конфигурации проверок, а не дополнительное поле
+`requirements.yaml`: его строгая схема допускает только поля анализа.
 
 Команда запускается из корня на Docker Engine с Compose v2; host Node, Python,
 PostgreSQL и браузеры не нужны. Сервис `e2e` использует зафиксированный
