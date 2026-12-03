@@ -155,6 +155,10 @@ for (const schema of [
   { type: 'string', minLength: 2, maxLength: 1 },
   { type: 'number', minimum: 2, maximum: 1 },
   { type: 'number', minimum: 1, exclusiveMaximum: 1 },
+  { type: 'integer', minimum: 0.1, maximum: 0.9 },
+  { type: 'integer', exclusiveMinimum: 1, exclusiveMaximum: 2 },
+  { type: 'string', pattern: '^[A-Z]{3}$', maxLength: 2 },
+  { type: 'object', additionalProperties: false, properties: {}, minProperties: 1 },
 ]) it(`rejects contradictory nonfinite bounds even in unused response fields ${JSON.stringify(schema)}`, () => {
   const f = fixture(); f.event();
   const response = f.api.paths['/events'].post.responses['200'].content['application/json'].schema;
@@ -173,4 +177,55 @@ it('does not infer an object type from properties alone', () => {
   const http = vi.fn();
   expect(() => withValidatedPlan(JSON.stringify(f.plan), f.context, http)).toThrow(InvalidPlan);
   expect(http).toHaveBeenCalledTimes(0);
+});
+
+for (const location of ['items', 'additionalProperties']) it(`checks finite ${location} domains even outside the output projection`, () => {
+  const f = fixture(); f.event();
+  const response = f.api.paths['/events'].post.responses['200'].content['application/json'].schema;
+  const impossible = { type: 'string', const: 'a', enum: ['b'] };
+  response.properties.bad = location === 'items'
+    ? { type: 'array', minItems: 1, items: impossible }
+    : { type: 'object', minProperties: 1, additionalProperties: impossible };
+  response.required.push('bad'); f.refresh();
+  const http = vi.fn();
+  expect(() => withValidatedPlan(JSON.stringify(f.plan), f.context, http)).toThrow(InvalidPlan);
+  expect(http).toHaveBeenCalledTimes(0);
+  expect(validatePlan(JSON.stringify(f.plan), f.context).diagnostics).toContainEqual(expect.objectContaining({ message: 'Impossible finite schema constraints' }));
+});
+
+for (const [value, schema] of [
+  [{ a: 'x' }, obj({ a: str })],
+  [['a', 'b'], { type: 'array', items: str, minItems: 2, maxItems: 2 }],
+] as const) it(`still proves a structural literal ${JSON.stringify(value)}`, () => {
+  const f = fixture();
+  f.api.paths['/products/{id}'].get.parameters[0].schema = copy(schema);
+  f.plan.operations.get_product.steps[0].request.path.id = { source: 'literal', value };
+  f.refresh();
+  expect(validatePlan(JSON.stringify(f.plan), f.context).diagnostics).toEqual([]);
+});
+
+for (const schema of [
+  { type: 'string', pattern: '^$', minLength: 1 },
+  { type: 'string', format: 'date-time', maxLength: 0 },
+  { type: 'number', multipleOf: 3, minimum: 1, maximum: 2 },
+  { type: 'array', uniqueItems: true, minItems: 2, items: { const: 'a' } },
+]) it(`refuses unsupported nonfinite constraint combinations ${JSON.stringify(schema)}`, () => {
+  const f = fixture(); f.event();
+  const response = f.api.paths['/events'].post.responses['200'].content['application/json'].schema;
+  response.properties.bad = schema; response.required.push('bad'); f.refresh();
+  const http = vi.fn();
+  expect(() => withValidatedPlan(JSON.stringify(f.plan), f.context, http)).toThrow(InvalidPlan);
+  expect(http).toHaveBeenCalledTimes(0);
+  expect(validatePlan(JSON.stringify(f.plan), f.context).diagnostics).toContainEqual(expect.objectContaining({ message: expect.stringContaining('Unsupported') }));
+});
+
+for (const keyword of ['if', 'then', 'else', 'items']) it(`rejects unsupported false schema at ${keyword} before HTTP`, () => {
+  const f = fixture(); f.event();
+  if (keyword === 'items') f.api.components.schemas.Product.properties.ingredients = { type: 'array', minItems: 1, items: false };
+  else f.api.components.schemas.BusinessAck.allOf[0][keyword] = false;
+  f.refresh();
+  const http = vi.fn();
+  expect(() => withValidatedPlan(JSON.stringify(f.plan), f.context, http)).toThrow(InvalidPlan);
+  expect(http).toHaveBeenCalledTimes(0);
+  expect(validatePlan(JSON.stringify(f.plan), f.context).diagnostics).toContainEqual(expect.objectContaining({ field: '/sources/openapi', message: 'Unprovable schema' }));
 });
