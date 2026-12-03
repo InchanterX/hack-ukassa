@@ -143,6 +143,38 @@ for (const role of ['store-a', 'store-b']) {
     await f.control('faults', { price_after_consent: true });
     expect(await f.get('/orders/' + changed.external_order_id)).toMatchObject({ total: { minor: '150000' }, store_version: 'store-1-price-drift' });
   });
+  it(`${role}: each mutating prepare step recovers a lost reply after restart with its original estimate and key`, async () => {
+    const f = await fixture(role);
+    const firstPath = role === 'store-a' ? '/prepare' : '/calculate';
+    await f.control('faults', { lost_reply: true });
+    await expect(f.post(firstPath, orderArgs())).rejects.toThrow();
+    await f.restart();
+    const held = await f.get('/__fixtures/state');
+    expect(held.counters).toMatchObject({ reserve: role === 'store-a' ? 1 : 0, stock: 0 });
+    expect(Object.keys(held.estimates)).toEqual(['estimate-1']);
+    expect((await f.post(firstPath, { ...orderArgs(), fulfillment: { method: 'delivery' } })).status).toBe(409);
+    await f.control('faults', {});
+    const recovered = await (await f.post(firstPath, orderArgs())).json();
+    expect(recovered).toEqual(held.keys[`${firstPath}:original`].result);
+    expect(recovered).toMatchObject({ estimate_key: 'estimate-1', operation_key: 'original', total: { minor: '110000', currency: 'RUB' } });
+    if (role === 'store-b') {
+      const allocation = { estimate_key: recovered.estimate_key, operation_key: 'original', logical_order_id: 'logical-1', version_id: 'A' };
+      await f.control('faults', { lost_reply: true });
+      await expect(f.post('/allocate', allocation)).rejects.toThrow();
+      await f.restart();
+      const allocated = await f.get('/__fixtures/state');
+      expect(allocated.counters.reserve).toBe(1);
+      expect((await f.post('/allocate', { ...allocation, version_id: 'B' })).status).toBe(409);
+      await f.control('faults', {});
+      expect(await (await f.post('/allocate', allocation)).json()).toEqual(allocated.keys['/allocate:original'].result);
+    }
+    const state = await f.get('/__fixtures/state');
+    expect(state.counters).toMatchObject({ reserve: 1, release: 0, stock: 0, delivery: 0 });
+    expect(state.inventory.kvass).toEqual({ available: 18, reserved: 2, committed: 0 });
+    expect(Object.keys(state.estimates)).toEqual(['estimate-1']);
+    expect(state.journal.filter((entry: Data) => entry.action === 'effect').map((entry: Data) => [entry.path, entry.key, entry.estimate_key]))
+      .toEqual(role === 'store-a' ? [['/prepare', 'original', 'estimate-1']] : [['/calculate', 'original', 'estimate-1'], ['/allocate', 'original', 'estimate-1']]);
+  });
 }
 it('synthetic model supports both changed intents, structured output, tool calling and scripted generation', async () => {
   const f = await fixture('model');
@@ -232,12 +264,22 @@ it('barriers durably hold late A result while B is prepared, then expose origina
   expect(await s.get('/orders/' + b.external_order_id)).toMatchObject({ reservation_status: 'active', version_id: 'B' });
   expect((await s.get('/__fixtures/state')).counters).toMatchObject({ reserve: 2, stock: 1 });
 });
-it('before-effect barrier makes tab/replica replay and fresh-key same-version conflicts deterministic', async () => {
-  const f = await fixture('store-a');
-  await f.control('barriers', { id: 'race', path: '/prepare', phase: 'before_effect' });
-  const first = f.post('/prepare', orderArgs());
-  const replay = f.post('/prepare', orderArgs());
-  const changed = f.post('/prepare', { ...orderArgs(), operation_key: 'replica' }, 'replica');
+it.each(['store-a', 'store-b'])('%s: before-effect barrier makes tab/replica replay and fresh-key same-version conflicts deterministic', async role => {
+  const f = await fixture(role);
+  let path = '/prepare', body: Data = orderArgs(), contender: Data = { ...orderArgs(), operation_key: 'replica' };
+  if (role === 'store-b') {
+    const estimate = await (await f.post('/calculate', orderArgs())).json();
+    const other = await (await f.post('/calculate', contender, 'replica')).json();
+    path = '/allocate';
+    body = { estimate_key: estimate.estimate_key, operation_key: 'original', logical_order_id: 'logical-1', version_id: 'A' };
+    contender = { ...body, estimate_key: other.estimate_key, operation_key: 'replica' };
+  }
+  await f.control('barriers', { id: 'race', path, phase: 'before_effect' });
+  const first = f.post(path, body);
+  const replay = f.post(path, body);
+  // Establish the two identical arrivals before admitting the competing key.
+  await expect.poll(async () => (await f.get('/__fixtures/state')).barriers.race.arrivals).toBe(2);
+  const changed = f.post(path, contender, 'replica');
   await expect.poll(async () => (await f.get('/__fixtures/state')).barriers.race.arrivals).toBe(3);
   expect((await f.get('/__fixtures/state')).counters.reserve).toBe(0);
   await f.control('barriers/race/release', {});
