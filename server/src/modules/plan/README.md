@@ -73,6 +73,10 @@ OpenAPI 3.1 GET/POST/PUT/PATCH/DELETE routes are indexed by unique operationId.
 Routes must be relative paths, with exact path parameters and no encoded,
 traversal, query, fragment or backslash segments. Request path/query/header/body
 fields, required fields and successful JSON response schemas are checked.
+Success proof includes explicit `2xx`, `2XX`, and `default` whenever an unlisted
+success code can select it. A default response must then have a JSON schema and
+prove every normalized output, including both payment and refund acknowledgements.
+Only `2XX` or all 100 explicit success codes make `default` error-only.
 Authorization/Cookie/Host/Forwarded and transport-control headers belong to the
 server. OpenAPI `servers` are metadata: they never select a destination here.
 Executor destinations and source fetching still require the network owner's
@@ -125,4 +129,5 @@ composite mutation and payment/refund mappings, and runtime ack combinations.
 They do not establish that an independently implemented HTTP executor uses the
 gate, or prove PostgreSQL transactions, host isolation, Live generation or payment.
 See `docs/evidence/experiment/` for the separate historical audit and current run
-results. Tests were added after implementation; no prior RED is claimed.
+results. The original tests were added after implementation; subsequent proof
+regressions were exercised before their fixes as recorded in that evidence.

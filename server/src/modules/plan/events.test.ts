@@ -9,6 +9,76 @@ it('proves EventOperation payment and refund outputs against independent typed s
   expect(report.diagnostics).toEqual([]);
   expect(report.valid).toBe(true);
 });
+const defaultFaults = {
+  'incomplete payment': { field: 'payment', schema: obj({ event_id: str, result: { enum: ['processed', 'already_processed'] } }) },
+  'fulfilled with released reservation': { field: 'payment', schema: obj({ event_id: str, result: { const: 'processed' }, fulfillment_outcome: { const: 'fulfilled' }, reservation_status: { const: 'released' } }) },
+  'refusal without reason': { field: 'payment', schema: obj({ event_id: str, result: { const: 'processed' }, fulfillment_outcome: { const: 'cannot_fulfill' }, reservation_status: { const: 'expired' } }) },
+  'incomplete refund': { field: 'refund', schema: obj({ event_id: str }) },
+  'unknown refund result': { field: 'refund', schema: obj({ event_id: str, result: { const: 'accepted' } }) },
+};
+for (const referenced of [false, true]) for (const [name, fault] of Object.entries(defaultFaults)) {
+  it(`rejects ${name} in ${referenced ? 'referenced' : 'inline'} default success response before HTTP`, () => {
+    const f = fixture(); f.event();
+    const responses = f.api.paths['/events'].post.responses;
+    const fallback = copy(responses['200']);
+    fallback.content['application/json'].schema.properties[fault.field] = copy(fault.schema);
+    if (referenced) {
+      f.api.components.responses = { Fallback: fallback };
+      responses.default = { $ref: '#/components/responses/Fallback' };
+    } else responses.default = fallback;
+    f.refresh();
+
+    // Explicit 200 remains complete. An unlisted success such as 201 uses
+    // default, so it must independently prove both normalized acknowledgements.
+    const http = vi.fn();
+    expect(() => withValidatedPlan(JSON.stringify(f.plan), f.context, http)).toThrow(InvalidPlan);
+    expect(http).toHaveBeenCalledTimes(0);
+    const report = validatePlan(JSON.stringify(f.plan), f.context);
+    expect(report.capabilities.deliver_event?.enabled).toBe(false);
+    expect(report.diagnostics).toContainEqual(expect.objectContaining({
+      operation: 'deliver_event',
+      field: `/operations/deliver_event/${fault.field === 'payment' ? 'output' : 'refund_output'}`,
+    }));
+  });
+}
+for (const fallback of [{ description: 'No JSON acknowledgement' }, { content: { 'application/json': {} } }]) {
+  it(`rejects applicable default without a JSON schema: ${JSON.stringify(fallback)}`, () => {
+    const f = fixture(); f.event();
+    f.api.paths['/events'].post.responses.default = fallback;
+    f.refresh();
+    const http = vi.fn();
+    expect(() => withValidatedPlan(JSON.stringify(f.plan), f.context, http)).toThrow(InvalidPlan);
+    expect(http).toHaveBeenCalledTimes(0);
+    expect(validatePlan(JSON.stringify(f.plan), f.context).diagnostics).toContainEqual(expect.objectContaining({
+      field: '/sources/openapi', message: 'Every successful response requires a JSON schema',
+    }));
+  });
+}
+for (const defaultOnly of [false, true]) it(`accepts complete default acknowledgements (${defaultOnly ? 'default only' : 'with explicit 200'})`, () => {
+  const f = fixture(); f.event();
+  const responses = f.api.paths['/events'].post.responses;
+  responses.default = copy(responses['200']);
+  if (defaultOnly) delete responses['200'];
+  f.refresh();
+  const report = validatePlan(JSON.stringify(f.plan), f.context);
+  expect(report.diagnostics).toEqual([]);
+  expect(report.valid).toBe(true);
+  expect(report.capabilities.deliver_event?.enabled).toBe(true);
+});
+for (const coverage of ['2XX', 'every explicit 2xx']) it(`ignores error-only default when ${coverage} covers all successes`, () => {
+  const f = fixture(); f.event();
+  const responses = f.api.paths['/events'].post.responses;
+  if (coverage === '2XX') responses['2XX'] = copy(responses['200']);
+  else {
+    for (let status = 201; status <= 299; status++) responses[String(status)] = copy(responses['200']);
+    f.context.limits = { branches: 512 };
+  }
+  responses.default = { description: 'Error responses have no acknowledgement' };
+  f.refresh();
+  const report = validatePlan(JSON.stringify(f.plan), f.context);
+  expect(report.diagnostics).toEqual([]);
+  expect(report.valid).toBe(true);
+});
 const conditionSiblings = {
   enum: { enum: ['cannot_fulfill'] },
   type: { type: 'integer' },
