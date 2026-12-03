@@ -1,3 +1,4 @@
+# Historical report recorded in commit 62bf2da. Findings apply to the document versions reviewed at that time.
 summary: Reviewed 4 bounded planning packets.
 blockers:
 - 'part-001: Order edits and payment creation lack a shared rule across versions of

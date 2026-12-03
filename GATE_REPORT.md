@@ -1,5 +1,7 @@
 # Gate report
 
+> Historical report recorded in commit `62bf2da`. Its findings apply to the document versions reviewed at that time.
+
 Reviewed 4 bounded planning packets.
 
 - part-001: Reviewed all 80 supplied units and 147 supplied relations against the common baseline and sealed Q1-Q4 decisions. Three blockers concern payment safety across order versions, the late-unfulfillable store acknowledgement, and the MCP token issuance response. The 24-task graph has 34 embedded depends_on edges, is acyclic, and orders all overlapping owned-file patterns; the single explicit dependency relation T01->T02 is consistent. Critical security/money/concurrency work uses T1, normal implementation uses T2, and no task uses T3. T03 gates T16 without blocking independent T22/T24 work and specifies operator bundle/runner access rather than assuming application Secret access. Integration e2e, final build/push/digests, deployment and later live/public-HTTPS acceptance retain their assigned owners and are separated from code completion. Coverage relations were assessed as partial implementation/scenario obligations, not runtime passes. The DAG is structurally schedulable, but the three interface/state blockers require alignment before implementation of the affected paths.

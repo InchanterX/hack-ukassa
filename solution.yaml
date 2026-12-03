@@ -3,8 +3,8 @@ approach: >-
   Fastify модульный монолит с React/Vite, одной production image для UI/API/MCP
   на 8080, PostgreSQL 17 как источником истины и Redis 7.4 для кеша/лимитов.
   Основание — frozen R01–R36 и обязательные Q1–Q4 sealed revision 5 от
-  2026-12-03T07:13:52.741585Z; snapshot f62efb73711eb1d0364b5139464d9c98ce68da6d
-  содержит только документы. Логическая область S1 устанавливает
+  2026-12-03T07:13:52.741585Z из DECISIONS.md. SPEC/contracts/tasks задают
+  планируемую реализацию. Логическая область S1 устанавливает
   фактический контракт ЮKassa MCP настоящими tools/list и тестовым tools/call
   create_payment до checkout; S2 создаёт основу, операторскую интеграцию и
   нормализованный MCP; S3 реализует виджет, проверенные версии заказа/согласие,
@@ -35,12 +35,9 @@ approach: >-
   deploy-блок выполняет deployment. Публичный HTTPS, Helm install/upgrade
   и полная Live-приёмка обязательны после deployment, но не являются условием
   завершения кода. Ранний реальный MCP probe по Q1 остаётся обязательным до
-  checkout. Этот результат — только исправление двух owned плановых документов,
-  без реализации, реальных ключей или заявленных runtime pass. Действительные
-  downstream расхождения — version-only guard, ack без typed outcome,
-  response token writeOnly и неявная универсальная policy; delivery/tiers
-  уже исправлены. Временные authoring-ограничения не превращаются в постоянные
-  требования продукта.
+  checkout. Logical-order guard, typed fulfillment outcome, доступность
+  response token, policy текущего запроса и порядок поставки закреплены
+  в SPEC/contracts и критериях tasks.yaml.
 
 components:
   - >-
@@ -317,7 +314,7 @@ components:
 risks:
   - >-
     Фактические MCP guarantees/correlation/idempotency/status/refunds/callback
-    verification/payment expiry ещё не проверены. S1 обязан получить реальный
+    verification/payment expiry ещё не проверены, T03/R04 открыт. S1 обязан получить реальный
     tools/list и тестовый create_payment до checkout; недостаточный контракт
     блокирует checkout с описанием нужного изменения MCP, без direct API/mock
     замены и без остановки независимых работ. Missing operator evidence/access
@@ -373,31 +370,3 @@ risks:
     объём. Срок финансовой очистки 0 и независимые сроки сессии/переписки не
     допускают потери денег/outbox; недоступный Redis limiter закрывает новые
     ограничиваемые действия, не останавливая durable financial workers.
-  - >-
-    Актуальный residual handoff вне owned paths: state.md partial unique index,
-    payment-mcp.md и T16 ещё ограничивают attempt версией. Нужны logical-order
-    guard/constraint, current/paid IDs, lock order/intents/fencing и сценарий
-    A unknown → B → late success A в SPEC/state/payment/browser/store schemas,
-    T04/T12/T16/T17/T21/coverage. SPEC Product/state/T15 ещё смешивают payment
-    ack и исполнение; BusinessAck в store-tools.schema.json не содержит typed
-    fulfillment_outcome, store-mcp.md полагается на order_status. Перенести
-    единую таблицу outcome в schemas/mapping/state и T15/T17/T19/T21/coverage.
-    MachineCredential.token в browser-api.yaml ещё writeOnly: убрать только
-    у response token, сохранить у OperatorLogin.password; согласовать
-    issuance/standard HTTP MCP/expiry/revoke в store-mcp, T05/T10/T21/coverage R09.
-    SPEC Product/ui-agent/T12/T13/T19/T21/coverage должны явно закрепить
-    универсальную policy и второй fixture R12. SPEC Alignment handoff пока
-    пропускает эти реальные противоречия и требует обновления владельцем.
-  - >-
-    Delivery boundaries и tiers уже исправлены в SPEC/contracts/tasks:
-    T03 имеет operator bundle/runner механизм, T24 независим от R04;
-    финальные build/push/digests принадлежат pipeline build, rollout — deploy,
-    публичная/Live приёмка позднее. Повторных поручений исправлять это нет.
-    Brief уже содержит шесть корректировок. Это документное согласование,
-    не готовый код или runtime pass. Ранний достаточный MCP bundle либо
-    авторизованный runner с тестовым профилем/сетью/scoped credentials пока
-    не представлены: R04 blocked до checkout. Прочие внешние evidence остаются
-    not_verified на своих этапах. Повтор одного дефекта в review-parts
-    учитывается один раз; отсутствие чужих частей review или runtime-приёмки
-    при планировании не создаёт требований. PLAN/solution не объявляют весь
-    репозиторий согласованным, не добавляют gates и не сокращают scope.
