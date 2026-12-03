@@ -57,6 +57,8 @@ describe('bounded network boundary (actual local sockets)', () => {
     const origin = await listen((req, res) => { effects++; if (req.url === '/compressed') res.setHeader('content-encoding', 'gzip'); res.end('x'.repeat(1025)); });
     const http = new BoundedHttp(policy(origin));
     await expect(http.request(origin, 'POST', {}, 'x'.repeat(1025))).rejects.toMatchObject({ code: 'limit_exceeded' });
+    await expect(http.request(origin + '/' + 'x'.repeat(1024), 'GET', {})).rejects.toMatchObject({ code: 'limit_exceeded' });
+    await expect(http.request(origin, 'GET', { 'x-mapped-header': 'x'.repeat(1024) })).rejects.toMatchObject({ code: 'limit_exceeded' });
     expect(effects).toBe(0);
     await expect(http.request(origin, 'GET', {})).rejects.toMatchObject({ code: 'limit_exceeded' });
     await expect(http.request(origin + '/compressed', 'GET', {})).rejects.toMatchObject({ code: 'upstream_invalid' });
