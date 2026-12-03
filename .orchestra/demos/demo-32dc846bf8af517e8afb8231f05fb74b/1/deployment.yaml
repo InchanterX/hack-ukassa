@@ -46,6 +46,8 @@ spec:
             cpu: 500m
             memory: 512Mi
         env:
+        - name: PUBLIC_ORIGIN
+          value: https://
         - name: INTEGRATOR_API_KEY
           valueFrom:
             secretKeyRef:
