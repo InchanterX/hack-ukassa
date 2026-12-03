@@ -88,6 +88,14 @@ describe('bounded network boundary (actual local sockets)', () => {
     expect(received).toHaveLength(4);
     expect(received.every((h: any) => h.authorization === undefined && h.cookie === undefined)).toBe(true);
   });
+  it('rejects encoded separator/traversal substitution beneath a source path allowlist before effects', async () => {
+    const received: string[] = [];
+    const origin = await listen((req, res) => { received.push(req.url!); res.end('{}'); });
+    const p = policy(origin); p.allowlist = p.allowlist.map(entry => ({ ...entry, pathPrefix: '/docs' }));
+    const source = new SourceFetcher(new BoundedHttp(p));
+    for (const path of ['/docs/%2e%2e%2fadmin', '/docs/%252e%252e%252fadmin', '/docs/a%5c..%5cadmin']) await expect(source.fetch(origin + path, 'docs')).rejects.toMatchObject({ code: 'destination_denied' });
+    expect(received).toEqual([]);
+  });
   it.each(['http://store.test.evil/', 'http://user:password@store.test/', 'http://store.test/#x', 'file:///etc/passwd', 'http://metadata.google.internal/'])('rejects unsafe/substituted URLs %s without DNS', async target => {
     const resolve = vi.fn(async () => [{ address: '8.8.8.8', family: 4 }]);
     await expect(new BoundedHttp(policy('http://store.test'), resolve).request(target, 'GET', {})).rejects.toMatchObject({ code: 'destination_denied' });

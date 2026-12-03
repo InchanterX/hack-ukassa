@@ -50,6 +50,7 @@ function allowedUrl(raw: string, policy: NetworkPolicy): { url: URL; internal: b
   let url: URL;
   try { url = new URL(raw); } catch { throw failure(); }
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.hash || /[\\\u0000-\u0020]/.test(raw)) throw failure();
+  if (/%(?:2f|5c|25)/i.test(url.pathname)) throw failure();
   if (/^(metadata|metadata\.google\.internal|instance-data)(\.|$)/i.test(url.hostname)) throw failure();
   const entry = policy.allowlist.find(e => {
     const prefix = e.pathPrefix ?? '/';
