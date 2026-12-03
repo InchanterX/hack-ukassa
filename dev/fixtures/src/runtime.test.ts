@@ -146,6 +146,7 @@ for (const role of ['store-a', 'store-b']) {
 }
 it('synthetic model supports both changed intents, structured output, tool calling and scripted generation', async () => {
   const f = await fixture('model');
+  await f.control('seed', { scenario_id: 'pizza-pickup' });
   const seed = await f.get('/__fixtures/seed');
   for (const scenario of seed.scenarios) {
     const request = { model: 'synthetic', messages: [{ role: 'user', content: scenario.request }], response_format: { type: 'json_object' } };
