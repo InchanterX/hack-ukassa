@@ -18,7 +18,7 @@ JSON decoding uses Node's parser plus a duplicate-key scan. YAML OpenAPI decodin
 loads the existing pinned `yaml` package only when needed. That package is currently
 a root development dependency; installations that prune development dependencies
 must retain/promote that pin to support YAML sources, or provide OpenAPI as JSON.
-Missing YAML decoding fails before HTTP and does not prevent JSON module startup.
+YAML aliases are disabled. Missing YAML decoding fails before HTTP and does not prevent JSON module startup.
 Manifest changes belong to the scaffold owner and are outside this task.
 
 ## Trusted evidence, untrusted plans
