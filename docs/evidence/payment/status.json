@@ -1,6 +1,6 @@
 {
   "task": "T03",
-  "recordedAt": "2026-12-03T21:11:10Z",
+  "recordedAt": "2026-12-03T21:15:32Z",
   "implementationRevision": "ba8f2edb7a29074306972c4dc10649c62debde0c",
   "status": "open",
   "requirement": "R04",
@@ -37,5 +37,13 @@
   "liveGuarantees": "not_verified",
   "localTestsAreLiveEvidence": false,
   "runbook": "scripts/payment-probe/README.md",
-  "mapping": "docs/contracts/payment-observed.md"
+  "mapping": "docs/contracts/payment-observed.md",
+  "localChecks": {
+    "validate": "pass",
+    "component": "pass",
+    "componentTests": 63,
+    "ownedPaymentTests": 44,
+    "environment": "configured pinned Node24 check image; unique temporary dependency volume for final retry",
+    "details": "docs/evidence/payment/local-checks.md"
+  }
 }
