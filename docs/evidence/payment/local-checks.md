@@ -1,59 +1,53 @@
 # Local payment boundary checks — not real MCP evidence
 
-Recorded 2026-12-03. Implementation revision:
-`ba8f2edb7a29074306972c4dc10649c62debde0c`.
+Recorded 2026-12-03. Current implementation revision:
+`909db8578320c25857b646d11920f981becedfa1`.
 These checks validate local code and deliberate fake seams. No real provider
 bundle/endpoint/runner/profile/credential mount was supplied and no external
 payment was attempted. T03 remains open, T16 blocked and R04 a blocker.
 
+The continuation adds regressions for embedded JSON redaction and protocol
+completeness. Tests were added with/after implementation; no preimplementation
+behavioral RED is claimed. They detect these faults and forbidden effects:
+
+- A known credential embedded in an ID/key/Money field inside MCP text JSON
+  must abort capture, rather than silently rewriting correlation evidence.
+  Ordinary token redaction still preserves unrelated identity and exact Money.
+- Discovery must form one connected chain starting without a cursor and ending
+  without nextCursor. Missing/skipped/repeated/empty cursors, duplicate tools,
+  disconnected terminal pages and calls before discovery finishes are rejected.
+- SDK discovery must match HTTP cursor requests and successful HTTP responses.
+  Successful tool calls require the MCP content envelope and an HTTP success
+  response; an errored read cannot serve as recovered financial proof.
+- A response-loss fault from another call cannot establish recovery of the
+  unknown create. Intact recomputed hashes/receipts do not bypass these checks.
+- Existing provider/validation tests retain no-network behavior, no forged
+  verified snapshots, exact Money/IDs/correlation/expiry/destinations and no
+  failed_to_create inference from missing/incomplete evidence.
+
+Current verification uses the repository's pinned Node 24.11.1 image through
+Compose. A temporary COMPOSE_FILE override changes only the dependency volume
+name to a unique task-owned volume, avoiding other tasks' npm ci. Source is
+streamed exactly as in the configured check dispatcher. No repository
+manifest/configuration, shared dependency volume or shared network is changed.
+
 | Executed command | Scope | Actual outcome |
 | --- | --- | --- |
-| `npx vitest run server/src/modules/payment-provider` | Focused provider/evidence regressions, host Node 22 | PASS: 2 files, 44 tests. Authoritative supported-runtime result is below. |
-| `npx tsc -p server/tsconfig.json --noEmit` | Server types | PASS. |
-| `node --check scripts/payment-probe/<file>.mjs` for probe, runner, bundle, seal, redact, ingest | Script syntax | PASS for all six entrypoints/helpers. |
-| `sh scripts/checks/run.sh validate` | Configured pinned Node 24.11.1 check image; all workspaces build/typecheck and schema compilation | PASS, exit 0. First run passed on `0280e3b`; final implementation rerun passed with isolated dependency-volume override. |
-| `sh scripts/checks/run.sh component` | Same configured Node 24 check environment, repository component suite | PASS, exit 0: 10 files, 63 tests, including 44 owned payment tests. Final Vitest start 2026-12-03T21:13:47Z, duration 24.51s. |
-| `node scripts/payment-probe/ingest.mjs /run/payment/not-provided /run/payment/no-receipt.json` | Explicit missing-access path | Expected exit 2 with sanitized missing-artifact diagnostic and no checkout capability. |
-| `node scripts/payment-probe/probe.mjs` | Missing explicit runner profile/mount | Expected exit 2; no network or no-effect claim. |
+| `npx vitest run server/src/modules/payment-provider` after `npm ci` in the configured check service | Focused provider/evidence regressions, pinned Node 24 | PASS, exit 0: 2 files, 60 tests (34 evidence, 26 provider). Start 21:22:25 UTC; duration 2.34s. |
+| `sh scripts/checks/run.sh validate` with temporary volume-only COMPOSE_FILE override | All workspaces build/typecheck and schema compilation | PASS, exit 0. |
+| `sh scripts/checks/run.sh component` with the same volume-only override | Full configured component suite, pinned Node 24 | PASS, exit 0: 10 files, 79 tests, including 60 payment tests. Start 21:24:35 UTC; duration 23.29s. |
+| `node --check scripts/payment-probe/<file>.mjs` for probe, runner, bundle, seal, redact, ingest | Host Node 22 script syntax only | PASS for all six files. |
+| Direct Node assert regression for plain/embedded secret overlap and unchanged identity/Money | Redaction helper only | PASS. Supported-runtime coverage is included in focused/component checks. |
+| `node scripts/payment-probe/ingest.mjs /run/payment/not-provided /run/payment/no-receipt.json` | Explicit missing-access path | Expected exit 2 with sanitized diagnostic and no checkout capability. |
 | `git diff --check` | Patch whitespace | PASS. |
 
-Tests were added with/after implementation; no preimplementation behavioral RED
-is claimed. They exercise these faults and forbidden effects:
-
-- Money precision/coercion/overflow/unknown currency; changed persisted arguments;
-  mismatched correlation/provider IDs/Money/status; invalid expiry calendar;
-  unsafe payment schemes/hosts/userinfo/ports; no raw sensitive validation errors.
-- Missing evidence yields no create network effect, no verified callback snapshot,
-  no complete refund result and no `failed_to_create` inference. Registering the
-  unavailable provider preserves independent application liveness.
-- Redaction covers credentials/cookies/signatures/token fields, embedded JSON and
-  sensitive URLs while preserving IDs/keys/Money/status; repeated redaction is
-  stable and known-secret overlap with correlation fails.
-- Bundle integrity, receipt mismatch, direct-API/fixture-origin profiles,
-  missing properties, unsafe paths/symlinks and unmanifested attachments fail.
-  Recomputed hashes cannot conceal contradictory referenced values, a second
-  effect, different-key “conflict”, mismatched wire input or accepted fake callback.
-- Probe canonical binding rejects changed same-key input before the fake network.
-  The fetch boundary records response discard, blocks an implicit second tool
-  POST, rejects uninspectable POST bodies/target escapes and forces redirect refusal.
-- Even structurally complete synthetic unit input returns only
-  `complete_for_mapping_review`, `checkout:false`; it is never live evidence.
-
-Environment failures and limits are separate from behavioral outcomes. Initial
-host `npm ci --ignore-scripts` failed EBADENGINE because host Node is 22 and the
-repository requires 24. Local dependencies were installed using the command-only
-`--engine-strict=false` override; no npm config/manifest was changed. Supported
-runtime verification used the repository's pinned check image.
-
-After an initial passing validate/component run (61 tests before the last two
-regressions), a final repeat stopped during shared-volume `npm ci` with
-`ENOTEMPTY` for `/workspace/node_modules/@types/lodash` (exit 217), before tests.
-The successful final retry used the unchanged check dispatch with a temporary
-`COMPOSE_FILE` override changing only `volumes.check_node_modules.name` to a
-unique task-owned volume. It ran validate then component serially and cleaned up
-that volume and temporary override. Shared dependencies/resources were not removed.
-Existing Compose network/volume-label warnings and Fastify's logging-option
-deprecation were emitted; final commands exited 0.
+Prior implementation verification at `ba8f2ed` passed configured validate and
+component (63 total tests, 44 payment tests). That run encountered a shared-volume
+npm ci ENOTEMPTY setup failure; it passed using an isolated volume. The current
+run uses isolation from the start. Historical details remain in Git at `c17b0b7`.
+Compose emits pre-existing network/volume-label warnings; those shared resources
+are left untouched. Focused tests also emit Fastify's existing logging-option
+deprecation. Neither is evidence about payment behavior.
 
 No local pass establishes actual MCP correlation/idempotency/recovery, upstream
 retry behavior, status/refund authentication, callback authenticity or payment
