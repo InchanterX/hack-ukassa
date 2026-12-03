@@ -38,6 +38,25 @@ it('redacts credentials, cookies, embedded JSON and sensitive URLs while preserv
   expect(() => assertRedacted(raw)).toThrow();
   expect(() => redact({ correlation: 'contains-private-value' }, ['private-value'])).toThrow('secret overlaps');
 });
+it('fails rather than rewriting a known secret embedded in JSON IDs, keys or Money', () => {
+  for (const value of [
+    { provider_payment_id: 'payment-private-value' },
+    { idempotency_key: 'key-private-value' },
+    { correlation: ['attempt-private-value'] },
+    { money: { minor: '120000', currency: 'RUB' } },
+  ]) {
+    const secrets = ['private-value', '120000'];
+    expect(() => redact(value, secrets)).toThrow('secret overlaps');
+    expect(() => redact({ content: [{ type: 'text', text: JSON.stringify(value) }] }, secrets)).toThrow('secret overlaps');
+  }
+  const safe = redact({ content: [{ type: 'text', text: JSON.stringify({
+    id: 'payment-1', token: 'private-value', money: { minor: '120000', currency: 'RUB' },
+  }) }] }, ['private-value']);
+  expect(JSON.parse(safe.content[0].text)).toEqual({
+    id: 'payment-1', token: '[REDACTED]', money: { minor: '120000', currency: 'RUB' },
+  });
+  expect(() => assertRedacted(safe)).not.toThrow();
+});
 it('intact checksums do not prove live provenance or complete guarantees', async () => {
   const { path, receipt } = await capture();
   const result = await inspectBundle(path, receipt);
