@@ -88,7 +88,8 @@ constraints:
     кодовых задач S4/S5. Ранняя реальная Q1/R04 prerequisite остаётся исключением.
   - >-
     Реальные секреты, кластерный bootstrap, доступ к registry, DNS и публичный TLS
-    предоставляет оператор; ручная публикация OCI от оператора не требуется. Приложение не устанавливает отдельный Loki и не
+    предоставляет оператор; ручная публикация OCI от оператора не требуется.
+    Приложение не устанавливает отдельный Loki и не
     создаёт возвраты по команде покупательского агента.
 
 requirements:
@@ -499,8 +500,11 @@ requirements:
         guard. Правки/кандидат B не сбрасывают attempt, key, paid_version или барьер;
         reprepare не изменяет и не освобождает резерв A при неопределённом/успешном
         платеже. При таком конфликте операция отклоняется до изменяющего HTTP-вызова.
-        Любой поздний результат применяется к своему intent/version с проверкой
-        revision/fencing.
+        Под тем же lock сохраняется mutating reprepare intent; begin отклоняется до
+        его завершения, если он затрагивает проверяемую версию/резерв. Порядок locks
+        общий: logical order, затем attempt/дочерние записи. Связь версии с logical
+        order проверяется; любой поздний результат применяется к своему intent/version
+        с проверкой revision/fencing.
       - >-
         Begin после get_order повторно проверяет под logical-order lock владельца, текущую
         подтверждённую версию, fingerprint, резерв и отсутствие барьера; commit attempt
@@ -515,8 +519,10 @@ requirements:
         создания. Повторная попытка допустима только после достоверного
         canceled/failed_to_create и полной проверки версии/согласия/резерва.
       - >-
-        Наблюдаемый сценарий: A send/lost reply → edit/reprepare/confirm B (либо
-        state_conflict на защищённой мутации) → begin B отклонён → late success A.
+        Наблюдаемый сценарий: A send/lost reply → edit и confirm B → begin B
+        отклонён → late success A. Сценарий сохраняет B/current_version=B, чтобы
+        проверить settlement A; отдельно reprepare, затрагивающий резерв A,
+        получает state_conflict до сети.
         Оплаченной остаётся A, событие и резерв связаны с A; B не получает paid. Повторы,
         две вкладки, replicas, restart и гонка begin/edit/settlement дают один provider
         payment и не обходят logical-order constraint.
@@ -861,7 +867,9 @@ assumptions:
   - >-
     Это новый проект. Default стек — TypeScript/Node.js 24 LTS, Fastify,
     React/Vite, PostgreSQL 17 и Redis 7.4. Точные совместимые patch versions,
-    lockfile и image digests фиксируются при реализации, не выдумываются сейчас.
+    lockfile и immutable upstream refs фиксируются при реализации. App/fixtures
+    используют local source-revision refs до pipeline build; реальные registry
+    digests выдаёт build, значения не выдумываются.
   - >-
     На одну Helm-установку приходится один магазин. Для приёмки A/B используются
     отдельные конфигурации одного chart/image; store ID присутствует в данных
