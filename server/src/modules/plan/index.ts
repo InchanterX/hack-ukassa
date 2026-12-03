@@ -246,3 +246,6 @@ export function validateEventAck(event: { event_id: string; type: 'payment.succe
   const validator = ackValidators[event.type === 'payment.succeeded' ? 'BusinessAck' : 'RefundAck'];
   return validator(ack) === true && (ack as { event_id: string }).event_id === event.event_id;
 }
+
+/** Pure service module; integration/executor call the named exports. No public routes. */
+export default { name: 'plan', async register() {} };
