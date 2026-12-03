@@ -118,10 +118,20 @@ export async function inspectBundle(directory, receipt) {
   const lookup = ref => {
     const event = trace.find(candidate => candidate.id === ref?.eventId);
     if (!event || typeof ref?.pointer !== 'string' || !ref.pointer.startsWith('/')) return undefined;
-    let value = event;
-    for (const segment of ref.pointer.slice(1).split('/')) {
-      const key = segment.replace(/~1/g, '/').replace(/~0/g, '~');
-      value = value && typeof value === 'object' && Object.hasOwn(value, key) ? value[key] : undefined;
+    const at = (source, path) => {
+      if (path === '') return source;
+      if (typeof path !== 'string' || !path.startsWith('/')) return undefined;
+      return path.slice(1).split('/').reduce((value, segment) => {
+        const key = segment.replace(/~1/g, '/').replace(/~0/g, '~');
+        return value && typeof value === 'object' && Object.hasOwn(value, key) ? value[key] : undefined;
+      }, source);
+    };
+    let value = at(event, ref.pointer);
+    // Explicitly decode an actual MCP text result without inventing a second
+    // SDK event or allowing a detached normalized record to replace its source.
+    if (ref.jsonPointer !== undefined) {
+      if (typeof value !== 'string') return undefined;
+      try { value = at(JSON.parse(value), ref.jsonPointer); } catch { return undefined; }
     }
     return value;
   };
@@ -143,7 +153,7 @@ export async function inspectBundle(directory, receipt) {
     'lost-response': ['lostOutcome', 'recoveredKey', 'recoveredCorrelation', 'recoveredProviderId', 'effectsBefore', 'effectsAfter'],
     'retry-boundaries': ['proxyPolicyRef'],
     status: ['providerPaymentId', 'correlation', 'money', 'status', 'authentication'],
-    refunds: ['partialRefundId', 'fullRefundId', 'partialMoney', 'fullMoney', 'status', 'completeness', 'pagination', 'missedNotificationRecovery', 'authentication'],
+    refunds: ['partialRefundId', 'fullRefundId', 'partialPaymentId', 'fullPaymentId', 'partialMoney', 'fullMoney', 'partialStatus', 'fullStatus', 'completeness', 'pagination', 'missedNotificationRecovery', 'authentication'],
     'callback-authenticity': ['genuineOutcome', 'fakeOutcome', 'mismatchedOutcome', 'authentication'],
     'payment-expiry': ['paymentExpiresAt', 'reservationExpiresAt'],
   };
@@ -177,8 +187,22 @@ export async function inspectBundle(directory, receipt) {
   require(roles['retry-boundaries'].proxyPolicyRef === manifest.transport?.proxyPolicyRef, 'proxy retry policy mismatch');
   const status = roles.status;
   require(status.providerPaymentId === c.providerPaymentId && status.correlation === c.correlation && status.money?.minor === c.money?.minor && status.money?.currency === c.money?.currency && text(status.status) && text(status.authentication), 'authenticated status correlation/Money missing');
+  const mapping = files['mapping.json'];
   const refund = roles.refunds;
   require(text(refund.partialRefundId) && text(refund.fullRefundId) && refund.partialRefundId !== refund.fullRefundId && validMoney(refund.partialMoney) && validMoney(refund.fullMoney) && refund.partialMoney.currency === c.money?.currency && refund.fullMoney.currency === c.money?.currency && refund.completeness === true && text(refund.pagination) && text(refund.missedNotificationRecovery) && text(refund.authentication), 'incomplete authenticated refund scan');
+  require(refund.partialPaymentId === c.providerPaymentId && refund.fullPaymentId === c.providerPaymentId && text(refund.partialStatus) && text(refund.fullStatus), 'refund payment linkage/status missing');
+  // An operator summary can supplement authentication/pagination observations,
+  // but cannot substitute for the actual MCP refund read and its linked records.
+  // Both refunds may occur in one result or in separate pages of the mapped tool.
+  for (const prefix of ['partial', 'full']) {
+    const refs = observations?.refunds?.refs ?? [];
+    const recordRoles = [prefix + 'RefundId', prefix + 'PaymentId', prefix + 'Money', prefix + 'Status'];
+    const recordRefs = recordRoles.map(role => refs.filter(ref => ref.role === role));
+    const recordCall = trace.find(event => event.id === recordRefs[0][0]?.eventId);
+    require(recordRefs.every(matches => matches.length === 1 && matches[0].eventId === recordCall?.id && typeof matches[0].pointer === 'string' && matches[0].pointer.startsWith('/result/')) &&
+      recordCall?.layer === 'sdk' && recordCall.method === 'tools/call' && successfulToolResult(recordCall) &&
+      recordCall.params?.name === mapping?.refunds?.tool && recordCall.params?.name !== 'create_payment', 'refund records require a successful mapped MCP read: ' + prefix);
+  }
   const callback = roles['callback-authenticity'];
   require(['verified', 'wakeup'].includes(callback.genuineOutcome) && ['rejected', 'wakeup'].includes(callback.fakeOutcome) && ['rejected', 'wakeup'].includes(callback.mismatchedOutcome) && text(callback.authentication), 'unsafe/unproven notification verification');
   const expiry = roles['payment-expiry'];
@@ -188,7 +212,6 @@ export async function inspectBundle(directory, receipt) {
   require(date(expiry.paymentExpiresAt) && date(expiry.reservationExpiresAt) && paymentRef && reservationRef && (paymentRef.eventId !== reservationRef.eventId || paymentRef.pointer !== reservationRef.pointer), 'payment expiry not observed separately from reservation');
   // Deliberately separate machine-checkable completeness from interpretation.
   // One payment screenshot, booleans or normalized claims cannot prove behavior.
-  const mapping = files['mapping.json'];
   for (const method of ['create', 'reconcile', 'refunds', 'verifyNotification']) {
     const item = mapping?.[method];
     require(text(item?.tool) && lists.some(list => list.result.tools.some(tool => tool.name === item.tool)) &&
