@@ -1,3 +1,6 @@
+# Maps requirements to implementation/scenario obligations, not runtime pass.
+# T24 prepares reports and later acceptance; SPEC.md#Coverage and evidence ownership
+# assigns integration/build/deploy/Live evidence. R04 remains mandatory before T16.
 coverage:
   R01:
   - T01
@@ -26,6 +29,7 @@ coverage:
   - T07
   - T09
   - T11
+  - T24
   R07:
   - T06
   - T08
@@ -44,6 +48,7 @@ coverage:
   R11:
   - T07
   - T13
+  - T24
   R12:
   - T12
   - T13
@@ -99,7 +104,6 @@ coverage:
   - T15
   - T21
   R24:
-  - T03
   - T16
   - T14
   - T24
@@ -114,6 +118,7 @@ coverage:
   - T18
   - T14
   - T21
+  - T24
   R27:
   - T12
   - T17
@@ -149,6 +154,7 @@ coverage:
   - T02
   - T22
   - T23
+  - T24
   R35:
   - T20
   - T24

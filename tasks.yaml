@@ -38,6 +38,13 @@ defaults:
 tasks:
 - id: T01
   title: 'S4: locked workspace, typed module seams and application scaffold'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S4
   tier: T2
   depends_on: []
@@ -86,6 +93,13 @@ tasks:
   - DECISIONS.md
 - id: T02
   title: 'S4: scaffold every image, Helm artifact and reproducible Compose interface'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S4
   tier: T2
   depends_on:
@@ -114,6 +128,10 @@ tasks:
   - Scaffold присутствует для deploy/images.yaml, chart-generated deploy/base и demo overlay, scripts/render-deploy.sh
     и names/keys-only deploy/secrets.yaml. Каждый Dockerfile/image/manifest имеет дальнейшую S5 проверку T22/T23;
     secrets values/data/stringData отсутствуют.
+  - Inventory различает immutable upstream refs и локальные app/fixtures source-revision refs с build context/Dockerfile;
+    release digest pending build. Renderer принимает release image ref явным input. Финальные build/push/registry
+    digests и поставочные manifests выдаёт штатный build-блок, deployment — deploy; ручная OCI публикация оператором
+    не требуется.
   - App8080/Service80→8080/HTTPS443, PG5432/Redis6379 internal, PG PVC10Gi Retain/keep, probe thresholds/resources
     из deployment.md и advisory-locked migration lifecycle заданы; unsupported mode enum отвергается schema.
   - scripts/checks/run.sh validate|component реально запускает pinned container checks с host только Docker/Compose.
@@ -123,6 +141,7 @@ tasks:
     возвращает nonzero при отсутствии каталога/тестов/lockfile. Реальные tests/e2e здесь не пишутся и не запускаются.
   estimate_min: 150
   context_refs:
+  - SPEC.md#Delivery boundaries
   - SPEC.md#Architecture
   - SPEC.md#Packaging
   - SPEC.md#Verification
@@ -133,8 +152,15 @@ tasks:
   - DECISIONS.md
 - id: T03
   title: 'S5: prove the real payment MCP contract and bind the provider adapter'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T1
   depends_on:
   - T02
   owned_files:
@@ -143,8 +169,14 @@ tasks:
   - docs/contracts/payment-observed.md
   - docs/evidence/payment/**
   acceptance_criteria:
-  - До checkout выполнены реальные tools/list и tools/call create_payment тестового MCP ЮKassa; redacted schema/input/result/profile/transport+SDK
-    versions сохранены без tokens/cookies. Прямой API и fixture не используются как замена.
+  - Подготовлены probe и ingestion/validation операторского evidence bundle. Оператор либо запускает probe у себя
+    и передаёт redacted bundle штатным Orchestra attachment/artifact, либо предоставляет авторизованный runner с
+    сетевым доступом и scoped secret injection/file mount. Musician не предполагает доступ к Kubernetes Secret приложения.
+    Механизм и недостающий доступ явно описаны по contracts/payment-mcp.md.
+  - До checkout проверены реальные tools/list и tools/call create_payment тестового MCP ЮKassa из операторского
+    bundle либо разрешённого runner; manifest SHA-256/time/source/probe/transport+SDK/profile и redacted schema/input/result/трассы
+    сохранены. Происхождение проверено отдельно от checksum; устойчивые связи attempt/key/provider ID и точные Money/status
+    сохранены, tokens/cookies/чувствительные URL удалены. Direct API и fixture не заменяют реальный MCP.
   - Наблюдаемыми повтором/потерей ответа доказаны correlation, idempotency, transport retry boundaries и recovery
     без второго платежа; adapter отклоняет тот же key с иными args до сети, actual provider behavior описан отдельно.
     Проверены authenticated status, refund discovery, callback verification и отдельный payment expiry.
@@ -154,11 +186,13 @@ tasks:
   - Provider adapter проверяет IDs/Money/currency/correlation и HTTPS payment URL; secrets не логируются, create
     retries только по доказанному safe contract. Компонентные проверки неизвестного исхода/неполной выборки не объявляют
     failed_to_create.
-  - Нет доступа или гарантий — записан конкретный blocker и необходимое изменение MCP, задача остаётся blocked/not_verified
-    и не принимается успешной prerequisite T16. Независимые задачи продолжаются без нового approval gate или смены
-    платёжного пути.
+  - Нет bundle/runner/access — указан конкретный отсутствующий доступ/артефакт; нет достаточных гарантий — blocker
+    с наблюдаемым основанием и необходимым изменением MCP. T03 остаётся незакрытой prerequisite T16, отсутствие
+    доступа не считается pass. Независимые T05–T15/T19/T20/T22 и подготовка отчёта T24 продолжаются без нового approval
+    gate или смены MCP-пути.
   estimate_min: 180
   context_refs:
+  - SPEC.md#Delivery boundaries
   - SPEC.md#Financial invariants
   - SPEC.md#Limits and evidence gaps
   - SPEC.md#Contracts
@@ -168,8 +202,15 @@ tasks:
   - DECISIONS.md
 - id: T04
   title: 'S5: durable SQL schema, exact money and financial constraints'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T1
   depends_on:
   - T02
   owned_files:
@@ -200,8 +241,15 @@ tasks:
   - DECISIONS.md
 - id: T05
   title: 'S5: guest/operator sessions, ownership, Origin and fail-closed limits'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T1
   depends_on:
   - T04
   owned_files:
@@ -234,10 +282,17 @@ tasks:
   - DECISIONS.md
 - id: T06
   title: 'S5: strict declarative plan validation and experiment audit'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T1
   depends_on:
-  - T02
+  - T01
   owned_files:
   - server/src/modules/plan/**
   - docs/evidence/experiment/**
@@ -264,8 +319,15 @@ tasks:
   - DECISIONS.md
 - id: T07
   title: 'S5: configurable model client and durable execution budgets'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T2
+  tier: T1
   depends_on:
   - T05
   owned_files:
@@ -279,10 +341,14 @@ tasks:
     fail-closed.
   - Cancellation/limit прекращают новые tool effects и возвращают понятную reason, уже созданные durable intents
     не теряются. Tool failure не превращается в успех.
-  - Отдельно сохранены redacted Live compatibility для generation и dialogue, synthetic data only. Fixture checks
-    помечены fixture; отсутствие endpoint/access остаётся not_verified и не закрывает Live AC.
+  - 'Code completion: production model adapter, config и offline HTTP/component checks structured output/tool calling/limits/errors
+    проходят; подготовлены воспроизводимые Live-сценарии generation и dialogue с synthetic input/ожидаемыми traces.
+    Live-совместимость отдельно обязательна: операторский runner/evidence channel с configured endpoint/model profile,
+    без предположения о доступе Musician к Secret. Без доступа Live AC not_verified; это не блокирует завершение
+    кода и не разрешает назвать fixture Live pass.'
   estimate_min: 120
   context_refs:
+  - SPEC.md#Delivery boundaries
   - SPEC.md#Configuration
   - SPEC.md#Security
   - SPEC.md#Verification
@@ -293,10 +359,16 @@ tasks:
   - DECISIONS.md
 - id: T08
   title: 'S5: bounded HTTP execution and durable multi-step idempotency'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T1
   depends_on:
-  - T04
   - T05
   - T06
   owned_files:
@@ -324,9 +396,16 @@ tasks:
   - requirements.yaml
   - DECISIONS.md
 - id: T09
-  title: 'S5: Live candidates, protected reports, exact activation and capability drift'
+  title: 'S5: model-generated candidates, protected reports, exact activation and capability drift'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T1
   depends_on:
   - T07
   - T08
@@ -335,18 +414,22 @@ tasks:
   - docs/evidence/integration/**
   acceptance_criteria:
   - Operator routes sources/generate/edit/report/reject/activate требуют operator session и Origin на mutations.
-    Live generation A/B использует разные OpenAPI/docs и configured model, возвращает data DSL, не фиксированный
-    fixture plan.
+    Production generation вызывает configured model по разным OpenAPI/docs A/B и возвращает data DSL; статический
+    fixture plan не является продуктовым fallback. Offline component/protocol checks проверяют запросы/ответы адаптера
+    на synthetic fixtures.
   - Edit/generate создают candidate со spec checksum/API version/canonical digest и понятным field/route/step/warnings/unsupported
     report; active не меняется до explicit activation.
   - Activation exact version ID+OpenAPI hash+plan digest и актуальная validation/source revision проверены transactionally;
     stale/mismatch отказ, reject сохраняет прежний active. Старые orders сохраняют version reference.
   - Spec checksum/response drift приостанавливает только affected capability и transitive dependencies; checkout-only
     fault оставляет здоровые search/chat. Новая версия требует повторной валидации/подтверждения.
-  - Redacted Live A/B generation/activation tuple и отказ кандидата записаны отдельно от fixture checks. Missing
-    model/access не объявляется pass; компонентные проверки guest/stale/reject/drift проходят.
+  - Code completion подтверждают component проверки guest/stale/reject/drift и подготовленные Live A/B generation/edit/reject/activation
+    сценарии с ожидаемыми model/protocol traces и tuple. Реальные Live generation/activation evidence обязательны
+    позднее через операторский runner/bundle. Нет model/access — not_verified только для Live AC, код может завершиться;
+    Secret приложения Musician не предполагается доступным.
   estimate_min: 150
   context_refs:
+  - SPEC.md#Delivery boundaries
   - SPEC.md#Security
   - SPEC.md#Contracts
   - SPEC.md#Verification
@@ -357,8 +440,15 @@ tasks:
   - DECISIONS.md
 - id: T10
   title: 'S5: five normalized store tools over standard authenticated HTTP MCP'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T1
   depends_on:
   - T09
   owned_files:
@@ -393,11 +483,17 @@ tasks:
   - DECISIONS.md
 - id: T11
   title: 'S5: operator login, candidate review, activation and payment review UI'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
   tier: T2
   depends_on:
   - T09
-  - T05
   owned_files:
   - web/src/operator/**
   acceptance_criteria:
@@ -421,12 +517,17 @@ tasks:
   - DECISIONS.md
 - id: T12
   title: 'S5: verified carts, immutable order versions, consent and reserve guards'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T1
   depends_on:
   - T10
-  - T05
-  - T04
   owned_files:
   - server/src/modules/orders/**
   acceptance_criteria:
@@ -459,11 +560,16 @@ tasks:
   - DECISIONS.md
 - id: T13
   title: 'S5: bounded shopping dialogue with grounded tool outcomes'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
   tier: T2
   depends_on:
-  - T07
-  - T10
   - T12
   owned_files:
   - server/src/modules/agent/**
@@ -475,12 +581,14 @@ tasks:
   - «Купи» только prepare; однозначное отдельное согласие связывается с текущей картой через orders policy. Ambiguous
     answer/stale/decline не создают payment. Успех сообщается только после tool success.
   - Все input/context/steps/deadline/tokens/cost/rate limits применены сервером, exceeded limit останавливает новые
-    действия с понятной reason; component checks tool failure/injection/limit/budget flow проходят. Live dialogue
-    evidence отделено от stub.
+    действия с понятной reason; component checks tool failure/injection/limit/budget flow проходят. Production dialogue
+    использует configured model, Live-сценарий подготовлен; Live dialogue evidence принимается отдельно через операторский
+    runner/bundle, отсутствие доступа не блокирует код и не даёт fixture статус Live pass.
   - Messages сохраняют server-generated product_view из normalized product schemas для cards/comparison, а не HTML/JSON
     из model prose; state reload возвращает эти display snapshots без нового store effect.
   estimate_min: 150
   context_refs:
+  - SPEC.md#Delivery boundaries
   - SPEC.md#Product
   - SPEC.md#Configuration
   - SPEC.md#Security
@@ -492,10 +600,16 @@ tasks:
   - DECISIONS.md
 - id: T14
   title: 'S5: responsive widget, conditional product views and server-owned checkout states'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
   tier: T2
   depends_on:
-  - T12
   - T13
   owned_files:
   - web/src/widget/**
@@ -526,11 +640,16 @@ tasks:
   - DECISIONS.md
 - id: T15
   title: 'S5: durable outbox, fenced leases and idempotent store acknowledgment'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T1
   depends_on:
-  - T04
-  - T08
   - T12
   owned_files:
   - server/src/modules/outbox/**
@@ -558,11 +677,17 @@ tasks:
   - DECISIONS.md
 - id: T16
   title: 'S5: consent-gated MCP payment creation and verified atomic settlement'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T1
   depends_on:
   - T03
-  - T12
   - T15
   owned_files:
   - server/src/modules/payments/**
@@ -573,16 +698,20 @@ tasks:
   - Attempt/key/correlation committed в PG до create_payment; unique/row locks дают максимум один created/pending/unknown/succeeded
     attempt на version при tabs/replicas/restart. Повтор возвращает существующую link/state, succeeded запрещает
     новое списание.
-  - Настоящий tools/call create_payment после отдельного consent использует exact saved Money; сохраняет provider
-    ID/correlation/validated HTTPS URL. Lost response/crash становится unknown с durable job, retries только доказанно
-    safe, timeout не failed_to_create.
+  - Production checkout вызывает настоящий tools/call create_payment по проверенному T03 mapping после отдельного
+    consent с exact saved Money; сохраняет provider ID/correlation/validated HTTPS URL. Lost response/crash становится
+    unknown с durable job, retries только доказанно safe, timeout не failed_to_create. Offline protocol checks наблюдают
+    порядок consent→guard→persist→MCP call без подмены production пути.
   - Notification path применяет actual verification contract/при необходимости authenticated status read; чужой
     ID/correlation/Money/currency/status/fake callback и frontend/redirect/model/user не дают succeeded.
   - Verified succeeded+paid_pending_business+outbox фиксируются атомарно под lock даже при store outage. Provider
     terminal retry policy требует доказанного исхода и полной повторной проверки. Meaningful PG race/rollback/unknown/mismatch
-    component checks и redacted actual MCP trace сохранены.
+    component checks проходят. R24 реальный test MCP trace после consent — отдельная обязательная поздняя приёмка,
+    сценарий подготовлен и остаётся not_verified без доступа; ранняя успешная T03 до начала реализации по-прежнему
+    обязательна.
   estimate_min: 180
   context_refs:
+  - SPEC.md#Delivery boundaries
   - SPEC.md#Financial invariants
   - SPEC.md#Security
   - SPEC.md#Limits and evidence gaps
@@ -593,11 +722,17 @@ tasks:
   - DECISIONS.md
 - id: T17
   title: 'S5: payment reconciliation, safe cancellation and late-paid review'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T1
   depends_on:
   - T16
-  - T15
   owned_files:
   - server/src/modules/reconciliation/**
   acceptance_criteria:
@@ -625,12 +760,17 @@ tasks:
   - DECISIONS.md
 - id: T18
   title: 'S5: external refunds, deduplication, sum guards and refund events'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T1
   depends_on:
-  - T16
   - T17
-  - T15
   owned_files:
   - server/src/modules/refunds/**
   acceptance_criteria:
@@ -642,10 +782,13 @@ tasks:
     доставляет магазину и повторяет тот же event_id. Stock partial refund регулирует магазин, backend не списывает/возвращает
     stock сам.
   - Owner API показывает актуальную сумму/статус, чужой refund ID отклоняется. Покупательский refund-create tool/endpoint
-    отсутствует. Component проверки duplicate IDs/concurrent partial sums/missing notification/store outage проходят,
-    Live evidence отдельно от fixtures.
+    отсутствует. Component проверки duplicate IDs/concurrent partial sums/missing notification/store outage проходят
+    по verified provider mapping. Live full/partial external refund/reconciliation сценарии подготовлены для операторского
+    runner/evidence; поздний Live результат остаётся обязательным not_verified без доступа, не блокируя завершение
+    кода после T03.
   estimate_min: 150
   context_refs:
+  - SPEC.md#Delivery boundaries
   - SPEC.md#Financial invariants
   - SPEC.md#Product
   - SPEC.md#Verification
@@ -657,6 +800,13 @@ tasks:
   - DECISIONS.md
 - id: T19
   title: 'S5: deterministic A/B, model and payment fault fixtures'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
   tier: T2
   depends_on:
@@ -694,11 +844,16 @@ tasks:
   - DECISIONS.md
 - id: T20
   title: 'S5: health, safe stdout correlation and graceful worker lifecycle'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
   tier: T2
   depends_on:
-  - T05
-  - T04
   - T15
   owned_files:
   - server/src/platform/runtime/**
@@ -723,12 +878,18 @@ tasks:
   - DECISIONS.md
 - id: T21
   title: 'S5: component-level failure matrix on real PostgreSQL and fixture HTTP/MCP'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T1
   depends_on:
   - T18
   - T19
-  - T13
   - T14
   - T20
   - T11
@@ -740,9 +901,9 @@ tasks:
   - 'Component/DB/protocol сценарии (не tests/e2e) проверяют весь R17–R29 failure matrix: two tabs/replicas, insert-before-I/O,
     lost response/unknown, price до/после consent, stale/decline, expiry, provider mismatch/forged callback, store
     outage/ack loss/lease fencing.'
-  - Process остановлен до/после внешней операции; PG перезапущен с тем же check volume/PVC, Redis flush/outage не
-    меняет attempts/financial IDs/history и не открывает limiter обход. Expired session/dialogue cleanup не останавливают
-    background delivery/reconcile.
+  - Process остановлен до/после внешней операции; PG перезапущен с тем же Compose check volume (кластерный PVC —
+    поздняя приёмка), Redis flush/outage не меняет attempts/financial IDs/history и не открывает limiter обход.
+    Expired session/dialogue cleanup не останавливают background delivery/reconcile.
   - Late payment сохраняется/review при cannot_fulfill, external full/partial refunds/missed notifications/duplicates/concurrent
     cap сверены. DB rows + HTTP/MCP provider/store effect counters показывают одну активную попытку, отсутствие
     второго списания/stock change, successful refunds≤capture.
@@ -765,10 +926,16 @@ tasks:
   - DECISIONS.md
 - id: T22
   title: 'S5: implement and validate independent packaging, inventories and check services'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T2
   depends_on:
-  - T02
   - T19
   - T20
   owned_files:
@@ -793,16 +960,19 @@ tasks:
   - Helm values/schema/templates завершены для config/Secret refs/modes/images/ports/probes/resources/internal+external
     DB/Redis, advisory migration init, PG PVC10Gi Retain/keep. Lint/template проходят A/B и все internal/external
     combinations, invalid mode enum отказ с диагностикой.
-  - deploy/images.yaml учитывает каждый FROM/image app/fixtures/Node build+runtime/PG/Redis/Caddy/Playwright/check
-    tools с реальными immutable versions/digests; каждый image build или role-run проверен. deploy/secrets.yaml
-    только configurable names/keys, refs совпадают, secret values отсутствуют.
+  - 'deploy/images.yaml учитывает каждый FROM/image app/fixtures/Node build+runtime/PG/Redis/Caddy/Playwright/check
+    tools: upstream refs immutable и зафиксированы, app/fixtures имеют build context/Dockerfile/local source-revision
+    refs с release digest pending build. Каждый локально строящийся image build и каждая роль/внешний runtime image
+    run проверены. deploy/secrets.yaml только configurable names/keys, refs совпадают, secret values отсутствуют.'
   - Chart-generated base и demo overlay kustomize/schema проходят, double render zero diff; demo host/TLS/PUBLIC_ORIGIN/resources/storage/test
     MCP profile согласованы, production без fixtures. scripts/checks/run.sh packaging выполняет реальные проверки.
   - Operations описывают Docker/Compose prerequisites, install/upgrade/secrets/retention/recovery/external DB+Redis
-    и cleanup только ukassa-check. Предварительные app digests отмечены; после всех модулей T23 повторно собирает
-    и синхронизирует окончательные digest/inventories/manifests.
+    и cleanup только ukassa-check. T23 повторяет локальные build/run/packaging checks после всех модулей. Штатный
+    build-блок окончательно build/push, выдаёт registry OCI manifest digests и поставочные manifests; deploy выполняет
+    deployment. Локальные refs не выдаются за release, ручная публикация оператором не нужна.
   estimate_min: 180
   context_refs:
+  - SPEC.md#Delivery boundaries
   - SPEC.md#Packaging
   - SPEC.md#Verification
   - SPEC.md#Configuration
@@ -812,9 +982,16 @@ tasks:
   - requirements.yaml
   - DECISIONS.md
 - id: T23
-  title: 'S5: validate final application images and synchronize all deployment derivatives'
+  title: 'S5: verify final source locally and validate deployment derivatives'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T2
   depends_on:
   - T22
   - T21
@@ -834,19 +1011,25 @@ tasks:
   acceptance_criteria:
   - После всех feature-модулей повторно чисто собраны оба Dockerfile, запущены UI/API/MCP/migrations и каждая fixtures
     role; UID/ports/graceful lifecycle/no-secret checks подтверждены на final source revision.
-  - Реальные final app/fixtures digests и pinned upstream refs согласованы в deploy/images.yaml, Compose/chart/base/demo;
-    каждый FROM/image присутствует, latest/floating/fictional digest отсутствуют. A/B используют один app digest/chart.
-    Для app/fixtures используется OCI manifest digest из build/export, не Docker config/image ID; публикацию неизменного
-    OCI artifact выполняет оператор, эта задача push не делает.
+  - На final source revision deploy/images.yaml, Compose/chart/base/demo используют согласованные локальные app/fixtures
+    source-revision refs, build context/Dockerfile и pending release digest; A/B используют один локальный app image/chart.
+    Upstream refs immutable, каждый FROM/image учтён, latest/floating upstream/fictional digest отсутствуют. Docker
+    config/image ID не объявляется OCI release digest.
+  - 'Build handoff задокументирован и проверен на уровне render inputs: финальные build/push и реальные registry
+    OCI manifest digests выдаёт штатный build-блок; тем же renderer он формирует согласованные поставочные inventory/base/demo
+    refs. Deploy использует эти outputs. Published image, ручная OCI публикация оператором, cluster rollout и public
+    HTTPS не являются AC завершения T23.'
   - Helm lint/template internal/external DB+Redis и invalid modes, kustomize base/demo, strict Kubernetes schema,
     double render drift, Secret names/keys refs и no-values audit проходят повторно на final artifacts.
   - PG StatefulSet PVC retention/external workload omission, app8080→Service80→HTTPS443, PG5432/Redis6379 internal,
     configurable probes/resources/init advisory migration и docs/values/schema согласованы. Compose clean build/health/TLS/check
     runner interface nonzero on missing tests подтверждены.
-  - Packaging evidence содержит команды/versions/digests/результаты; registry push и cluster bootstrap не выполняются.
-    Tests/e2e не создаются/не запускаются, фактический e2e exit code подтвердит отдельный интеграционный блок.
+  - Packaging evidence содержит команды/tool versions/source revision/local image refs/результаты всех локальных
+    проверок и явные pending build/deploy/Live пункты. Registry push и cluster bootstrap здесь не выполняются. Tests/e2e
+    не создаются/не запускаются, фактический e2e exit code подтвердит отдельный integration-блок.
   estimate_min: 150
   context_refs:
+  - SPEC.md#Delivery boundaries
   - SPEC.md#Packaging
   - SPEC.md#Verification
   - SPEC.md#Limits and evidence gaps
@@ -856,35 +1039,54 @@ tasks:
   - requirements.yaml
   - DECISIONS.md
 - id: T24
-  title: 'S5: verify external integration and persistence evidence across all requirements'
+  title: 'S5: prepare live acceptance scenarios and report available local evidence'
+  context:
+    modules:
+    - id: architecture-patterns
+      version: 2
+    skills:
+    - id: codebase-design
+      version: 1
   stage: S5
-  tier: T3
+  tier: T2
   depends_on:
-  - T23
+  - T22
+  - T11
+  - T14
   owned_files:
   - docs/evidence/release.md
   - docs/evidence/live/**
   - docs/evidence/recovery/**
   acceptance_criteria:
-  - Отчёт для каждого R01–R36 и всех шести исходных групп содержит pass/fail/blocked/not_verified, command/environment/app
-    digest/plan tuple и redacted HTTP/MCP/DB/UI artifact refs. Исторический requirements round и текущая спецификация
-    не объявляются runtime pass.
-  - При предоставленном кластере/registry images/Secret проверены Helm install/upgrade/smoke с одним final app digest/chart
-    для A/B, PG на прежнем PVC и concurrent migrations, probes outage/recovery и retention. Только разрешённое приложение,
-    без cluster bootstrap, secret issuance или registry push.
-  - 'Публичный HTTPS URL проверен с TLS verification: реальная guest session/Secure+HttpOnly+SameSite cookie, origin/forwarded
-    denial и operator separation, помимо readiness. Local CA check не подменяет публичное доказательство.'
-  - Live model generation+dialogue A/B, activated tuples, штатные MCP list/call, original keys двух POST B, настоящий
-    test payment create после consent с exact correlation/Money/status и единственный business event ack собраны
-    из реальных traces; fixtures помечены отдельно.
-  - Process restart/PG тот же PVC/Redis loss, lost provider/store replies, unknown/cancel/late review, внешние full+partial
-    refunds/missed callback и отсутствие financial/stock дублей сверены с durable DB и effect counters. Browser
-    e2e evidence явно ожидает отдельный интеграционный блок.
-  - Stdout correlation/redaction проверены; при существующей Loki подтверждены collection/search, без Loki collection
-    неприменим, stdout проверяем. Missing access/cluster/experiment/contract не называется pass, отмечено blocker/not_verified
-    и оставшаяся граница доказательства.
+  - 'Подготовлен docs/evidence/release.md для каждого R01–R36 и всех шести исходных групп: сценарий/команда, владелец
+    поздней проверки, среда, source revision/local image ref, plan tuple и redacted artifact refs, доступный результат
+    pass/fail/blocked/not_verified. Registry digest добавляется позднее из build output. Подготовленный сценарий,
+    отсутствие теста или исторический документ не считаются runtime pass.'
+  - В docs/evidence/live/** и recovery/** подготовлены исполнимые сценарии с командами/предусловиями/входами/ожидаемыми
+    наблюдениями для позднего Helm install/upgrade/smoke A/B одним chart/app digest, PG на том же PVC, concurrent
+    migrations, probes outage/recovery и retention. Опубликованный image, установленный Helm release и эксплуатационная
+    приёмка не требуются для завершения T24; финальные build/push/digests/manifests — build, deployment — deploy.
+  - Подготовлен сценарий публичной HTTPS guest session с TLS verification/Secure+HttpOnly+SameSite cookie, foreign/missing
+    Origin/forged forwarded denial и operator separation, помимо readiness. Его ожидаемые проверки и evidence paths
+    явны; local CA не подменяет публичный pass, до deployment результат not_verified.
+  - Сценарии поздней Live model generation+dialogue A/B, operator activation tuples и штатного MCP list/call, original
+    keys двух POST B, реального test MCP create после consent с exact correlation/Money/status и единственного business
+    event ack описаны воспроизводимо. Operator bundle/runner доступ указан, доступ Musician к Secret не предполагается.
+    Fixtures, реальные MCP и Live-модель маркируются отдельно.
+  - Подготовлены recovery-сценарии process restart/PG тот же PVC/Redis loss, lost provider/store replies, unknown/cancel/late
+    review, внешних full+partial refunds/missed callbacks с DB/effect counters для отсутствия financial/stock дублей.
+    Отчёт включает фактически доступные локальные T20/T22 и UI/component evidence, явно отмечает ещё не выполненные
+    T21/T23/Live пункты. Browser tests/e2e пишет/запускает последующий integration-блок.
+  - Сценарий stdout correlation/redaction и Loki collection/search при существующем Loki подготовлен; без Loki collection
+    неприменим, stdout проверяем. Missing access/cluster/experiment/contract и необходимый доступ/артефакт явно
+    перечислены для штатного alignment/человеческого Gate Conductor, без нового approval gate. Нет раннего R04 evidence
+    — checkout блокирован; подготовка T24 завершается независимо и не закрывает Q1.
+  - Завершение T24 проверяется полнотой матрицы R01–R36/шести групп, разрешимостью ссылок на доступные локальные
+    артефакты и воспроизводимыми инструкциями поздних сценариев. Отсутствие внешних credentials/registry/cluster/HTTPS
+    не является блокером этой подготовки; поздние обязательные наблюдения остаются not_verified до фактической приёмки.
   estimate_min: 180
   context_refs:
+  - SPEC.md#Delivery boundaries
   - SPEC.md#Verification
   - SPEC.md#Product
   - SPEC.md#Limits and evidence gaps
