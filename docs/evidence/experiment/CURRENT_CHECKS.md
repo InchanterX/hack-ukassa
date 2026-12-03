@@ -1,10 +1,11 @@
 # Current T06 verification — 2026-12-03
 
-Implementation revision: `fa803b9` (following `a237c42` and `c761757`, with
-pipeline auto-checkpoints `7042e28`/`f2876c2`). `current-source.sha256` identifies
-the exact owned TypeScript sources and runtime smoke script used in the final
-copied-checkout run. Documentation-only commits after that run do not change
-these tested sources. Reproduce the source identity from repository root:
+Implementation revision: `3f28691` (attempt 2, following the prior implementation
+and evidence at `1c78d05`). Conditional discriminator siblings now fail closed;
+the supported condition contains only `const`. `current-source.sha256` identifies
+the exact owned TypeScript sources and runtime smoke script checked in the Node24
+copied checkout. Documentation-only commits after that run do not change these
+tested sources. Reproduce the source identity from repository root:
 
 ```sh
 sha256sum -c docs/evidence/experiment/current-source.sha256
@@ -13,19 +14,21 @@ python3 docs/evidence/experiment/provenance.py --check
 
 | Executed command / scope | Actual outcome |
 | --- | --- |
-| `sh scripts/checks/run.sh validate` | Environment/setup failure, exit 2: daemon bind mount did not expose this checkout, `sh: can't open 'dev/checks/entrypoint.sh': No such file or directory`. No application validation ran through this wrapper. |
-| `sh scripts/checks/run.sh component` | Same environment/setup failure, exit 2. Not a behavioral RED or pass. |
-| `npx tsc -p server/tsconfig.json --noEmit` | Pass on host Node 22.23.5; supplementary typecheck only. |
-| `npx vitest run server/src/modules/plan` | Final focused run: 106 passed in 3 files on host Node 22.23.5. Supplementary to the required Node24 run. |
-| Copied checkout, `node:24.11.1-alpine`: `sh dev/checks/entrypoint.sh validate` | Pass: locked `npm ci`, contract generation, all workspace typechecks/builds and JSON Schema compilation. |
-| Same Node24 copied checkout, `npm run component` | Pass: 112 tests / 7 files, exit 0. Of these, 106 exercise plan behavior; six are existing scaffold/consumer/build tests. Final run at 20:53:32 UTC. Existing Fastify FSTDEP023 deprecation warnings occurred in scaffold app tests. No assertions were skipped/weakened. |
+| `sh scripts/checks/run.sh validate` | Repeated in attempt 2 at 21:02:25 UTC: environment/setup failure, exit 2. Daemon bind mount did not expose this checkout, `sh: can't open 'dev/checks/entrypoint.sh': No such file or directory`. No application validation ran through this wrapper. |
+| `sh scripts/checks/run.sh component` | Repeated at 21:02:26 UTC: same environment/setup failure, exit 2. Not a behavioral RED or pass. |
+| Node24 copied checkout, before the guard: `npx vitest run server/src/modules/plan/events.test.ts` | Behavioral RED, exit 1: all 16 new tests failed because `withValidatedPlan` did not throw; 30 existing event tests passed. Each adversarial source schema independently accepts fulfilled+released under complete AJV semantics. |
+| Same Node24 checkout, after the guard: `npx vitest run server/src/modules/plan` | Pass: 122 tests / 3 files, exit 0. All new cases reject with step/field diagnostics, disabled deliver_event and zero effect callback calls. |
+| Same checkout, `sh dev/checks/entrypoint.sh validate` | Pass: locked `npm ci`, contract generation, all workspace typechecks/builds and JSON Schema compilation. |
+| Same checkout, `npm run component` | Pass: 128 tests / 7 files, exit 0. Of these, 122 exercise plan behavior; six are existing scaffold/consumer/build tests. Run at 21:04:55 UTC. Existing Fastify FSTDEP023 deprecation warnings occurred in scaffold app tests. No assertions were skipped/weakened. |
 | Same checkout, `npm prune --omit=dev && node docs/evidence/experiment/runtime-smoke.mjs` | Pass on Node v24.11.1: module imports and valid JSON plan validates after pruning. YAML package is absent; YAML source returns its explicit unavailable-decoder diagnostic before the effect seam (effects=0). |
 | `python3 docs/evidence/experiment/provenance.py --check` | Pass: all 125 historical source blob hashes/sizes and lock inventory match. No historical code executed. |
+| `sha256sum -c docs/evidence/experiment/current-source.sha256` | Pass on host and in the tested copy: all 11 entries match. |
 | `git diff --check` | Pass. |
 
 Because daemon bind mounts are unavailable, the configured entrypoint/scripts
-were run unchanged in a disposable container fed the current checkout over stdin.
-The final command was:
+were run unchanged in a disposable container fed the checkout over stdin. The
+new tests were first run against the previous proof, then the fixed sources were
+copied into this same isolated workspace. Reproduce the final checks with:
 
 ```sh
 tar --exclude=.git --exclude=node_modules --exclude='server/dist' \
@@ -68,8 +71,9 @@ disposable copy. There was no push, remote/config change or publication.
   unknown optional field types passed through open objects, and requires proven
   oneOf exclusivity rather than treating overlapping alternatives as anyOf.
 
-Tests were added after implementation. An initial regression exposed acceptance
-of a required response field without a declared schema; implementation was fixed.
+The original tests were added after the initial implementation. An initial
+regression exposed acceptance of a required response field without a declared
+schema; implementation was fixed.
 Later schema self-review found ignored root conditions/weak intersections and
 unproven oneOf exclusivity; focused regressions now cover them. Test setup defects
 were also corrected: shared mutable schema objects contaminated later fixtures,
@@ -77,6 +81,16 @@ and the YAML serializer initially emitted aliases that this bounded decoder
 explicitly rejects. Fixtures now isolate their schemas and the positive YAML
 case disables alias emission; a separate negative alias case asserts rejection.
 None of those setup failures is reported as an application behavioral RED.
+
+Attempt 2 adds 16 regressions **before** the corrective guard, covering root and
+allOf conditions with contradictory `const` siblings: enum, type, minLength,
+maxLength, pattern, allOf, anyOf and oneOf. Complete JSON Schema evaluation
+selects `else`, permitting fulfilled+released; normalized runtime validation
+rejects that exact fixture response. Previously the proof selected `then` using
+only const and allowed the effect callback. The observed RED above demonstrates
+this fault; the new guard rejects every discriminator sibling before choosing
+branches. A single supported const condition and existing payment/refund/state
+combination tests continue to pass. No general conditional evaluator was added.
 
 ## Limits of this evidence
 
