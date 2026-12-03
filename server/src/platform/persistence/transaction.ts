@@ -1,6 +1,13 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { DomainError } from '../../domain/errors.js';
-import type { LogicalOrder, OrderContext } from './ports.js';
+import type { LogicalOrder, OrderContext, OwnerContext, ServiceContext } from './ports.js';
+
+export function requireOwnerContext(ctx: OwnerContext): void {
+  if (ctx?.kind !== 'owner' || typeof ctx.storeId !== 'string' || !ctx.storeId || typeof ctx.principalId !== 'string' || !ctx.principalId) throw new DomainError('not_found');
+}
+export function requireServiceContext(ctx: ServiceContext): void {
+  if (ctx?.kind !== 'financial-worker' || typeof ctx.storeId !== 'string' || !ctx.storeId) throw new DomainError('not_found');
+}
 
 /** SQL-only callback. Never perform HTTP/MCP/model/cache I/O inside this scope.
  * Order lock MUST precede attempt, intent, reservation, refund or event locks.
@@ -22,6 +29,8 @@ export async function transaction<T>(pool: Pool, sqlOnly: (client: PoolClient) =
   } finally { client.release(); }
 }
 export async function withLogicalOrder<T>(pool: Pool, ctx: OrderContext, orderId: string, sqlOnly: (client: PoolClient, order: LogicalOrder) => Promise<T>): Promise<T> {
+  if (ctx?.kind === 'owner') requireOwnerContext(ctx);
+  else requireServiceContext(ctx as ServiceContext);
   return transaction(pool, async client => {
     const result = await client.query<LogicalOrder & QueryResultRow>(
       `SELECT * FROM logical_orders WHERE id=$1 AND store_id=$2

@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import { DomainError } from '../../domain/errors.js';
 import { fingerprint } from '../../domain/fingerprint.js';
 import type { JobTable, Lease, PaymentAck, RefundAck, ServiceContext } from './ports.js';
-import { transaction, withLogicalOrder } from './transaction.js';
+import { requireServiceContext, transaction, withLogicalOrder } from './transaction.js';
 
 function tableSpec(table: JobTable): { table: string; key: string } {
   // Runtime allowlist as well as a TS union: no caller-controlled SQL identifiers.
@@ -16,6 +16,7 @@ const due = `(j.status IN ('pending','needs_retry') AND j.next_at<=clock_timesta
  * Return only after COMMIT; provider/store I/O is outside this function.
  */
 export async function claimJobs(pool: Pool, ctx: ServiceContext, table: JobTable, limit: number, leaseMs: number): Promise<Lease[]> {
+  requireServiceContext(ctx);
   const spec = tableSpec(table);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(leaseMs) || leaseMs < 1 || leaseMs > 3600000) throw new TypeError('Invalid lease bounds');
   return transaction(pool, async client => {
@@ -47,6 +48,7 @@ async function lockedLease(client: PoolClient, table: JobTable, lease: Lease) {
   return row;
 }
 export async function retryJob(pool: Pool, ctx: ServiceContext, table: JobTable, lease: Lease, nextAt: Date, code: string): Promise<void> {
+  requireServiceContext(ctx);
   const spec = tableSpec(table);
   if (!/^[a-z][a-z0-9_]{0,63}$/.test(code) || !Number.isFinite(nextAt.getTime())) throw new TypeError('Expected safe error code and retry date');
   await withLogicalOrder(pool, ctx, lease.logicalOrderId, async client => {
@@ -55,6 +57,7 @@ export async function retryJob(pool: Pool, ctx: ServiceContext, table: JobTable,
   });
 }
 export async function acknowledgeEvent(pool: Pool, ctx: ServiceContext, lease: Lease, ack: PaymentAck | RefundAck): Promise<void> {
+  requireServiceContext(ctx);
   await withLogicalOrder(pool, ctx, lease.logicalOrderId, async (client, order) => {
     const row = await lockedLease(client, 'outbox', lease);
     if (ack.event_id !== row.event_id || !['processed','already_processed'].includes(ack.result)
@@ -74,6 +77,7 @@ export async function acknowledgeEvent(pool: Pool, ctx: ServiceContext, lease: L
   });
 }
 export async function finishReconciliationJob(pool: Pool, ctx: ServiceContext, lease: Lease, result: unknown): Promise<void> {
+  requireServiceContext(ctx);
   await withLogicalOrder(pool, ctx, lease.logicalOrderId, async client => {
     await lockedLease(client, 'reconciliation_jobs', lease);
     await client.query("UPDATE reconciliation_jobs SET status='delivered',lease_until=NULL,result=$2,last_error=NULL WHERE id=$1", [lease.id, JSON.stringify(result)]);
