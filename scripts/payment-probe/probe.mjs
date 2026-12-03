@@ -62,14 +62,21 @@ try {
   await client.connect(transport, { timeout: config.timeoutMs });
   activeCall = 'tools-list';
   let cursor;
+  const cursors = new Set();
+  const toolNames = new Set();
   const tools = [];
   for (let page = 0; page < 50; page++) {
     activeCall = `tools-list-${page}`;
     const result = await client.listTools(cursor ? { cursor } : undefined, { timeout: config.timeoutMs });
     trace.push({ id: `tools-list-${page}`, time: new Date().toISOString(), layer: 'sdk', method: 'tools/list', params: cursor ? { cursor } : {}, outcome: 'result', result });
+    for (const tool of result.tools) {
+      if (toolNames.has(tool.name)) throw new Error('duplicate tool in discovery');
+      toolNames.add(tool.name);
+    }
     tools.push(...result.tools);
-    if (!result.nextCursor) break;
-    if (result.nextCursor === cursor || page === 49) throw new Error('incomplete tools/list pagination');
+    if (result.nextCursor === undefined) break;
+    if (typeof result.nextCursor !== 'string' || !result.nextCursor || cursors.has(result.nextCursor) || page === 49) throw new Error('incomplete tools/list pagination');
+    cursors.add(result.nextCursor);
     cursor = result.nextCursor;
   }
   if (!tools.some(tool => tool.name === 'create_payment')) throw new Error('required actual create_payment tool absent');
