@@ -29,8 +29,8 @@ constraints:
     Четыре вопроса закрыты sealed answers revision 5, execution
     de3848a6-9e03-416f-8961-e3c1fb12eaf7, sealed_at 2026-12-03T07:13:52.741585Z;
     у всех status answered и автор InchanterX. Ответы — обязательные решения,
-    не допущения. Sealed revision 1 execution
-    e0727c9e-9a4b-4f98-91a7-fb99e831a66a от 2026-12-03T13:22:19.770758Z
+    не допущения. Текущая финализация: sealed revision 1 execution
+    45e52a0a-be99-435b-97cb-af5a24c2b292 от 2026-12-03T13:50:56.627468Z
     не содержит новых вопросов или заменяющих решений; Q1–Q4 сохраняют силу.
   - >-
     Решение Q1: сохранить обязательный create_payment через MCP ЮKassa.
