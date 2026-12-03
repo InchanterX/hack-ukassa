@@ -98,7 +98,7 @@ export class OpenAICompatibleClient {
       if ((choice.finish_reason === 'tool_calls') !== (calls.length > 0) || (!calls.length && typeof message.content !== 'string')) throw new ModelError('model_protocol_error');
       let value: unknown;
       if (prepared.request.structured && !calls.length) {
-        value = JSON.parse(message.content);
+        value = this.boundary.data(JSON.parse(message.content));
         if (!object(value) || !prepared.request.validate!(value)) throw new ModelError('model_protocol_error');
       }
       let usage: Completion['usage'] = null;

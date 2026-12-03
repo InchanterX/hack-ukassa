@@ -26,7 +26,8 @@ try {
   configuration = loadModelConfig();
   report.endpoint = configuration.endpoint;
   report.model = configuration.model;
-  report.source_revision = execFileSync('git', ['rev-parse', 'HEAD'], { timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  report.source_revision = process.env.EVIDENCE_SOURCE_REVISION ?? execFileSync('git', ['rev-parse', 'HEAD'], { timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  if (!/^[0-9a-f]{7,64}$/.test(report.source_revision)) throw new Error('source_revision_missing');
   report.started_at = new Date().toISOString();
   report.limits = { ...configuration.limits, sessionPicoUsd: String(configuration.limits.sessionPicoUsd) };
   report.tariff_pico_usd_per_token = { input: String(configuration.inputPicoUsdPerToken), output: String(configuration.outputPicoUsdPerToken) };
@@ -78,7 +79,7 @@ try {
     tools = [{ name: 'read_sources', description: 'Read synthetic OpenAPI, schemas and documented fixture guarantees.', parameters: { type: 'object', additionalProperties: false }, validate: value => value && Object.keys(value).length === 0,
       execute: async () => { calls.push('read_sources'); return { ok: true, value: { openapi: spec, source_checksum: hash(sourceBytes), plan_schema: schema, normalized_tools_schema: outputSchema,
         docs: 'Synthetic fixture guarantees: mutation idempotency uses original operation_key in the OpenAPI-declared Idempotency-Key header or operation_key body field. A uses one-step prepare; B uses calculate estimate then reserve. Event outputs include event_id/result, fulfilled+committed or cannot_fulfill+released/expired+reason. Refund output is separate event_id/result.' } }; } }];
-    validate = value => calls.includes('read_sources') && shape(value);
+    validate = value => calls.includes('read_sources') && value?.openapi_sha256 === hash(sourceBytes) && shape(value);
     report.validation_scope = 'model tool calling and integration-plan JSON Schema; semantic validation/activation and Live store A/B remain separate mandatory evidence';
   } else {
     const fixture = await json('dev/fixtures/data/scenarios.json');
@@ -127,7 +128,7 @@ try {
       } catch { await client.query('ROLLBACK'); throw new Error('cleanup'); } finally { client.release(); }
       if (cache?.isReady) await cache.del(scopedKey('model', owner.storeId, 'security', owner.sessionId));
       report.cleanup = 'completed';
-    } catch { report.cleanup = 'failed'; process.exitCode = 1; }
+    } catch { report.cleanup = 'failed'; report.status = 'fail'; process.exitCode = 1; }
   }
   if (cache?.isOpen) cache.destroy();
   await pool?.end();

@@ -12,7 +12,7 @@ import type { Identity } from '../../platform/security/primitives.js';
 let server: Server;
 let env: NodeJS.ProcessEnv;
 let received: { path: string; headers: Record<string, unknown>; body: any }[];
-let responder: (body: any) => { status?: number; type?: string; body: unknown };
+let responder: (body: any) => { status?: number; type?: string; headers?: Record<string, string>; body: unknown };
 const ok = (content = '{"ok":true}', usage: unknown = { prompt_tokens: 40, completion_tokens: 8 }) => ({
   choices: [{ finish_reason: 'stop', message: { role: 'assistant', content } }], ...(usage === null ? {} : { usage }),
 });
@@ -42,7 +42,7 @@ beforeEach(async () => {
     const body = JSON.parse(Buffer.concat(chunks).toString());
     received.push({ path: req.url!, headers: req.headers, body });
     const response = responder(body);
-    res.writeHead(response.status ?? 200, { 'content-type': response.type ?? 'application/json' });
+    res.writeHead(response.status ?? 200, { 'content-type': response.type ?? 'application/json', ...response.headers });
     res.end(typeof response.body === 'string' ? response.body : JSON.stringify(response.body));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -105,6 +105,20 @@ describe('production HTTP transport offline', () => {
     expect(await client.execute(identity, 'synthetic', { ...request(), tools: [tool(execute)] })).toMatchObject({ status: 'stopped', reason: 'model_protocol_error' });
     expect(execute).not.toHaveBeenCalled();
     expect(received[0].body.tools[0].function).toMatchObject({ name: 'get_product' });
+  });
+  it('rejects a real HTTP redirect without sending another request or bearer', async () => {
+    responder = () => ({ status: 307, headers: { location: `${env.MODEL_URL}/forbidden` }, body: {} });
+    const client = new OpenAICompatibleClient(loadModelConfig(env), env);
+    await expect(client.send(client.prepare(request()), signal())).rejects.toMatchObject({ code: 'model_protocol_error' });
+    expect(received).toHaveLength(1);
+    expect(received[0].path).toBe('/v1/chat/completions');
+  });
+  it('validates the sanitized structured value that consumers actually receive', async () => {
+    responder = () => ({ body: ok(JSON.stringify({ ok: true, token: 'provider-credential' })) });
+    const { service: model } = service();
+    const result = await model.execute(identity, 'synthetic', { ...request(), validate: (v: any) => v?.ok === true && typeof v?.token === 'string' });
+    expect(result).toMatchObject({ status: 'stopped', reason: 'model_protocol_error' });
+    expect(result).not.toHaveProperty('message');
   });
   it('does not follow a credential-bearing redirect', async () => {
     const http = vi.fn<typeof fetch>(async (_url, init) => { expect(init?.redirect).toBe('error'); throw new Error(env.SCOPED_MODEL_KEY); });

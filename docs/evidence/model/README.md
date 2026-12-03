@@ -20,7 +20,8 @@ tariff. No secret values belong in commands, evidence, prompts or this repositor
 
 The runner consumes `DATABASE_URL`, `REDIS_URL`, `MODEL_URL`, `MODEL_NAME=deepseek-chat`,
 `MODEL_API_KEY_ENV` (default `MODEL_API_KEY`) and the two `TARIFF_*_USD_PER_MILLION` values from
-that operator environment. It uses the actual production `ModelService`, PG reservations and
+that operator environment. Use a Git checkout or set `EVIDENCE_SOURCE_REVISION` to its actual
+source commit when the runner image omits Git metadata. It uses the actual production `ModelService`, PG reservations and
 Redis limiter, creates fresh synthetic session scopes, and removes only its own records/keys
 in `finally`. Capture output before investigating a failure; cleanup failure is explicit.
 It performs read-only synthetic tools and never creates orders, reserves or payments.
