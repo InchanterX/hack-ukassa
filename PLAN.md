@@ -4,12 +4,13 @@
 
 Это проект реализации нового приложения по [requirements.yaml](requirements.yaml),
 [brief](brief/01_product.md), [scope](brief/02_scope.md),
-[стеку](brief/04_stack/00_overview.md) и [DECISIONS.md](DECISIONS.md).
+[стеку](brief/04_stack/00_overview.md) и решениям человека в
+[UNDERSTANDING.md](UNDERSTANDING.md).
 Все R01–R36 обязательны; Q1–Q4 revision 5 от
 `2026-12-03T07:13:52.741585Z` обязательны и не открываются повторно.
 Приоритет стадий определяет порядок зависимостей, а не сокращает выпуск.
 
-Проверяемый snapshot — `256585fc5a421677b00afd1bddb7c0e06d3f97c6`:
+Проверяемый snapshot — `f62efb73711eb1d0364b5139464d9c98ce68da6d`:
 есть готовые SPEC/contracts/tasks/coverage и план, но нет приложения, БД,
 chart, Dockerfile или тестов. В этой задаче адресно исправляются только
 `PLAN.md` и `solution.yaml`; остальные существующие документы читаются,
@@ -32,26 +33,24 @@ Live-приёмка обязательны после предоставлени
 не требуется. Conductor владеет scheduling/publication/acceptance.
 
 В локальной истории доступен commit эксперимента
-`fa0422e3278e9a02dc1fe5ec4b44b4127f707c52`. Через `git show` прочитаны
-`experiments/9eed6e74-b0a2-4dc1-b1e5-b686be52acac/PROTOTYPE.md`, начало
-`demo/plan.py` и `demo/pyproject.toml`. Отчёт самого эксперимента оставляет
-Live/public гипотезу inconclusive, использует in-memory состояние и Python.
+`fa0422e3278e9a02dc1fe5ec4b44b4127f707c52`; в рабочем дереве его исходников нет.
+Замороженные inputs сообщают о генерации и исполнении плана магазина B.
 Переносим принципы строгого DSL, диагностики, явной активации и привязки
-исходного ключа к каждому POST; не копируем его runtime, процессные квоты,
-аутентификацию общим ключом или исторические результаты как доказательство выпуска.
-Полный аудит исполнителя/тестов/зависимостей остаётся в S1.
+исходного ключа к каждому POST; исторические результаты не доказывают выпуск
+или платёжный контракт. Полный аудит исходников, зависимостей и происхождения
+экспорта `experiment-report (4).json` остаётся S1/T06.
 
 ## Владельцы состояния и инвариантов
 
 | Владелец | Авторитетные данные и обязательства |
 | --- | --- |
-| HTTP API магазина | Полный каталог, актуальный состав/цены/наличие, внешний заказ и резерв, фактический expires_at; применение события единожды по event_id. |
+| HTTP API магазина | Полный каталог, актуальный состав/цены/наличие, внешний заказ и резерв, фактический expires_at; применение события единожды по event_id и отдельное явное решение об исполнении либо отказе. |
 | Sessions/chat в PostgreSQL | Гостевой principal, отдельный operator principal, сроки сессий, история и принадлежность каждой покупательской сущности. Истёкшая сессия не открывает старые записи новому гостю. |
 | Store integration в PostgreSQL | Неизменяемые версии OpenAPI/плана, checksum/API version, digest, кандидаты, явная активация и состояние каждой возможности. Старые заказы сохраняют свой version reference. |
-| Cart/orders в PostgreSQL | Выбранные снимки, корзина, неизменяемая версия подтверждённого заказа, согласие владельца с этой версией; любое изменение отменяет прежнее согласие. |
-| Payments/refunds в PostgreSQL | Сохранённая до сети попытка, корреляция, одна активная попытка на версию, запрет нового списания после succeeded, дедупликация refund ID и сумма успешных возвратов ≤ списанию. |
+| Cart/orders в PostgreSQL | Logical order, выбранные снимки, корзина, неизменяемые версии, current_version_id и отдельный paid_version_id, согласие владельца с конкретной текущей версией; изменение отменяет прежнее согласие. Orders/payments используют один logical-order guard. |
+| Payments/refunds в PostgreSQL | Сохранённая до сети попытка с logical_order_id и исходным order_version_id, корреляция, общий межверсионный финансовый барьер; succeeded сохраняет запрет второго списания, включая возврат. Дедупликация refund ID и сумма успешных возвратов ≤ списанию. |
 | ЮKassa через отдельный MCP | Достоверные provider ID, деньги, статус и возвраты. Фактические способы корреляции/сверки/проверки уведомлений устанавливаются в S1, не предполагаются. |
-| Outbox/reconciliation в PostgreSQL | Атомарная запись финансового успеха и события, стабильные event_id/payload, задания, lease и повторы независимо от вкладки, cookie, истории и Redis. |
+| Outbox/reconciliation в PostgreSQL | Атомарная запись финансового успеха, paid_version и события этой версии; стабильные event_id/payload, задания, lease/fencing и повторы независимо от вкладки, cookie, истории и Redis. Ack доставки отделён от outcome исполнения. |
 | Redis | Только допускающий потерю кеш и распределённые лимиты. Ключи содержат store/integration version, персональные — principal. Потеря кеша не отменяет финансовые ограничения; недоступный limiter отклоняет новые ограничиваемые действия. |
 | Backend policy | Авторизация, проверка владельца/origin, точные деньги, согласие, разрешённые переходы и лимиты. Модель и frontend не принимают эти решения. |
 
@@ -91,18 +90,23 @@ HTTP/MCP parsing, сетевой transport, SQL persistence и policy разде
 | --- | --- |
 | Sessions: создать гостя, получить историю, авторизовать principal | Secure/HttpOnly/SameSite=Lax cookie, непрозрачный ID, серверная проверка срока/владельца. Все cookie-мутации, включая login/выдачу MCP credentials, требуют точного PUBLIC_ORIGIN; отсутствующий или чужой Origin отклоняется. Forwarded/X-Forwarded-* клиента не меняют origin. |
 | Operator: login, generate/edit/reject/activate candidate, report | Проверка Argon2id password hash из Secret и rate limit; отдельная cookie/сессия. Активация сравнивает ID версии + OpenAPI SHA-256 + digest канонического плана в транзакции. Конфликт даёт отказ, reject сохраняет прежний active plan. SSO отсутствует. |
-| Agent: выполнить ограниченный ход | Настраиваемый OpenAI-совместимый endpoint, deepseek-chat, structured output и tool calling. Контекст содержит только нужные данные и owner-bound result IDs, без cookie/секретов. Сообщение об успехе допустимо после успешного инструмента. |
+| Agent: выполнить ограниченный ход | Настраиваемый OpenAI-совместимый endpoint, deepseek-chat, structured output и tool calling. Состав, количества, бюджет и получение извлекаются из текущего запроса и проверяются магазином; постоянной pizza/kvass/pickup policy нет. Контекст содержит только нужные данные и owner-bound result IDs, без cookie/секретов. Сообщение об успехе допустимо после успешного инструмента. |
 | Integration: validate, activate, invoke(normalized tool, principal, args) | Генератор предлагает данные DSL, не код. Валидатор проверяет schema/routes/methods/fields/types, ссылки шагов, бюджет исполнения и мутации до сети; исполнитель инжектирует auth, сохраняет результат шага и проверяет нормализованный ответ. Unsupported/неактивная/приостановленная возможность даёт явную ошибку, без fallback на иной маршрут. |
-| Orders: prepare, confirm(version), revalidate, cancel | prepare передаёт local ID, стабильный operation key, варианты/количество/pickup/TTL; сохраняет подтверждённый снимок. Подтверждение относится к текущей версии владельца; устаревшая карточка даёт конфликт, неоднозначное сообщение требует уточнения. cancel при unknown ждёт сверки. |
-| Payments: begin(version), applyVerifiedResult, reconcile | До сети повторная get_order проверка состава/итога/валюты/резерва, затем фиксация попытки. Потеря ответа означает unknown; новый create блокируется. Apply повторно блокирует записи и проверяет корреляцию/сумму/валюту/переходы; redirect/frontend не меняют деньги. |
-| Outbox: claim, deliver, acknowledge, retry | Claim через FOR UPDATE SKIP LOCKED и lease в PostgreSQL; network вне транзакции. delivered только после processed/already_processed. Повторы используют неизменные event_id/payload; просроченный processing забирается снова. |
+| Orders: prepare, confirm(version), revalidate, cancel | prepare передаёт logical/local ID, стабильный operation key, варианты/количество/поддерживаемое получение/TTL; сохраняет подтверждённый снимок. Edit/reprepare/confirm используют общий guard с payments и durable intent/revision/fencing. Конфликтующий reprepare получает state_conflict до HTTP; устаревшая карточка даёт конфликт, неоднозначное сообщение требует уточнения. cancel при unknown ждёт сверки. |
+| Payments: begin(version), applyVerifiedResult, reconcile | get_order вне транзакции, затем повторная owner/current consent/fingerprint/reserve/barrier проверка под logical-order lock и commit попытки до MCP I/O. Потеря ответа означает unknown; новый create по всем версиям блокируется. Settlement блокирует logical order, затем attempt; проверяет provider ID/correlation/Money и атомарно фиксирует succeeded/paid_version/outbox исходной версии. Redirect/frontend не меняют деньги. |
+| Outbox: claim, deliver, acknowledge, retry | Claim через FOR UPDATE SKIP LOCKED и lease/fencing в PostgreSQL; network вне транзакции. delivered по валидному processed/already_processed и совпавшему event_id. Отдельный typed payment outcome определяет paid_confirmed либо requires_review по таблице ниже. Повторы используют неизменные event_id/payload; просроченный processing забирается снова. |
 
 Публичный HTTP MCP endpoint `/mcp` объявляет ровно пять покупательских tools:
 `search_products`, `get_product`, `prepare_order`, `get_order`, `cancel_order`.
 Используется поддерживаемый TypeScript MCP SDK и стандартный клиент; list/call
 не заменяются собственным JSON endpoint. Machine bearer отдельный от cookie,
 ограничен principal/store/сроком и хранится в БД только хешем; выдача владельцу
-проходит отдельную авторизованную origin-защищённую мутацию. Нельзя передать
+проходит отдельную авторизованную origin-защищённую мутацию. Response schema
+обязательно возвращает одноразовые `token`, `expires_at`, `scope`; `token` не
+`writeOnly`, request `OperatorLogin.password` остаётся `writeOnly`. Токен не
+логируется и повторно не читается. Приёмочный путь R09: выдача → стандартный
+HTTP MCP initialize/list/call в owner/store scope → отказ после expiry либо
+отзыва credential/сессии. Cookie не заменяет bearer. Нельзя передать
 произвольный buyer ID для получения прав. Provider callback использует только
 установленный S1 контракт, не гостевую cookie. Доставка/чтение возвратов не
 публикуются как покупательские tools.
@@ -141,33 +145,78 @@ Drift приостанавливает возможность и её завис
 
 В PostgreSQL нужны отдельные записи sessions/operator_sessions, conversations/
 messages, carts/selected_snapshots/tool_results, integration_versions/capabilities,
-order_versions/consents/reservations, operation_steps, payment_attempts, refunds,
+logical_orders/order_versions/consents/reservations, operation_intents/operation_steps, payment_attempts, refunds,
 outbox и reconciliation_jobs. FK и политика очистки не допускают каскадного
 удаления финансовых записей при очистке чата. Подробная SQL-схема создаётся в S2.
 
-Оплата проходит так: get_order вне транзакции → короткая транзакция с блокировкой
-текущей версии и повторной проверкой владельца/согласия/версии/срока → insert
-attempt с корреляцией и стабильным ключом → commit → MCP I/O → отдельная
-транзакция применения проверенного результата. Частичный уникальный индекс
-на order version для created/pending/unknown/succeeded исключает вторую активную
-попытку и навсегда запрещает новое списание после succeeded. Дополнительные
-блокировки сериализуют изменение версии, отмену и применение результата.
-Внешний I/O не удерживает транзакцию/row locks.
+`logical_order_id` неизменен у всех версий. Попытка хранит его вместе с исходным
+`order_version_id`; logical order имеет отдельные `current_version_id` и
+`paid_version_id`. Связь version/attempt/intent с logical order проверяется
+сервером и связями БД. Частичный уникальный индекс на `payment_attempts(logical_order_id)`
+для `created/pending/unknown/succeeded` запрещает второй платёж по всем версиям
+и replicas. `succeeded` сохраняет барьер, включая последующий возврат.
+Самостоятельная новая покупка требует нового logical order ID и отдельного
+согласия; сервер не выделяет новый ID для обхода защиты.
+
+Общий guard сериализует финансовые решения `edit/reprepare/confirm/begin/settlement`.
+Единый порядок locks: logical order, затем attempt/дочерние записи. Edit может
+создать кандидат B и новое согласие, но не удаляет attempt A, не меняет её
+сумму/key и не переносит оплату. Reprepare, изменяющий/освобождающий резерв A
+при неопределённой или успешной оплате, получает `state_conflict` до изменяющего
+HTTP. Mutating reprepare intent сохраняется под тем же guard; begin не проходит
+до его завершения, если он затрагивает проверяемую версию/резерв. Поздний ответ
+применяется только к своему intent/version с проверкой revision/fencing.
+
+Оплата проходит так: get_order вне SQL → короткая транзакция с logical-order
+lock и повторной проверкой owner/current consent/fingerprint/валюты/суммы/
+резерва/barrier и незавершённых intents → insert attempt с точной Money,
+исходной версией, корреляцией и стабильным ключом → commit → MCP I/O → settlement.
+Settlement берёт тот же logical-order lock, затем lock attempt, сверяет
+provider ID/correlation/Money/status и атомарно сохраняет `succeeded`,
+`paid_version_id=A`, `paid_pending_business` и outbox(A), даже если current=B.
+Внешний I/O не удерживает транзакцию/row locks. Reconciliation принимает
+достоверный поздний результат исходной попытки, без нового create.
 
 Результат get_order не обещает распределённой атомарности с магазином:
 проверяются store version и срок резерва, изменения во время I/O обрабатываются
 сверкой. Проверенный поздний успех принимается payments даже после истечения
-резерва/сессии. Если магазин не может исполнить заказ — requires_review,
-сохранённый факт оплаты и задача сотруднику, без автоматического возврата.
+резерва/сессии. До явного outcome исполнения — `paid_pending_business`.
+Только доказанный терминальный отказ магазина даёт `requires_review`,
+сохраняя факт оплаты и задачу сотруднику, без автоматического возврата.
+
+### Доставка отдельно от исполнения
+
+Payment event содержит стабильный event_id, тип, logical/local и external order ID,
+order_version_id оплаченного снимка, payment/refund ID, Money и время при наличии.
+Минимальный payment ack: `event_id`, `result=processed|already_processed`, отдельно
+`fulfillment_outcome=fulfilled|cannot_fulfill`, `reservation_status` и обязательный
+`reason` при отказе. Это требование к подтверждённому mapping реального API;
+наличие таких внешних полей не предполагается. Свободный `order_status` не
+заменяет typed outcome. Неподдерживаемый mapping приостанавливает зависимое действие.
+
+| Наблюдение магазина для оплаченной версии | Доставка | Оплата / заказ / резерв |
+| --- | --- | --- |
+| Валидный ack + fulfilled + committed | delivered | succeeded / paid_confirmed / committed существующего резерва; без второго расхода остатков. |
+| Валидный ack + cannot_fulfill + released либо expired, reason | delivered, терминально | succeeded / requires_review; paid_version сохранена, дальнейшее решение сотрудника. |
+| Outage, timeout, lost ack либо решение ещё не получено | needs_retry / сверка | succeeded / paid_pending_business; нет выдуманного исполнения или терминального отказа. |
+| Неполный/противоречивый outcome, чужой event/version | Ошибка контракта, сверка/разбор | Не переводить в paid_confirmed/committed и не стирать успех оплаты. |
+
+Ack и переходы заказа/резерва сохраняются согласованно с lease fencing;
+retry использует прежние event_id/payload и оплаченный снимок, не current.
+Терминальный cannot_fulfill завершает доставку и не повторяется бесконечно.
+Refund ack подтверждает доставку возврата, не исполнение исходной покупки.
+State, schemas/mapping, worker, A/B fixtures и T15/T17/T19/T21 используют эту
+таблицу R19/R21/R23/R26 одинаково.
 
 | Аварийная последовательность | Реакция владельца и доказательство |
 | --- | --- |
-| Два клика/вкладки/replicas | Orders/payments блокируют версию; индекс оставляет одну попытку. Конкурент получает существующее состояние/ссылку, без второго create. |
+| Два клика/вкладки/replicas | Orders/payments блокируют logical order; индекс оставляет одну барьерную попытку по всем версиям. Конкурент получает существующее состояние/ссылку, без второго create. |
+| A send/lost reply → edit/confirm B → begin B → late success A | Begin B отклонён общим guard. Current=B сохраняется; paid=A, снимок/резерв/outbox относятся к A, один provider payment. Отдельно конфликтующий reprepare резерва A отклоняется до HTTP. Проверяются гонки tabs/replicas/restart/параллельной сверки по БД и счётчикам эффектов. |
 | Процесс упал после insert, до либо после MCP | Сохранённые created/pending считаются требующими сверки; worker не считает отсутствие ответа failed_to_create. Ищет результат по проверенной S1 корреляции; не создаёт второй платёж. |
 | Ответ потерян после внешнего эффекта | unknown; UI сообщает проверку, отмена и новая попытка заблокированы до достоверного исхода. Отсутствие в неполной выборке и равная сумма не доказывают исход/корреляцию. |
 | Цена/состав/резерв изменились до/после согласия | До платежа новое prepare, новая карточка и новое согласие; старая кнопка отклоняется. Срок оплаты не продлевает резерв. |
 | Успех провайдера, магазин недоступен | В одной транзакции succeeded + outbox + paid_pending_business. UI: «Оплата получена, оформление заказа завершается». Outbox повторяет тот же event_id. |
-| Магазин применил событие, ответ потерян | Повтор event_id получает processed/already_processed; завершает существующий резерв и paid_confirmed, без второго изменения остатков. |
+| Магазин применил событие, ответ потерян | Повтор того же event_id получает processed/already_processed; delivered отделён от outcome. Только fulfilled+committed даёт paid_confirmed; cannot_fulfill+released/expired+reason даёт delivered/requires_review с succeeded и paid_version. Без второго изменения остатков. |
 | Worker умер с processing | По истечении lease новый worker забирает задачу. Ack проверяет lease token, устаревший worker не перезаписывает результат нового. Backoff с jitter и ограниченным максимумом задержки, без автоматического удаления незавершённых задач. |
 | Отмена пересеклась с unknown/поздней оплатой | Сначала достоверная сверка. Резерв освобождается только для подтверждённо неоплаченного заказа; поздний успех сохраняется, при невозможности исполнения requires_review. |
 | Дубли/конкурентные внешние возвраты | Unique provider refund ID, блокировка исходного платежа, проверка валюты/связи и общей успешной суммы; success + refund outbox атомарны. pending/canceled не увеличивают сумму. |
@@ -183,6 +232,15 @@ failed_to_create — доказанный отказ до внешнего со�
 уведомления восполняет сверка, события не управляют остатками вместо магазина.
 
 ## Покупательский сценарий и настройки
+
+Ассистент универсален: состав, количества, бюджет и поддерживаемый способ
+получения берёт из текущего запроса, проверяет по данным магазина и уточняет
+только обязательные недостающие условия. Пицца/два кваса/pickup/1200 RUB —
+приёмочный fixture, без постоянной policy этих значений. Дополнительный
+синтетический запрос: «Два овощных супа без сельдерея и три морса, доставка,
+до 1800 ₽». Fixture подтверждает состав, поддержку доставки и её итог; результат
+содержит 2 супа/3 морса, delivery и сумму ≤180000 копеек RUB, без подстановки
+пиццы/кваса/pickup. Он меняет товары, количества, бюджет и получение (R12).
 
 Исходная фраза о пицце без грибов и двух квасах до 1200 RUB с самовывозом
 требует фактического get_product состава, ровно двух квасов и подтверждённого
@@ -205,6 +263,8 @@ pickup итога ≤120000 копеек. Неизвестный состав, �
 Ожидание/успех/отмена/проверка имеют разные текст и иконку, external refund —
 сумму и статус. Для unknown точный текст:
 «Проверяем результат операции. Статус обновится после подтверждения».
+До fulfilled+committed: «Оплата получена, оформление заказа завершается»;
+при cannot_fulfill UI сообщает необходимость разбора, сохраняя оплаченную версию.
 Reload использует серверную историю/статусы, без доверия redirect.
 
 Defaults по Q4: session 86400 секунд, dialogue 30 дней, reservation request
@@ -287,22 +347,27 @@ runner/evidence channel с модельным endpoint и разрешённым
 план не подменяет продуктовую Live-генерацию; продукт сохраняет ручную
 активацию интегратором по version ID/OpenAPI hash/plan digest.
 
-### Tiers и уточнение существующих задач
+### Tiers и согласование существующих задач
 
 T1 — наиболее сложная/критичная работа; T2 — обычная реализация; T3 — только
 ограниченная работа меньшей сложности. T3 не считается самым сильным tier.
-Для текущего состава разумно назначить T1 задачам T03–T10, T12, T15–T18, T21:
+В текущем tasks.yaml уже назначен T1 задачам T03–T10, T12, T15–T18, T21:
 провайдерный контракт, SQL/бюджеты/конкурентность, security, исполнение планов,
 согласие, деньги и проверка их отказов. T01/T02, T11, T13/T14, T19/T20,
 T22/T23/T24 — T2. Комплексные имеющиеся задачи не дробятся ради назначения T3;
 будущая ограниченная редактура/индексация evidence может использовать T3.
 
-| Задачи | Конкретное исправление для владельца DAG/контрактов |
+Границы delivery и tiers уже исправлены в SPEC/contracts/tasks. Следующая
+таблица передаёт только оставшиеся финансовые/schema/policy исправления;
+эти задачи не объявляются реализованными.
+
+| Задачи / документы | Конкретное оставшееся согласование |
 | --- | --- |
-| T03 | Probe/adapter implementation и evidence ingestion; реальная R04 prerequisite закрывается только достаточным операторским bundle либо разрешённым runner. Missing access сохраняет payment blocker. |
-| T07/T09 и подобные Live AC | Отделить завершение кода и offline checks от поздней Live compatibility/generation/activation. Не предполагать доступ к Kubernetes Secret. Сохранить полномочия интегратора и product Live functionality. |
-| T02/T22/T23 | Локально проверить оба Dockerfile, каждую роль, packaging и производные manifests. Upstream images фиксированы; app/fixtures имеют локальную source-revision reference до build. Финальные build/push/digests и поставочные manifests выдаёт build-блок, deploy исполняет deployment. |
-| T24 | Подготовить воспроизводимые сценарии, матрицу и отчёт доступных локальных evidence. Не требовать registry image, public HTTPS, Helm install/upgrade или эксплуатационную приёмку до integration/build/deploy. Поздние Live-критерии остаются обязательными и непройденными до фактической проверки. |
+| T04/T12/T16/T17/T21; SPEC Financial invariants; state/payment/browser/store contracts | Logical-order guard/unique constraint вместо version-only, отдельные current/paid version IDs, общий lock order, durable reprepare intent/revision/fencing, A lost reply → B confirmed → begin B denied → late success A и отказ менять резерв A до HTTP. |
+| T15/T17/T19/T21; SPEC Product/state; state/store-mcp/store-tools/integration mapping schemas | Typed payment ack и одна таблица outcome: delivered отдельно от fulfilled+committed и terminal cannot_fulfill. Проверить A/B по БД/HTTP/stock counters, включая already_processed/outage/malformed ack. |
+| T05/T10/T21; browser-api MachineCredential; store-mcp; coverage R09 | Возвращаемый token обязателен и не writeOnly, request password writeOnly; выдача → стандартный HTTP MCP initialize/list/call → expiry/revoke, hash-only persistence и отсутствие token в логах. |
+| T12/T13/T19/T21; SPEC Product; ui-agent; coverage R12 | Универсальная policy текущего запроса и два конкретных fixtures с разными товарами, количествами, бюджетом и получением. Пицца/квас/pickup/1200 RUB не default выбора. |
+| SPEC Alignment handoff; coverage.yaml | Сохранить R01–R36/шесть групп и существующие task refs, отразить уточнённые сценарии выше. Удалить устаревшие residual поручения про уже исправленные delivery/tiers; одинаковый дефект нескольких review-parts учитывать один раз. |
 
 ## S4/S5: полный состав упаковки
 
@@ -334,6 +399,7 @@ Dockerfile/image требует работ обеих стадий, локаль
 | Fixtures: каждая роль | Только compose сеть, 8080 | `/health`, synthetic seed/reset и fault controls. 100m/64Mi → 500m/256Mi на роль. |
 | Check Caddy | 8443 HTTPS, network alias app.ukassa.test | TLS health через доверенный local CA; 50m/32Mi → 250m/128Mi. |
 | Check e2e runner | Исходящий HTTPS к proxy, без опубликованного порта | Одноразовый процесс, ожидает health/completion; 500m/512Mi → 2000m/2Gi. |
+| Check checks service | Только compose сеть, без опубликованного порта | Контейнерные validate/component/SQL/protocol/packaging команды; 500m/512Mi → 2000m/2Gi. |
 
 Все ресурсы — настраиваемые начальные defaults без заявления о нагрузочном
 измерении; compose задаёт соответствующие CPU/memory constraints.
@@ -387,8 +453,8 @@ defaults:
 
 Команда запускается из корня на Docker Engine и Compose v2. Host Node/Python,
 БД и браузеры не нужны. Compose содержит app, migrations, PostgreSQL, Redis,
-stores A/B, model stub, payment MCP stub, Caddy и e2e из готового фиксированного
-Playwright image. Версия Playwright package в lockfile соответствует image;
+stores A/B, model stub, payment MCP stub, Caddy, контейнерный `checks` service
+и e2e из готового фиксированного Playwright image. Версия Playwright package в lockfile соответствует image;
 tests/e2e монтируются из следующего интеграционного блока, зависимости
 устанавливаются по lockfile внутри runner. Runner возвращает exit code тестов;
 отсутствие каталога, набора тестов или lockfile — понятная ошибка, не пустой pass.
@@ -440,13 +506,13 @@ actual payment MCP и public Helm release. Локальный pass не закр
 | R01–R03 | S4/S5 chart/images A/B, unsupported mode errors, Compose/TLS/runner interface. | Integration подтверждает настоящий e2e exit code; build фиксирует registry digest, deploy развёртывает один chart/digest A/B; release acceptance проверяет публичный origin. |
 | R04 | S1/T03 проверяет операторское реальное MCP list/call evidence до checkout; при недостаточности явный payment blocker. | Продуктовый платёж после согласия отдельно доказывает R24, ранний probe не заменяет его. |
 | R05–R08 | S2 отдельный login, отказ гостю, validator/allowlist/activation hash+digest/reject/drift на fixtures. | Live candidates A/B через настроенную модель, отчёт и явная активация интегратором. |
-| R09–R10 | S2 стандартный MCP-клиент list/call, HTTP traces A/B, каждый POST key, repeat/conflict prepare/cancel/event. | Те же стандартные MCP вызовы после Live-генерации/активации A/B одним release. |
-| R11–R13 | S2/S3 adapter/лимиты/fail-closed limiter, пицца/два кваса/pickup/≤120000 копеек RUB, отказ неизвестному составу, точные деньги/ID. | Live совместимость генерации и диалога, наблюдаемый покупательский сценарий. |
+| R09–R10 | S2 credential token/expiry/scope → стандартный HTTP MCP initialize/list/call → expiry/revoke; response token не writeOnly, password writeOnly, hash-only/no logs. HTTP traces A/B, каждый POST key, repeat/conflict prepare/cancel/event. | Те же стандартные MCP вызовы после Live-генерации/активации A/B одним release. |
+| R11–R13 | S2/S3 adapter/лимиты/fail-closed limiter, исходный fixture пицца/два кваса/pickup/≤120000 копеек RUB и второй супы/морсы/delivery/≤180000; отказ неизвестному составу/превышению текущего бюджета, точные деньги/ID. | Live совместимость генерации и диалога, универсальный выбор по обоим запросам. |
 | R14–R16 | S2/S3/S5 PostgreSQL ownership/retention, foreign IDs/expired guest/Redis loss/reload, Origin/forwarded checks в локальном TLS окружении. | Публичный HTTPS с верификацией TLS, реальной гостевой сессией/Secure/HttpOnly/SameSite, отказом чужому/отсутствующему Origin и разделением оператора. |
 | R17–R18 | S3 «купи» без согласия не платит, decline/stale card, цена/состав до и после согласия, expiry/new prepare. | Интегрированный основной сценарий и подтверждение текущей версии; browser suite принадлежит integration. |
-| R19–R23 | S3 раздельные состояния в БД, unique constraints/replica concurrency, insert-before-I/O/unknown, refund dedup/lease recovery. | Проверка тех же гарантий на поставленном release с настоящим provider contract. |
-| R24–R26 | После R04 component checks подтверждают exact IDs/correlation/Money/status, rejected callback/redirect, atomic success/outbox и fixture ack. | Настоящий test MCP create после согласия, подтверждённая сумма/валюта/статус и processed/already_processed магазина; одна бизнес-операция. |
-| R27–R29 | S3/S5 cancel vs unknown, late requires_review, refunds/missed events, process/DB restart с прежним check volume, Redis loss и lease. | Live external full/partial refunds/reconciliation и deployed PG с прежним PVC; нет финансовых/stock дублей по DB/HTTP/MCP traces. |
+| R19–R23 | S3 раздельные состояния, logical-order unique constraint/guard/intents/fencing/replica concurrency, insert-before-I/O/unknown, current≠paid, refund dedup/lease recovery; доставка отдельно от исполнения. | Проверка тех же гарантий на поставленном release с настоящим provider contract. |
+| R24–R26 | После R04 exact IDs/correlation/Money/status, rejected callback/redirect, atomic succeeded/paid_version/outbox. A/B: fulfilled+committed → paid_confirmed; cannot_fulfill+released/expired+reason → succeeded/delivered/requires_review; already_processed без второго stock effect, outage/lost ack → retry, malformed ack не подтверждает исполнение. | Настоящий test MCP create после согласия, точная сумма/валюта/статус оплаченной версии, валидный ack и отдельный typed fulfillment outcome; единственное применение магазином. |
+| R27–R29 | S3/S5 A lost reply → edit/confirm B → begin B denied → late success A: current=B/paid=A, outbox/резерв A, один provider effect. Гонки edit/reprepare/begin/settlement/tabs/replicas/restart, отказ менять резерв A до HTTP, cancel vs unknown, terminal cannot_fulfill vs outage, refunds/missed events, DB restart на прежнем check volume, Redis loss/lease. | Live external full/partial refunds/reconciliation и deployed PG с прежним PVC; нет финансовых/stock дублей по DB/HTTP/MCP traces. |
 | R30–R32 | S3 UI component checks: narrow/input/scroll/empty cart, placeholder, сравнение/график с/без данных/flag, consent/link/status/refund/reload. | Отдельный integration-блок создаёт и запускает browser `tests/e2e`. |
 | R33–R34 | S4/S5 каждый Dockerfile/image/inventory, chart/schema/base/demo без drift, secret names/keys, ports/probes/resources/PVC config и internal/external DB/Redis render. | Build outputs согласуют финальные digests/manifests; после deploy install/upgrade/migrations/PVC retention и probes outage/recovery. |
 | R35–R36 | S2–S5 stdout correlation/redaction, protected report, полная матрица доступных evidence/оставшихся сценариев. | Loki collection/search при существующем Loki и финальный отчёт реальных Live/release наблюдений. |
@@ -476,7 +542,12 @@ stdout проверяется; отдельный Loki не ставится. Re
 - Неполные OpenAPI, SSRF/prompt injection и несовместимые ответы требуют
   ограниченного DSL/allowlist, лимитов, capability pause и явной новой активации.
 - Concurrency/lost responses/crash требуют PostgreSQL constraints, стабильных
-  ключей и lease; transport retries проверяются отдельно до checkout.
+  ключей и lease. Version-only индекс допускает второй платёж через B;
+  обязательны logical-order guard/constraint, отдельный paid_version и fencing
+  mutating intents. Transport retries проверяются отдельно до checkout.
+- Ack доставки без typed outcome не доказывает исполнение. Неоднозначный
+  mapping приостанавливает зависимое действие; timeout не становится отказом,
+  terminal cannot_fulfill не стирает платёж и не повторяется бесконечно.
 - PVC Retain, миграции и external DB/Redis требуют локальных recovery checks
   и позднего install/upgrade/restore на целевом storage. Оператор предоставляет
   backup/cluster/storage; code completion не утверждает их runtime-проверку.
@@ -490,35 +561,51 @@ stdout проверяется; отдельный Loki не ставится. Re
   Ограничения authoring, отсутствие ключей или временно unavailable capability
   не уменьшают утверждённый продуктовый объём.
 
-## Остаточные блокеры alignment и штатного Gate
+## Актуальный residual handoff
 
-Эти исправления внесены только в owned `PLAN.md` и `solution.yaml`.
-Ниже — конкретный handoff владельцам остальных документов для штатного
-alignment/человеческого Gate Conductor; это не новый approval gate и не
-утверждение, что весь репозиторий уже согласован.
+План и solution согласуются с frozen inputs; исправление остальных документов
+передаётся их владельцам. При чтении текущего checkout подтверждены следующие
+границы закрытого и оставшегося. Новых approval gates или продуктовых задач
+из повторов review не возникает, полная согласованность репозитория не заявляется.
 
-1. `tasks.yaml`: изменить AC T23 (финальные registry digests/OCI publication),
-   T24 (обязательный public HTTPS/Helm rollout/Live pass до завершения кода),
-   T07/T09 (Live completion vs offline adapter), T03 (операторский evidence/access
-   механизм). T02/T22 также должны различать local refs и release build outputs.
-   Исправить tier assignments по таблице выше; сохранить независимые ветви при
-   блокировке R04 и не добавлять зависимость от registry/кластера к code tasks.
-2. `SPEC.md` Packaging/Verification/Limits, `contracts/deployment.md` и
-   `contracts/payment-mcp.md`: согласовать владельцев build/push/deploy,
-   раннюю Q1 prerequisite, локальную проверку vs поздние Live-сценарии.
-   Сейчас deployment contract требует ручную OCI publication оператором,
-   payment contract включает T24 в незавершённые из-за provider access.
-   Финансовая приёмка остаётся открытой, но подготовка локального отчёта T24
-   не должна зависеть от наличия публичного release.
-3. `coverage.yaml`: сохранить все R01–R36 и шесть групп; проверить ссылки после
-   уточнения AC. T24 — подготовка/агрегация evidence, не доказательство всех
-   внешних критериев. Явно отразить поздних владельцев integration/build/deploy/
-   release acceptance в SPEC/матрице без фиктивных выполненных задач.
-4. Внешние факты остаются открыты: достаточный real payment MCP evidence/access
-   до checkout (блокирующий R04); Live модель/планы A/B и продуктовый MCP payment,
-   финальный registry digest и публичный Helm/HTTPS/PVC acceptance — на своих
-   последующих шагах. Отсутствие доказательств не означает отказ от полного
-   выпуска или разрешение подмены. Полный аудит эксперимента остаётся S1/T06.
+**Уже согласовано:** SPEC Delivery boundaries, contracts/deployment.md и
+payment-mcp.md, T03/T07/T09/T22/T23/T24 отделяют локальное завершение от
+pipeline build/push, deploy и поздней Live/release приёмки. T03 содержит механизм
+operator bundle/runner, T24 независим от раннего payment blocker. Текущие tiers
+соответствуют T1/T2/T3. Это закрытие документных замечаний, без утверждения о
+готовом коде/проверенном MCP. Повторно исправлять эти пункты не требуется.
+
+**Осталось согласовать (таблица задач выше):**
+
+1. `contracts/state.md` содержит partial unique index по order_version_id,
+   payment-mcp.md и T16 ограничивают attempt версией. Нужны logical-order
+   guard/constraint, current/paid IDs, lock order, intents/revision/fencing и
+   межверсионный сценарий в SPEC/state/payment/browser/store schemas и
+   T04/T12/T16/T17/T21/coverage.
+2. SPEC Product, state и T15 ещё связывают payment ack с paid_confirmed/commit.
+   `store-tools.schema.json` BusinessAck не содержит typed fulfillment_outcome,
+   `store-mcp.md` опирается на order_status. Перенести таблицу outcome в
+   schemas/mapping/state/worker и T15/T17/T19/T21/coverage; различать delivery,
+   исполнение, terminal cannot_fulfill и временный outage одинаково.
+3. `browser-api.yaml` MachineCredential.token required и writeOnly одновременно.
+   Убрать writeOnly только у response token, сохранить у OperatorLogin.password;
+   согласовать issuance/initialize/list/call/expiry/revoke в store-mcp,
+   T05/T10/T21 и coverage R09, с hash-only persistence и без token в логах.
+4. SPEC Product, ui-agent и T12/T13/T19/T21/coverage должны явно закрепить
+   универсальную policy и дополнительный fixture R12. Обновить SPEC Alignment
+   handoff: он пока перечисляет внешние evidence, пропуская эти действительные
+   междокументные противоречия. Brief уже содержит все шесть корректировок.
+
+**Внешние доказательства:** достаточный real payment MCP bundle/runner/access
+до checkout пока не представлен (блокирующий R04/T03). Конкретно отсутствует
+redacted bundle с реальными list/call и всеми наблюдениями гарантий либо
+авторизованный runner с тестовым профилем, сетью и scoped secret injection.
+Полный аудит эксперимента — S1/T06. Live-модель/активация A/B, продуктовый
+MCP payment/refunds, registry digests и Helm/HTTPS/PVC/Loki при наличии обязательны
+на своих последующих этапах и пока not_verified. Прямой API/stub не заменяет
+MCP. Отсутствие чужих частей review-пакета или runtime-приёмки при планировании
+не создаёт новых требований; одинаковый дефект нескольких частей учитывается
+один раз. Ограничения authoring не изменяют полный продуктовый scope.
 
 Сохраняются supplied `module:architecture-patterns@2` и
 `skill:codebase-design@1`: авторитетный owner каждого инварианта, глубокие
