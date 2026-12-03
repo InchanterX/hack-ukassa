@@ -13,7 +13,7 @@ component tests, checksums and screenshots cannot satisfy that prerequisite.
 
 ## Available implementation
 
-Implementation revision: `909db8578320c25857b646d11920f981becedfa1`.
+Implementation revision: `10bf32ed4f0c80618bb2cd82f0c4cd7d2b274099`.
 
 - `scripts/payment-probe/probe.mjs` supports an operator-run or authorized-runner
   capture using an explicit HTTPS/test profile and private scoped credential
@@ -33,6 +33,10 @@ Implementation revision: `909db8578320c25857b646d11920f981becedfa1`.
   MCP result envelope; the response-loss event is linked to the unknown create
   and recovery must use a successful noncreating read. Embedded JSON redaction
   fails on credential overlap with identity/Money instead of rewriting evidence.
+  Refund records now require successful calls to the mapped MCP read, with each
+  refund's ID/payment link/Money/status preserved in the actual result. An
+  operator summary alone is insufficient. References can address decoded fields
+  inside original MCP text JSON without replacing the original envelope.
 - `server/src/modules/payment-provider/index.ts` registers an unavailable
   provider through existing module discovery. Capabilities are all false.
   Create returns `unknown` with `sent:false`; reconciliation stays `unresolved`;
@@ -79,7 +83,7 @@ from session, dialogue or reservation settings.
 | SDK/transport/proxy retry boundaries | not_verified | Real transport request counts and proxy retry policy/observations. Local retry blocking and SDK configuration do not prove upstream behavior. |
 | Same key with changed arguments | local regression passed; provider behavior not_verified | Probe/adapter reject changed local input before I/O. Still need external observed behavior documented independently. |
 | Authenticated status | not_verified | Actual authentication mechanism and correlated ID/Money/status response. |
-| Refund discovery | not_verified | Actual authenticated partial/full refund reads, payment linkage, pagination exhaustion and missed-notification recovery. |
+| Refund discovery | not_verified | Actual successful mapped MCP reads containing partial/full refund IDs, original payment links, exact Money and separate statuses; authenticated pagination exhaustion and missed-notification recovery evidence. |
 | Callback authenticity | not_verified | Actual verification/read contract plus valid/fake/mismatched callback traces; fake payload must produce no verified financial snapshot. |
 | Separate payment expiry | not_verified | Actual provider expiry field/semantics and independent store reservation deadline. |
 
