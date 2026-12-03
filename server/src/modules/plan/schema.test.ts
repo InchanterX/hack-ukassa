@@ -229,3 +229,23 @@ for (const keyword of ['if', 'then', 'else', 'items']) it(`rejects unsupported f
   expect(http).toHaveBeenCalledTimes(0);
   expect(validatePlan(JSON.stringify(f.plan), f.context).diagnostics).toContainEqual(expect.objectContaining({ field: '/sources/openapi', message: 'Unprovable schema' }));
 });
+
+for (const kind of ['resource id', 'schema dialect', 'OpenAPI dialect']) it(`refuses unsupported reference semantics from ${kind}`, () => {
+  const f = fixture();
+  const parameter = f.api.paths['/products/{id}'].get.parameters[0];
+  f.plan.operations.get_product.steps[0].request.path.id = { source: 'literal', value: 'a' };
+  if (kind === 'resource id') {
+    // Inside this resource #/$defs/id denotes an integer. Resolving against
+    // the containing OpenAPI document would incorrectly find a string schema.
+    f.api.$defs = { id: str };
+    parameter.schema = { $id: 'urn:synthetic:resource', $defs: { id: { type: 'integer' } }, allOf: [{ $ref: '#/$defs/id' }] };
+  } else if (kind === 'schema dialect') parameter.schema.$schema = 'http://json-schema.org/draft-04/schema#';
+  else f.api.jsonSchemaDialect = 'http://json-schema.org/draft-04/schema#';
+  f.refresh();
+  const http = vi.fn();
+  expect(() => withValidatedPlan(JSON.stringify(f.plan), f.context, http)).toThrow(InvalidPlan);
+  expect(http).toHaveBeenCalledTimes(0);
+  expect(validatePlan(JSON.stringify(f.plan), f.context).diagnostics).toContainEqual(expect.objectContaining({
+    field: '/sources/openapi', message: expect.stringMatching(/unsupported|Unsupported/),
+  }));
+});
