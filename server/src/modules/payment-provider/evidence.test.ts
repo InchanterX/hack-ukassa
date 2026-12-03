@@ -159,10 +159,16 @@ async function structuralBundle(change = (_files: any) => {}) {
     { id: 'changed', time, layer: 'sdk', method: 'tools/call', params: { name: 'create_payment', arguments: { ...args, money: { minor: '119999', currency: 'RUB' } } }, outcome: 'local_conflict', networkRequests: 0 },
     { id: 'read', time, layer: 'sdk', method: 'tools/call', params: { name: 'read_payment' }, outcome: 'result', result },
     { id: 'read-http', time, layer: 'http', callId: 'read', method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: { name: 'read_payment' } } },
+    { id: 'refund-read', time, layer: 'sdk', method: 'tools/call', params: { name: 'read_refunds', arguments: { payment: 'payment-1' } }, outcome: 'result', result: {
+      content: [], structuredContent: {
+        partial: { id: 'partial-1', payment: 'payment-1', money: { minor: '10000', currency: 'RUB' }, status: 'succeeded' },
+        full: { id: 'full-1', payment: 'payment-1', money: { minor: '110000', currency: 'RUB' }, status: 'succeeded' },
+      },
+    } },
+    { id: 'refund-read-http', time, layer: 'http', callId: 'refund-read', method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: { name: 'read_refunds', arguments: { payment: 'payment-1' } } } },
     { id: 'independent-proof', time, layer: 'operator-effect-ledger', result: {
       before: 0, after: 1, authentication: 'test-auth-observation', proxyPolicyRef: metadata.transport.proxyPolicyRef,
-      partialRefundId: 'partial-1', fullRefundId: 'full-1', partialMoney: { minor: '10000', currency: 'RUB' }, fullMoney: { minor: '110000', currency: 'RUB' },
-      status: 'succeeded', completeness: true, pagination: 'exhausted-cursor', missedNotificationRecovery: 'authenticated-scan',
+      completeness: true, pagination: 'exhausted-cursor', missedNotificationRecovery: 'authenticated-scan',
       genuine: 'wakeup', fake: 'rejected', mismatched: 'rejected', reservationExpiresAt: '2026-12-03T22:00:00Z',
     } },
   ];
@@ -186,13 +192,18 @@ async function structuralBundle(change = (_files: any) => {}) {
     'lost-response': observed([ref('lostOutcome', 'lost', '/outcome'), ref('recoveredKey', 'repeat', '/params/arguments/key'), ref('recoveredCorrelation', 'read', '/result/structuredContent/correlation'), ref('recoveredProviderId', 'read', '/result/structuredContent/id'), proof('effectsBefore', 'before'), proof('effectsAfter', 'after')]),
     'retry-boundaries': observed([proof('proxyPolicyRef')]),
     status: observed([ref('providerPaymentId', 'read', '/result/structuredContent/id'), ref('correlation', 'read', '/result/structuredContent/correlation'), ref('money', 'read', '/result/structuredContent/money'), ref('status', 'read', '/result/structuredContent/status'), proof('authentication')]),
-    refunds: observed(['partialRefundId', 'fullRefundId', 'partialMoney', 'fullMoney', 'status', 'completeness', 'pagination', 'missedNotificationRecovery', 'authentication'].map(name => proof(name))),
+    refunds: observed([
+      ...['partial', 'full'].flatMap(prefix => Object.entries({ RefundId: 'id', PaymentId: 'payment', Money: 'money', Status: 'status' }).map(([role, field]) => ref(prefix + role, 'refund-read', '/result/structuredContent/' + prefix + '/' + field))),
+      ...['completeness', 'pagination', 'missedNotificationRecovery', 'authentication'].map(name => proof(name)),
+    ]),
     'callback-authenticity': observed([proof('genuineOutcome', 'genuine'), proof('fakeOutcome', 'fake'), proof('mismatchedOutcome', 'mismatched'), proof('authentication')]),
     'payment-expiry': observed([ref('paymentExpiresAt', 'read', '/result/structuredContent/expiresAt'), proof('reservationExpiresAt')]),
   };
   const mapping = Object.fromEntries(['create', 'reconcile', 'refunds', 'verifyNotification'].map(method => [method, {
     tool: method === 'create' ? 'create_payment' : method === 'refunds' ? 'read_refunds' : 'read_payment',
-    authenticationEvidence: 'test-auth-observation', fields: { providerPaymentId: { eventId: 'read', pointer: '/result/structuredContent/id' } },
+    authenticationEvidence: 'test-auth-observation', fields: method === 'refunds'
+      ? { providerRefundId: { eventId: 'refund-read', pointer: '/result/structuredContent/partial/id' } }
+      : { providerPaymentId: { eventId: 'read', pointer: '/result/structuredContent/id' } },
   }]));
   const files = { 'trace.json': trace, 'observations.json': observations, 'mapping.json': mapping };
   change(files);
@@ -205,6 +216,80 @@ it('structurally complete supplied observations still cannot enable checkout or 
   const result = await structuralBundle();
   expect(result).toMatchObject({ status: 'complete_for_mapping_review', checkout: false, problems: [] });
   expect(result.remaining.join(' ')).toContain('T03 remains open');
+});
+it('accepts linked refund records read on separate pages of the mapped MCP tool', async () => {
+  const result = await structuralBundle(files => {
+    const trace = files['trace.json'];
+    const read = trace.find(event => event.id === 'refund-read');
+    const second = structuredClone(read);
+    second.id = 'refund-read-two';
+    second.params.arguments.cursor = 'next-refund-page';
+    delete second.result.structuredContent.partial;
+    delete read.result.structuredContent.full;
+    trace.push(second,
+      { id: 'refund-read-two-http', time: read.time, layer: 'http', callId: second.id, method: 'POST', outcome: 'send', rpc: { method: 'tools/call', params: second.params } },
+      { id: 'refund-read-two-response', time: read.time, layer: 'http', callId: second.id, method: 'POST', outcome: 'response', status: 200 },
+    );
+    for (const ref of files['observations.json'].refunds.refs) {
+      if (ref.role.startsWith('full')) ref.eventId = second.id;
+    }
+  });
+  expect(result).toMatchObject({ status: 'complete_for_mapping_review', checkout: false, problems: [] });
+});
+function refundTextResult(files: any) {
+  const result = files['trace.json'].find(event => event.id === 'refund-read').result;
+  result.content = [{ type: 'text', text: JSON.stringify(result.structuredContent) }];
+  delete result.structuredContent;
+  for (const ref of [
+    ...files['observations.json'].refunds.refs.filter(ref => ref.eventId === 'refund-read'),
+    ...Object.values(files['mapping.json'].refunds.fields),
+  ] as any[]) {
+    ref.jsonPointer = ref.pointer.slice('/result/structuredContent'.length);
+    ref.pointer = '/result/content/0/text';
+  }
+}
+it('resolves exact refund fields from actual MCP text JSON while retaining the original SDK envelope', async () => {
+  expect(await structuralBundle(refundTextResult)).toMatchObject({ status: 'complete_for_mapping_review', checkout: false, problems: [] });
+});
+it.each([
+  ['non-JSON text', files => { files['trace.json'].find(event => event.id === 'refund-read').result.content[0].text = 'Unstructured refund report'; }],
+  ['missing decoded field', files => { files['observations.json'].refunds.refs.find(ref => ref.role === 'partialRefundId').jsonPointer = '/partial/missing'; }],
+  ['malformed decoded pointer', files => { files['observations.json'].refunds.refs.find(ref => ref.role === 'partialRefundId').jsonPointer = { pointer: '/partial/id' }; }],
+])('rejects %s instead of trusting a detached decoded refund value', async (_label, change) => {
+  const result = await structuralBundle(files => { refundTextResult(files); change(files); });
+  expect(result).toMatchObject({ status: 'incomplete', checkout: false });
+  expect(result.problems).toContain('mismatched trace value: refunds');
+});
+function refundValue(files: any, role: string, value: unknown) {
+  const ref = files['observations.json'].refunds.refs.find(ref => ref.role === role);
+  const path = ref.pointer.slice(1).split('/');
+  const source = path.slice(0, -1).reduce((item, key) => item[key], files['trace.json'].find(event => event.id === ref.eventId));
+  source[path.at(-1)!] = value;
+  ref.value = value;
+}
+it.each([
+  ['operator summary replacing MCP refunds', files => { files['trace.json'].find(event => event.id === 'refund-read').layer = 'operator-summary'; }, 'refund records require a successful mapped MCP read: partial'],
+  ['errored refund read', files => { files['trace.json'].find(event => event.id === 'refund-read').result.isError = true; }, 'refund records require a successful mapped MCP read: partial'],
+  ['missing refund envelope', files => { delete files['trace.json'].find(event => event.id === 'refund-read').result.content; }, 'refund records require a successful mapped MCP read: partial'],
+  ['unsuccessful refund transport', files => { files['trace.json'].find(event => event.id === 'refund-read-http-response').status = 401; }, 'missing successful tools/call HTTP response'],
+  ['wrong mapped refund tool', files => { files['mapping.json'].refunds.tool = 'read_payment'; }, 'refund records require a successful mapped MCP read: partial'],
+  ['partial refund of another payment', files => refundValue(files, 'partialPaymentId', 'payment-other'), 'refund payment linkage/status missing'],
+  ['full refund of another payment', files => refundValue(files, 'fullPaymentId', 'payment-other'), 'refund payment linkage/status missing'],
+  ['missing partial status', files => refundValue(files, 'partialStatus', ''), 'refund payment linkage/status missing'],
+  ['missing full status', files => refundValue(files, 'fullStatus', ''), 'refund payment linkage/status missing'],
+  ['partial currency mismatch', files => refundValue(files, 'partialMoney', { minor: '10000', currency: 'USD' }), 'incomplete authenticated refund scan'],
+  ['full currency mismatch', files => refundValue(files, 'fullMoney', { minor: '110000', currency: 'USD' }), 'incomplete authenticated refund scan'],
+  ['ambiguous duplicated refund reference', files => { const refs = files['observations.json'].refunds.refs; refs.push({ ...refs.find(ref => ref.role === 'partialRefundId') }); }, 'refund records require a successful mapped MCP read: partial'],
+  ['refund status in request instead of result', files => {
+    const read = files['trace.json'].find(event => event.id === 'refund-read');
+    read.params.arguments.status = 'succeeded';
+    files['trace.json'].find(event => event.id === 'refund-read-http').rpc.params = structuredClone(read.params);
+    files['observations.json'].refunds.refs.find(ref => ref.role === 'partialStatus').pointer = '/params/arguments/status';
+  }, 'refund records require a successful mapped MCP read: partial'],
+])('rejects %s with recomputed hashes and unchanged correlated values', async (_label, change, expected) => {
+  const result = await structuralBundle(change);
+  expect(result).toMatchObject({ status: 'incomplete', checkout: false });
+  expect(result.problems).toContain(expected);
 });
 function paginate(files: any) {
   const trace = files['trace.json'];

@@ -94,8 +94,12 @@ Each observations property has:
 
 These roles are **local evidence vocabulary**, never assumed MCP wire fields.
 Pointers must match actual schema/input/result/trace values. Embedded MCP text
-JSON remains a redacted string; point to that string or attach its decoded,
-source-linked record, preserving the original and its reference.
+JSON remains a redacted string. To reference one of its fields, set `pointer`
+to that actual string (for example `/result/content/0/text`) and add
+`jsonPointer` for the field within its decoded JSON (for example `/refunds/0/id`).
+`value` must equal that decoded field exactly. This also works for mapping
+references; invalid JSON or a missing field fails ingestion. No detached
+normalized record replaces the original SDK envelope.
 
 | Property | Required referenced roles |
 | --- | --- |
@@ -105,7 +109,7 @@ source-linked record, preserving the original and its reference.
 | `lost-response` | `lostOutcome`, `recoveredKey`, `recoveredCorrelation`, `recoveredProviderId`, `effectsBefore`, `effectsAfter` |
 | `retry-boundaries` | `proxyPolicyRef` |
 | `status` | `providerPaymentId`, `correlation`, `money`, `status`, `authentication` |
-| `refunds` | `partialRefundId`, `fullRefundId`, `partialMoney`, `fullMoney`, `status`, `completeness`, `pagination`, `missedNotificationRecovery`, `authentication` |
+| `refunds` | `partialRefundId`, `fullRefundId`, `partialPaymentId`, `fullPaymentId`, `partialMoney`, `fullMoney`, `partialStatus`, `fullStatus`, `completeness`, `pagination`, `missedNotificationRecovery`, `authentication` |
 | `callback-authenticity` | `genuineOutcome`, `fakeOutcome`, `mismatchedOutcome`, `authentication` |
 | `payment-expiry` | `paymentExpiresAt`, `reservationExpiresAt` |
 
@@ -113,7 +117,13 @@ Effect counts are independently observed counts for the same attempt/key before
 the original create and after repetition/recovery; their difference must be one.
 Read traces must show correlation and exact Money, not an amount-based search.
 Refund evidence must include external partial/full results, pagination exhaustion
-and recovery after a missed callback. Refund creation is not exposed by this
+and recovery after a missed callback. Each refund's ID, payment ID, Money and
+status must reference the result of a successful actual MCP call to the mapped
+refund read tool. Both payment IDs must match the correlated payment; the two
+records may come from one result or separate pages. An operator summary cannot
+replace these records. Authentication, pagination exhaustion and recovery still
+need their underlying source evidence and review; matching IDs and hashes alone
+do not establish those guarantees. Refund creation is not exposed by this
 probe or the buyer adapter. Use operator-supported external test operations.
 Callback traces must show valid verification (or authenticated-read wakeup),
 forged payload rejection/wakeup with no snapshot, and mismatched ID/Money rejection.
@@ -122,7 +132,8 @@ the store reservation deadline; it must never be copied from session/reserve TTL
 
 `mapping.json` has `create`, `reconcile`, `refunds`, `verifyNotification` entries.
 Each entry records actual `tool`, `authenticationEvidence` (artifact reference),
-and `fields` keyed by normalized capability, each `{eventId,pointer}`. Callback
+and `fields` keyed by normalized capability, each `{eventId,pointer}` with optional
+`jsonPointer` for a field inside actual MCP text JSON. Callback
 mapping may identify the actual authenticated-read tool if callbacks are wakeups;
 a native signature contract requires actual verification traces and an extension
 to the mapping checker if it uses no tool. Nothing assumes direct API metadata,
