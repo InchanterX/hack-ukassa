@@ -1,68 +1,197 @@
 # Operations scaffold
 
-This is not release or deployment evidence. The pipeline build owns image build,
-push, registry digests and final manifest rendering; deployment owns cluster
-installation. `deploy/images.yaml` records local source-revision references and
-pending release digests. Upstream version tags are not registry digests: pin and
-verify the real registry manifest digests in T22 before release.
+The pipeline build owns final builds, publication, registry digests and release
+manifest rendering; deployment owns cluster installation. Nothing here publishes
+or deploys. `deploy/images.yaml` distinguishes production/check upstream images
+from app/fixtures build contexts, Dockerfiles and local source-revision refs.
+Upstream version+OCI index digests were obtained from Docker Hub/MCR on
+2026-12-03. Local refs identify runtime source commit `078a073`; release digests
+remain `pending-build`, never Docker config IDs. T22/T23 repeat verification
+against final source, and pipeline build supplies actual release digests.
 
-## Local checks
+## Docker-only checks
 
-Use Docker Engine and Compose v2: `sh scripts/checks/run.sh validate` and
-`sh scripts/checks/run.sh component`. Vitest discovers co-located tests.
-`packaging` is reserved for T22 and deliberately fails until implemented.
-`docker compose -p ukassa-check --profile check run --build --rm e2e` is a
-future-suite interface, not evidence that e2e exists. It requires a lockfile
-pinning @playwright/test 1.57.0, a nonempty tests/e2e directory and healthy
-services. The browser receives only the disposable public local CA certificate.
-Only disposable check data may be removed with `docker compose -p ukassa-check
---profile check down --volumes --remove-orphans`.
+Use Docker Engine, Compose v2 and POSIX shell/tar utilities:
 
-Fixtures, infrastructure readiness and synthetic seed/reset controls belong to
-feature tasks; currently they are not implemented. Compose's unauthenticated DB
-and Redis are isolated disposable test services, never use these settings in a
-cluster. No external ports are published for those services.
+```sh
+sh scripts/checks/run.sh validate
+sh scripts/checks/run.sh component
+sh scripts/checks/render.sh
+```
 
-## Kubernetes
+The first two stream source into a pinned Node container with a temporary
+workspace and an isolated dependency volume; no host Node or daemon-visible
+workspace bind mount is required. Tests discover co-located module tests through
+the locked Vitest configuration. Concurrent validate/component runs share the
+npm volume: run them sequentially. `render.sh` runs pinned Helm lint, negative
+mode checks, all internal/external DB/Redis combinations, configuration overrides
+and generated drift checks. `packaging` dispatch is reserved for T22 and fails
+explicitly until its independent packaging suite is supplied.
 
-`sh scripts/render-deploy.sh [release-image-ref]` renders chart YAML to stdout
-using a pinned Helm tool version. `deploy/base` is the default chart rendering;
-the demo overlay supplies a namespace. Re-render and review after value changes;
-T22 owns drift, schema and exhaustive artifact checks. Provide Secret objects and
-TLS externally using the names and keys in `deploy/secrets.yaml`; that file is an
-inventory, not deployable secrets. Passwords must be URL-safe and Redis passwords
-must contain no whitespace or Redis config metacharacters until proper secret
-encoding is implemented. No real credentials belong in the repository.
+Compose project/network `ukassa-check` owns disposable volumes. PostgreSQL 17,
+Redis 7.4 and fixture roles have no published ports. The check DB uses trust auth
+and Redis has no password; these isolated synthetic settings never apply to the
+chart. CPU/memory constraints cover every service. App starts after successful
+migrations, healthy Redis and seeded fixtures. Caddy exposes only loopback
+`8443`, with alias `app.ukassa.test` inside the check network; host access needs
+that hostname mapped to loopback. Public origin is exactly
+`https://app.ukassa.test:8443`. Copy/trust only Caddy's public root certificate;
+the CA private key stays in the Caddy data volume. No TLS bypass is used.
 
-Chart settings expose app image/origin/host/TLS, store mode and URL, widget mode,
-model endpoint/name, test payment profile, existing Secret names, DB/Redis
-internal flags and external hosts, retention, storage and resources. Only
-`openapi_autogenerate`, `same_origin`, and test payment profile are supported.
-External DB/Redis must be provisioned, reachable and use the referenced secrets;
-set their internal flags false. App 8080 is Service 80 and ingress HTTPS 443;
-DB 5432 and Redis 6379 remain internal. PostgreSQL uses a 10Gi retained claim;
-retention is not a backup. Configure StorageClass as needed and test restore
-before production. Redis is ephemeral.
+```sh
+docker compose -p ukassa-check build app store-a
+docker compose -p ukassa-check up -d app proxy
+# Future integration owner runs this only after supplying tests and lockfile:
+docker compose -p ukassa-check --profile check run --build --rm e2e
+```
 
-Probes: app live/startup `/health/live`, readiness `/health/ready`; DB uses
-pg_isready and Redis authenticated PING. Startup period 2s/failure 60, readiness
-5s/3, liveness 10s/3, timeout 2s. Requests/limits are app and PG
-250m/256Mi to 1000m/1Gi, Redis 100m/64Mi to 500m/256Mi, migration
-100m/128Mi to 500m/256Mi. These are initial estimates, not load measurements.
-The init container runs the app image's advisory-locked ordered SQL migrations;
-failed migrations prevent app startup. Back up the DB before upgrade, retain the
-claim and verify restoration separately. Install/upgrade, concurrent migration,
-TLS and recovery have not been exercised here.
+The e2e service mounts the repository, including future `tests/e2e`, and runs
+Playwright 1.57.0 from its digest-pinned image. The script rejects a missing
+lockfile, missing/empty suite or a lockfile without matching `@playwright/test`;
+it never adds dependencies to that lockfile. It installs locked dependencies,
+waits up to 120s for the public CA, trusts it in Node/system/NSS, then waits up
+to 120s for verified TLS and `/health/ready` before running the suite. NSS tools
+are installed in the disposable runner if absent. Playwright's real nonzero
+exit code (including no discovered tests) is preserved. The workspace bind mount
+for this future integration interface requires the daemon to see the workspace.
+This task does not create or run e2e tests. Current app infrastructure readiness
+and UI-serving modules are later-owned prerequisites; full Compose startup is
+not claimed as verified.
+
+Remove only disposable check data, explicitly:
+
+```sh
+docker compose -p ukassa-check --profile check down --volumes --remove-orphans
+```
+
+## Synthetic fixture interface
+
+`dev/fixtures/Dockerfile` is the only fixture image; `ROLE` selects `store-a`,
+`store-b`, `model` or `payment-mcp`. It prefers feature-owned
+`dev/fixtures/dist/index.js` when present. Until then the owned
+`dev/checks/fixture-runtime.mjs` fallback starts all four roles with seed
+`ukassa-synthetic-v1` from `FIXTURE_SEED_PATH`. Compose explicitly supplies the
+image's `dev/checks/fixtures-seed.json`; another synthetic JSON file may be
+mounted read-only at that path. The seed includes verified ingredient lists,
+stock, integer-string RUB amounts, pickup and delivery for both acceptance
+requests. No credentials or real customer data are included.
+
+Internal-only scaffold endpoints:
+
+| Method/path | Behavior |
+| --- | --- |
+| GET `/health` | Role, seed ID and explicit `implementation: scaffold` |
+| GET `/__fixtures/state` | Seed copy, controlled clock, faults and effects |
+| POST `/__fixtures/reset` | Restore initial seed/clock; clear faults/effects |
+| POST `/__fixtures/time` | JSON `now` RFC3339 timestamp |
+| POST `/__fixtures/faults` | JSON boolean flags, e.g. `outage`; control state only |
+| GET `/products` (A), `/catalog` (B) | Distinct catalog wire shapes |
+
+Unknown/business operations return 501. Model completions, payment effects,
+reservations, two-step B checkout and operational fault effects remain feature
+implementation, never fake successful financial evidence. Later fixture source
+must preserve the seed-loading/control interface and take over the four roles;
+T22/T23 verify full behavior after that source arrives.
+
+## Kubernetes configuration
+
+The chart is the sole manifest template authority. Base uses chart defaults;
+`charts/ukassa/demo-values.yaml` supplies explicit demo host/TLS/origin, local
+image input, retained storage, all resources and test MCP profile/endpoint.
+`deploy/overlays/demo` is a chart-generated variant with its own kustomization,
+namespace `ukassa-demo`; it does not duplicate handwritten workload templates.
+The `.test` hosts are placeholders: the deploy owner must provide public DNS,
+verified TLS, endpoints and Secret objects before public acceptance.
+
+```sh
+sh scripts/render-deploy.sh > deploy/base/resources.yaml
+sh scripts/render-deploy.sh '' demo > deploy/overlays/demo/resources.yaml
+# Pipeline build substitutes its actual registry image@sha256 reference:
+sh scripts/render-deploy.sh "$UKASSA_RELEASE_IMAGE" base > deploy/base/resources.yaml
+sh scripts/render-deploy.sh "$UKASSA_RELEASE_IMAGE" demo > deploy/overlays/demo/resources.yaml
+```
+
+The renderer writes deterministic YAML to stdout, accepts image refs as arguments
+and uses pinned Helm without daemon bind mounts. Re-render both derivatives after
+chart changes; do not hand-edit them. T22 adds strict Kubernetes version/schema
+and kustomize checks. Operator install/upgrade commands after namespace, Secret,
+TLS and backup provisioning are `helm upgrade --install ukassa charts/ukassa
+--namespace ukassa-demo --create-namespace -f charts/ukassa/demo-values.yaml
+--set-string image="$UKASSA_RELEASE_IMAGE" --wait --timeout 5m`. Run Helm through
+the same pinned tooling in Docker if no host Helm is available. Inspect rollout,
+health and existing claim identity; never use uninstall/volume deletion as an
+upgrade or recovery method. Back up PostgreSQL before an upgrade and verify
+restore separately. Retain is not a backup.
+
+All Secret references are configurable names; `deploy/secrets.yaml` contains
+only names/keys, never Secret objects or values:
+
+| Setting | App environment / Secret key |
+| --- | --- |
+| `store.secret` | `STORE_API_TOKEN` / `api-token` |
+| `model.secret` | `MODEL_API_KEY` / `api-key` |
+| `payment.secret` | `PAYMENT_MCP_TOKEN` / `mcp-token` |
+| `operatorSecret` | `OPERATOR_PASSWORD_HASH` / `password-hash` |
+| `postgres.secret` | `PGPASSWORD` / `password` |
+| `redis.secret` | `REDIS_PASSWORD` / `password` |
+| `tlsSecret` | Ingress TLS / `tls.crt`, `tls.key` |
+
+Passwords are assembled into connection URLs by the image's runtime bootstrap
+using URL encoding. Internal Redis quotes/escapes its stdin configuration;
+password CR/LF is rejected rather than interpreted as config. Passwords never
+appear as literal manifest values or Redis CLI arguments. Migrations receive
+only PostgreSQL credentials; app receives the six relevant existing Secrets.
+Secret rotations require an operator rollout restart. No real credentials belong
+in source, inventory, values, image layers, frontend or logs.
+
+`values.yaml` documents defaults; `values.schema.json` rejects unsupported modes,
+unknown fields, invalid types, insecure origins and invalid ports. Required
+merged defaults remain available when a partial override file is supplied.
+Only `store.mode=openapi_autogenerate`, `widget.embedding.mode=same_origin` and
+`payment.profile=test` are supported. ConfigMap environment is the interface for
+later app modules; rendering a setting alone is not proof a feature consumes it.
+
+| Values | Runtime configuration |
+| --- | --- |
+| `publicOrigin`, `ports.app` | `PUBLIC_ORIGIN`, `PORT` |
+| `store.url/openapiUrl/docsUrl/allowlist/mode` | `STORE_URL`, `STORE_OPENAPI_URL`, `STORE_DOCS_URL`, JSON `STORE_ALLOWLIST`, `STORE_MODE` |
+| `widget.embedding.mode` | `WIDGET_EMBEDDING_MODE` |
+| `model.url/name`, `payment.url/profile` | `MODEL_URL`, `MODEL_NAME`, `PAYMENT_MCP_URL`, `PAYMENT_PROFILE` |
+| `retention.sessionSeconds/dialogueSeconds/reservationSeconds` | `SESSION_TTL_SECONDS`, `DIALOGUE_RETENTION_SECONDS`, `RESERVATION_TTL_SECONDS` |
+| `retention.financialSeconds/paymentSeconds` | `FINANCIAL_RETENTION_SECONDS`, `PAYMENT_RETENTION_SECONDS` (0 disables expiry; financial/job deletion stays disabled in first release) |
+| `limits.*`, `tariff.*` | Input/context/turn/session bounds, rate/burst and explicit USD tariff; default tariff 0 means unconfigured |
+| `features.storeEnabled/paymentsEnabled` | `STORE_ENABLED`, `PAYMENTS_ENABLED` |
+| `postgres.*`, `redis.*` | PG host/port/user/database and Redis host/port/password, encoded to `DATABASE_URL`/`REDIS_URL` at startup |
+
+For external DB/Redis set the respective `internal: false`, reachable host,
+port and existing Secret name. Internal workload/Service/PVC are then omitted.
+Configure external TLS/network policy separately for the selected provider;
+the current scaffold connection bootstrap uses PostgreSQL/Redis default client
+transport. No DB/Redis ports are publicly exposed by the chart. App defaults:
+8080, Service 80→8080, Ingress HTTPS443. `ports`, `probes` and each workload's
+`resources` are configurable. PostgreSQL has retained 10Gi ReadWriteOnce storage,
+configurable size/StorageClass; Redis is disposable with no persistent volume.
+
+App startup/liveness `/health/live` and readiness `/health/ready` check only
+local process/dependencies. PostgreSQL uses pg_isready, Redis authenticated PING.
+Probe defaults: startup period 2s/failure 60, readiness 5s/3, liveness 10s/3;
+all timeouts 2s. Requests→limits: app and PG 250m/256Mi→1000m/1Gi,
+Redis 100m/64Mi→500m/256Mi, migration 100m/128Mi→500m/256Mi. These are initial
+estimates, not load measurements. The same-image migration init waits for DB
+(up to `migrationWaitSeconds`, default 120), then existing ordered SQL migrations
+serialize with PostgreSQL advisory lock; failure blocks the app. No DB hook runs
+before internal PG is available. Compose app waits for migration exit 0.
 
 ## S5 verification ownership
 
 | Artifacts | T22 packaging | T23 integrated local evidence |
 | --- | --- | --- |
-| Dockerfile and app image | clean build, dependencies, inventory, secret/layer scan | runtime UI/API, migration, non-root, shutdown |
-| dev/fixtures/Dockerfile and fixture image | clean build, inventory, secret scan | four roles, deterministic seed/reset and faults |
-| Compose, Caddy, checks and e2e runner images | config, image inventory, dependency and TLS/CA contract | health, clean startup/cleanup, trust and missing-suite failure |
-| Helm chart and generated base/demo manifests | lint, schema/enums, external combinations, drift, secret refs, every image | install/upgrade, PVC, probes, migration concurrency and recovery |
-| image and secret inventories | verify all references and names/keys, real immutable digests, no secret values | compare built images and rendered deployment refs |
+| Dockerfile/app image | Clean build, production deps, inventory, layers/client secret scan | UI/API/MCP, migrate, non-root/8080, SIGTERM/drain, leases |
+| dev/fixtures/Dockerfile/fixture image | Clean build, all roles, seed/control interface, inventory, secret scan | Deterministic reset/time/fault effects and A/B business behavior |
+| Compose/Caddy/check/e2e images and scripts | Config, image inventory, dependency/resource/TLS/CA contracts, missing-suite/lock failures | Clean startup/cleanup, CA trust/health and real runner exit code |
+| Chart and generated base/demo | Lint, schema/modes, A/B/all internal/external combinations, kustomize, strict Kubernetes schema, double-render drift, ports/probes/resources/storage/Secret refs | Install/upgrade, same PVC/recovery, dependency readiness, concurrent migrations |
+| Inventories, renderer, proxy/check helpers | Every FROM/image/ref accounted for; real immutable upstream digests; names/keys only; eventual release image input | Compare runtime and rendered references after final build |
 
-Unverified scaffolds are not passes. T22/T23 must address uncovered config,
-resource limits and fixture interfaces before claiming the corresponding checks.
+Only actual runs count as evidence. Integration owns `tests/e2e`, pipeline build
+owns final publication/digests, deploy owns rollout, and public/Live evidence is
+separate. No cluster install/upgrade, recovery, full app TLS or e2e is claimed here.

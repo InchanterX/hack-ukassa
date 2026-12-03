@@ -4,7 +4,7 @@ kind: Service
 metadata: {name: ukassa-redis}
 spec:
   selector: {app: ukassa-redis}
-  ports: [{port: 6379, targetPort: 6379}]
+  ports: [{port: {{ .Values.ports.redis }}, targetPort: {{ .Values.ports.redis }}}]
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -18,13 +18,26 @@ spec:
       containers:
         - name: redis
           image: {{ .Values.redis.image | quote }}
-          command: [sh, -c, 'printf "requirepass %s\n" "$REDIS_PASSWORD" | exec redis-server -']
+          command:
+            - sh
+            - -ec
+            - |
+              clean=$(printf '%s' "$REDIS_PASSWORD" | tr -d '\r\n')
+              [ "$clean" = "$REDIS_PASSWORD" ] || exit 1
+              escaped=$(printf '%s' "$REDIS_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')
+              printf 'port %s\nrequirepass "%s"\n' '{{ .Values.ports.redis }}' "$escaped" | redis-server -
           env:
             - name: REDIS_PASSWORD
               valueFrom: {secretKeyRef: {name: {{ .Values.redis.secret }}, key: password}}
-          ports: [{containerPort: 6379}]
-          startupProbe: {exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping']}, periodSeconds: 2, failureThreshold: 60, timeoutSeconds: 2}
-          readinessProbe: {exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping']}, periodSeconds: 5, failureThreshold: 3, timeoutSeconds: 2}
-          livenessProbe: {exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping']}, periodSeconds: 10, failureThreshold: 3, timeoutSeconds: 2}
+          ports: [{containerPort: {{ .Values.ports.redis }}}]
+          startupProbe:
+            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p {{ .Values.ports.redis }} ping']}
+            {{- toYaml .Values.probes.startup | nindent 12 }}
+          readinessProbe:
+            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p {{ .Values.ports.redis }} ping']}
+            {{- toYaml .Values.probes.readiness | nindent 12 }}
+          livenessProbe:
+            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p {{ .Values.ports.redis }} ping']}
+            {{- toYaml .Values.probes.liveness | nindent 12 }}
           resources: {{- toYaml .Values.resources.redis | nindent 12 }}
 {{- end }}

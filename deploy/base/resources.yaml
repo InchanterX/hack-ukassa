@@ -5,11 +5,35 @@ kind: ConfigMap
 metadata:
   name: ukassa-config
 data:
+  PORT: "8080"
   PUBLIC_ORIGIN: "https://app.ukassa.test"
   STORE_URL: "https://store.example.test"
+  STORE_OPENAPI_URL: "https://store.example.test/openapi.json"
+  STORE_DOCS_URL: "https://store.example.test/docs"
+  STORE_ALLOWLIST: "[\"https://store.example.test\"]"
   STORE_MODE: "openapi_autogenerate"
+  WIDGET_EMBEDDING_MODE: "same_origin"
   MODEL_URL: "https://model.example.test"
   MODEL_NAME: "deepseek-chat"
+  PAYMENT_MCP_URL: "https://payment-mcp.example.test/mcp"
+  PAYMENT_PROFILE: "test"
+  SESSION_TTL_SECONDS: "86400"
+  DIALOGUE_RETENTION_SECONDS: "2592000"
+  RESERVATION_TTL_SECONDS: "7200"
+  FINANCIAL_RETENTION_SECONDS: "0"
+  PAYMENT_RETENTION_SECONDS: "0"
+  INPUT_MAX_CHARACTERS: "8000"
+  CONTEXT_MAX_TOKENS: "32000"
+  TURN_MAX_STEPS: "12"
+  TURN_MAX_SECONDS: "60"
+  SESSION_MAX_TOKENS: "100000"
+  SESSION_MAX_USD: "1"
+  RATE_REQUESTS_PER_MINUTE: "30"
+  RATE_BURST: "10"
+  TARIFF_INPUT_USD_PER_MILLION: "0"
+  TARIFF_OUTPUT_USD_PER_MILLION: "0"
+  STORE_ENABLED: "true"
+  PAYMENTS_ENABLED: "true"
 ---
 # Source: ukassa/templates/app.yaml
 apiVersion: v1
@@ -44,21 +68,24 @@ spec:
   replicas: 1
   selector: {matchLabels: {app: ukassa-app}}
   template:
-    metadata: {labels: {app: ukassa-app}}
+    metadata:
+      labels: {app: ukassa-app}
+      annotations:
+        checksum/config: 12c331220e0f0b822395d3451e2fc4babad384916911e32cb0aab228aa0a2db7
     spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000}
       initContainers:
         - name: migrate
-          image: "ukassa-app:source-95a20c590875"
-          command: [node, server/dist/migrate.js]
-          env: &appEnv
+          image: "ukassa-app:source-078a073"
+          command: [node, dev/checks/runtime-env.mjs, migrate]
+          env:
+            - {name: PGHOST, value: "ukassa-postgresql"}
+            - {name: PGPORT, value: "5432"}
+            - {name: PGDATABASE, value: "ukassa"}
+            - {name: PGUSER, value: "ukassa"}
+            - {name: MIGRATION_WAIT_SECONDS, value: "120"}
             - name: PGPASSWORD
               valueFrom: {secretKeyRef: {name: ukassa-postgresql, key: password}}
-            - name: REDIS_PASSWORD
-              valueFrom: {secretKeyRef: {name: ukassa-redis, key: password}}
-            - name: DATABASE_URL
-              value: "postgresql://ukassa:$(PGPASSWORD)@ukassa-postgresql:5432/ukassa"
-            - name: REDIS_URL
-              value: "redis://:$(REDIS_PASSWORD)@ukassa-redis:6379"
           resources:
             limits:
               cpu: 500m
@@ -68,13 +95,43 @@ spec:
               memory: 128Mi
       containers:
         - name: app
-          image: "ukassa-app:source-95a20c590875"
+          image: "ukassa-app:source-078a073"
           ports: [{name: http, containerPort: 8080}]
-          env: *appEnv
+          env:
+            - {name: PGHOST, value: "ukassa-postgresql"}
+            - {name: PGPORT, value: "5432"}
+            - {name: PGDATABASE, value: "ukassa"}
+            - {name: PGUSER, value: "ukassa"}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: ukassa-postgresql, key: password}}
+            - {name: REDIS_HOST, value: "ukassa-redis"}
+            - {name: REDIS_PORT, value: "6379"}
+            - name: REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: ukassa-redis, key: password}}
+            - name: STORE_API_TOKEN
+              valueFrom: {secretKeyRef: {name: ukassa-store, key: api-token}}
+            - name: MODEL_API_KEY
+              valueFrom: {secretKeyRef: {name: ukassa-model, key: api-key}}
+            - name: PAYMENT_MCP_TOKEN
+              valueFrom: {secretKeyRef: {name: ukassa-yookassa, key: mcp-token}}
+            - name: OPERATOR_PASSWORD_HASH
+              valueFrom: {secretKeyRef: {name: ukassa-operator, key: password-hash}}
           envFrom: [{configMapRef: {name: ukassa-config}}]
-          startupProbe: {httpGet: {path: /health/live, port: http}, periodSeconds: 2, failureThreshold: 60, timeoutSeconds: 2}
-          readinessProbe: {httpGet: {path: /health/ready, port: http}, periodSeconds: 5, failureThreshold: 3, timeoutSeconds: 2}
-          livenessProbe: {httpGet: {path: /health/live, port: http}, periodSeconds: 10, failureThreshold: 3, timeoutSeconds: 2}
+          startupProbe:
+            httpGet: {path: /health/live, port: http}
+            failureThreshold: 60
+            periodSeconds: 2
+            timeoutSeconds: 2
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+            failureThreshold: 3
+            periodSeconds: 5
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet: {path: /health/live, port: http}
+            failureThreshold: 3
+            periodSeconds: 10
+            timeoutSeconds: 2
           resources:
             limits:
               cpu: "1"
@@ -95,15 +152,34 @@ spec:
     spec:
       containers:
         - name: redis
-          image: "redis:7.4.5-alpine"
-          command: [sh, -c, 'printf "requirepass %s\n" "$REDIS_PASSWORD" | exec redis-server -']
+          image: "redis:7.4.5-alpine@sha256:bb186d083732f669da90be8b0f975a37812b15e913465bb14d845db72a4e3e08"
+          command:
+            - sh
+            - -ec
+            - |
+              clean=$(printf '%s' "$REDIS_PASSWORD" | tr -d '\r\n')
+              [ "$clean" = "$REDIS_PASSWORD" ] || exit 1
+              escaped=$(printf '%s' "$REDIS_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')
+              printf 'port %s\nrequirepass "%s"\n' '6379' "$escaped" | redis-server -
           env:
             - name: REDIS_PASSWORD
               valueFrom: {secretKeyRef: {name: ukassa-redis, key: password}}
           ports: [{containerPort: 6379}]
-          startupProbe: {exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping']}, periodSeconds: 2, failureThreshold: 60, timeoutSeconds: 2}
-          readinessProbe: {exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping']}, periodSeconds: 5, failureThreshold: 3, timeoutSeconds: 2}
-          livenessProbe: {exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping']}, periodSeconds: 10, failureThreshold: 3, timeoutSeconds: 2}
+          startupProbe:
+            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 6379 ping']}
+            failureThreshold: 60
+            periodSeconds: 2
+            timeoutSeconds: 2
+          readinessProbe:
+            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 6379 ping']}
+            failureThreshold: 3
+            periodSeconds: 5
+            timeoutSeconds: 2
+          livenessProbe:
+            exec: {command: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -p 6379 ping']}
+            failureThreshold: 3
+            periodSeconds: 10
+            timeoutSeconds: 2
           resources:
             limits:
               cpu: 500m
@@ -126,16 +202,29 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: "postgres:17.6-alpine"
+          image: "postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94"
           ports: [{containerPort: 5432}]
+          args: ["-p", "5432"]
           env:
             - {name: POSTGRES_DB, value: "ukassa"}
             - {name: POSTGRES_USER, value: "ukassa"}
             - name: POSTGRES_PASSWORD
               valueFrom: {secretKeyRef: {name: ukassa-postgresql, key: password}}
-          startupProbe: {exec: {command: [sh, -c, 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"']}, periodSeconds: 2, failureThreshold: 60, timeoutSeconds: 2}
-          readinessProbe: {exec: {command: [sh, -c, 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"']}, periodSeconds: 5, failureThreshold: 3, timeoutSeconds: 2}
-          livenessProbe: {exec: {command: [sh, -c, 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"']}, periodSeconds: 10, failureThreshold: 3, timeoutSeconds: 2}
+          startupProbe:
+            exec: {command: [sh, -c, 'pg_isready -p 5432 -U "$POSTGRES_USER" -d "$POSTGRES_DB"']}
+            failureThreshold: 60
+            periodSeconds: 2
+            timeoutSeconds: 2
+          readinessProbe:
+            exec: {command: [sh, -c, 'pg_isready -p 5432 -U "$POSTGRES_USER" -d "$POSTGRES_DB"']}
+            failureThreshold: 3
+            periodSeconds: 5
+            timeoutSeconds: 2
+          livenessProbe:
+            exec: {command: [sh, -c, 'pg_isready -p 5432 -U "$POSTGRES_USER" -d "$POSTGRES_DB"']}
+            failureThreshold: 3
+            periodSeconds: 10
+            timeoutSeconds: 2
           volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
           resources:
             limits:

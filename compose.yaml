@@ -1,6 +1,6 @@
 name: ukassa-check
 x-fixture: &fixture
-  image: ukassa-fixtures:source-95a20c590875
+  image: ukassa-fixtures:source-078a073
   build:
     context: .
     dockerfile: dev/fixtures/Dockerfile
@@ -40,7 +40,7 @@ services:
   migrations:
     cpus: 0.5
     mem_limit: 256m
-    image: ukassa-app:source-95a20c590875
+    image: ukassa-app:source-078a073
     build: {context: .}
     environment:
       DATABASE_URL: postgres://ukassa@postgres:5432/ukassa
@@ -50,7 +50,7 @@ services:
   app:
     cpus: 1
     mem_limit: 1g
-    image: ukassa-app:source-95a20c590875
+    image: ukassa-app:source-078a073
     build: {context: .}
     environment:
       DATABASE_URL: postgres://ukassa@postgres:5432/ukassa
@@ -109,7 +109,7 @@ services:
     depends_on:
       app: {condition: service_healthy}
     healthcheck:
-      test: [CMD-SHELL, 'wget -q -O /dev/null --ca-certificate=/public-ca/root.crt https://app.ukassa.test:8443/health/ready']
+      test: [CMD-SHELL, 'curl --fail --silent --show-error --max-time 2 --cacert /public-ca/root.crt https://app.ukassa.test:8443/health/ready >/dev/null']
       interval: 5s
       timeout: 2s
       retries: 20
