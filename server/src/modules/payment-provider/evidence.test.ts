@@ -169,8 +169,9 @@ async function structuralBundle(change = (_files: any) => {}) {
     { id: 'independent-proof', time, layer: 'operator-effect-ledger', result: {
       before: 0, after: 1, authentication: 'test-auth-observation', proxyPolicyRef: metadata.transport.proxyPolicyRef,
       completeness: true, pagination: 'exhausted-cursor', missedNotificationRecovery: 'authenticated-scan',
-      genuine: 'wakeup', fake: 'rejected', mismatched: 'rejected', reservationExpiresAt: '2026-12-03T22:00:00Z',
+      genuine: 'wakeup', fake: 'rejected', mismatched: 'rejected',
     } },
+    { id: 'reservation', time, layer: 'store-reservation', sourceRef: 'synthetic-store-read-artifact', result: { expiresAt: '2026-12-03T22:00:00Z' } },
   ];
   for (const event of [...trace]) {
     if (event.layer === 'http') trace.splice(trace.indexOf(event) + 1, 0, {
@@ -197,7 +198,11 @@ async function structuralBundle(change = (_files: any) => {}) {
       ...['completeness', 'pagination', 'missedNotificationRecovery', 'authentication'].map(name => proof(name)),
     ]),
     'callback-authenticity': observed([proof('genuineOutcome', 'genuine'), proof('fakeOutcome', 'fake'), proof('mismatchedOutcome', 'mismatched'), proof('authentication')]),
-    'payment-expiry': observed([ref('paymentExpiresAt', 'read', '/result/structuredContent/expiresAt'), proof('reservationExpiresAt')]),
+    'payment-expiry': observed([
+      ...Object.entries({ providerPaymentId: 'id', correlation: 'correlation', money: 'money', status: 'status', paymentExpiresAt: 'expiresAt' })
+        .map(([role, field]) => ref(role, 'read', '/result/structuredContent/' + field)),
+      ref('reservationExpiresAt', 'reservation', '/result/expiresAt'),
+    ]),
   };
   const mapping = Object.fromEntries(['create', 'reconcile', 'refunds', 'verifyNotification'].map(method => [method, {
     tool: method === 'create' ? 'create_payment' : method === 'refunds' ? 'read_refunds' : 'read_payment',
@@ -371,6 +376,67 @@ function splitReadReference(files: any, property: string, role: string) {
   );
   files['observations.json'][property].refs.find(ref => ref.role === role).eventId = read.id;
 }
+const expirySourceProblem = 'payment expiry requires one successful create_payment or mapped reconcile result with returned identity/correlation/Money/status/deadline';
+const reservationSourceProblem = 'reservation expiry requires a separate source-referenced store observation';
+it('accepts payment expiry returned by the actual create with an independently observed equal reservation deadline', async () => {
+  const result = await structuralBundle(files => {
+    for (const ref of files['observations.json']['payment-expiry'].refs.filter(ref => ref.eventId === 'read')) ref.eventId = 'repeat';
+    files['trace.json'].find(event => event.id === 'reservation').result.expiresAt = '2026-12-03T23:00:00Z';
+    evidenceRef(files, 'payment-expiry', 'reservationExpiresAt').value = '2026-12-03T23:00:00Z';
+  });
+  expect(result).toMatchObject({ status: 'complete_for_mapping_review', checkout: false, problems: [] });
+});
+function expiryValue(files: any, role: string, value: unknown) {
+  const ref = evidenceRef(files, 'payment-expiry', role);
+  const path = ref.pointer.slice(1).split('/');
+  const source = path.slice(0, -1).reduce((item, key) => item[key], files['trace.json'].find(event => event.id === ref.eventId));
+  source[path.at(-1)!] = value;
+  // Keep all observations of this source field consistent, so rejection tests
+  // the source/identity contract rather than a stale detached value or checksum.
+  for (const item of Object.values(files['observations.json']) as any[]) {
+    for (const other of item.refs.filter(other => other.eventId === ref.eventId && other.pointer === ref.pointer)) other.value = value;
+  }
+}
+function expiryIdentity(files: any, role: string, value: unknown) {
+  splitReadReference(files, 'payment-expiry', 'paymentExpiresAt');
+  for (const ref of files['observations.json']['payment-expiry'].refs.filter(ref => ref.eventId === 'read')) ref.eventId = 'other-read';
+  expiryValue(files, role, value);
+}
+it.each([
+  ['detached payment deadline', files => {
+    const ref = evidenceRef(files, 'payment-expiry', 'paymentExpiresAt');
+    files['trace.json'].find(event => event.id === 'independent-proof').result.paymentExpiresAt = ref.value;
+    Object.assign(ref, { eventId: 'independent-proof', pointer: '/result/paymentExpiresAt' });
+  }, expirySourceProblem],
+  ['deadline echoed in request', files => {
+    const read = files['trace.json'].find(event => event.id === 'read');
+    read.params.arguments = { expiresAt: read.result.structuredContent.expiresAt };
+    files['trace.json'].find(event => event.id === 'read-http').rpc.params = structuredClone(read.params);
+    evidenceRef(files, 'payment-expiry', 'paymentExpiresAt').pointer = '/params/arguments/expiresAt';
+  }, expirySourceProblem],
+  ['deadline split across successful reads', files => splitReadReference(files, 'payment-expiry', 'paymentExpiresAt'), expirySourceProblem],
+  ['duplicated deadline', files => {
+    files['observations.json']['payment-expiry'].refs.push({ ...evidenceRef(files, 'payment-expiry', 'paymentExpiresAt') });
+  }, expirySourceProblem],
+  ['missing returned payment identity', files => {
+    files['observations.json']['payment-expiry'].refs = files['observations.json']['payment-expiry'].refs.filter(ref => ref.role !== 'providerPaymentId');
+  }, expirySourceProblem],
+  ['expiry of another payment', files => expiryIdentity(files, 'providerPaymentId', 'payment-other'), 'payment expiry identity/correlation/Money/status mismatch'],
+  ['expiry with wrong correlation', files => expiryIdentity(files, 'correlation', 'attempt-other'), 'payment expiry identity/correlation/Money/status mismatch'],
+  ['expiry with wrong amount', files => expiryIdentity(files, 'money', { minor: '1', currency: 'RUB' }), 'payment expiry identity/correlation/Money/status mismatch'],
+  ['expiry with wrong currency', files => expiryIdentity(files, 'money', { minor: '120000', currency: 'USD' }), 'payment expiry identity/correlation/Money/status mismatch'],
+  ['calendar-invalid payment deadline', files => expiryValue(files, 'paymentExpiresAt', '2026-02-31T23:00:00Z'), 'payment expiry not observed separately from reservation'],
+  ['calendar-invalid reservation deadline', files => expiryValue(files, 'reservationExpiresAt', '2026-02-31T23:00:00Z'), 'payment expiry not observed separately from reservation'],
+  ['unsourced reservation deadline', files => { delete files['trace.json'].find(event => event.id === 'reservation').sourceRef; }, reservationSourceProblem],
+  ['reservation deadline from payment provider', files => { files['trace.json'].find(event => event.id === 'reservation').layer = 'sdk'; }, reservationSourceProblem],
+  ['duplicated reservation deadline', files => {
+    files['observations.json']['payment-expiry'].refs.push({ ...evidenceRef(files, 'payment-expiry', 'reservationExpiresAt') });
+  }, reservationSourceProblem],
+])('rejects %s despite matching referenced values and recomputed receipt/hashes', async (_label, change, expected) => {
+  const result = await structuralBundle(change);
+  expect(result).toMatchObject({ status: 'incomplete', checkout: false });
+  expect(result.problems).toContain(expected);
+});
 it('accepts linked refund records read on separate pages of the mapped MCP tool', async () => {
   const result = await structuralBundle(files => {
     const trace = files['trace.json'];

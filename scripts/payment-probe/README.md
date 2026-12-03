@@ -111,7 +111,7 @@ normalized record replaces the original SDK envelope.
 | `status` | `providerPaymentId`, `correlation`, `money`, `status`, `authentication` |
 | `refunds` | `partialRefundId`, `fullRefundId`, `partialPaymentId`, `fullPaymentId`, `partialMoney`, `fullMoney`, `partialStatus`, `fullStatus`, `completeness`, `pagination`, `missedNotificationRecovery`, `authentication` |
 | `callback-authenticity` | `genuineOutcome`, `fakeOutcome`, `mismatchedOutcome`, `authentication` |
-| `payment-expiry` | `paymentExpiresAt`, `reservationExpiresAt` |
+| `payment-expiry` | `providerPaymentId`, `correlation`, `money`, `status`, `paymentExpiresAt`, `reservationExpiresAt` |
 
 `correlation.key` and `inputCorrelation` reference the arguments of one successful
 `create_payment` call. Its returned `correlation`, `providerPaymentId`, `money`
@@ -140,6 +140,20 @@ outcome references fail ingestion even if their values and hashes agree.
 
 Effect counts are independently observed counts for the same attempt/key before
 the original create and after repetition/recovery; their difference must be one.
+Payment expiry roles `providerPaymentId`, `correlation`, `money`, `status` and
+`paymentExpiresAt` reference returned fields from one successful actual
+`create_payment` or mapped `reconcile` call. Its ID/correlation/exact Money must
+match the observed attempt. A detached deadline, input echo, result from another
+tool/payment, duplicated role or fields split across reads cannot establish
+expiry. Original MCP text JSON references are supported here too.
+`reservationExpiresAt` has one reference into `/result/...` of a separate
+supplementary event with `layer:"store-reservation"`, UTC `time`, unique `id`,
+and a nonsecret `sourceRef` identifying the actual store observation artifact.
+Retain the underlying redacted store result in that event and the source artifact
+in the trusted channel; a provider field or application TTL is insufficient.
+Both dates must be calendar-valid UTC timestamps. Independently observed
+deadlines may coincide; independence concerns their sources, not inequality of
+their values. Authentication and actual expiry semantics still require review.
 Read traces must show correlation and exact Money, not an amount-based search.
 Status `providerPaymentId`, `correlation`, `money` and `status` roles must each
 reference a returned field in the same successful MCP call to the mapped
