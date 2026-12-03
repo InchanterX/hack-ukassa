@@ -1,0 +1,41 @@
+{
+  "task": "T03",
+  "recordedAt": "2026-12-03T21:11:10Z",
+  "implementationRevision": "ba8f2edb7a29074306972c4dc10649c62debde0c",
+  "status": "open",
+  "requirement": "R04",
+  "requirementStatus": "blocker",
+  "checkout": false,
+  "T16": "blocked",
+  "livePaymentCallsAttempted": 0,
+  "realEvidenceBundle": null,
+  "authorizedNetworkRunner": null,
+  "missing": [
+    "Operator-run redacted real test-MCP artifact bundle and independent trusted attachment receipt",
+    "OR authorized network runner with explicitly permitted test store/profile, operation scope and scoped secret injection/private file mount",
+    "Actual tools/list schema and tools/call create_payment input/result/traces",
+    "Correlation, repeat idempotency, lost-response recovery and one-effect observation",
+    "Actual SDK/transport/proxy retry boundaries",
+    "Authenticated status and complete paginated refund discovery/missed-notification recovery",
+    "Authentic/fake/mismatched callback observations with no forged verified snapshot",
+    "Provider payment expiry distinct from store reservation expiry",
+    "Actual reviewed tool/field/authentication mapping and bound adapter"
+  ],
+  "kubernetesSecretAccessAssumed": false,
+  "directApiOrFixtureFallback": false,
+  "newApprovalGate": false,
+  "independentWorkMayContinue": [
+    "sessions",
+    "integration",
+    "orders",
+    "UI",
+    "outbox",
+    "fixtures",
+    "packaging",
+    "T24 preparation"
+  ],
+  "liveGuarantees": "not_verified",
+  "localTestsAreLiveEvidence": false,
+  "runbook": "scripts/payment-probe/README.md",
+  "mapping": "docs/contracts/payment-observed.md"
+}
