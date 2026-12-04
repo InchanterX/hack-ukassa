@@ -113,6 +113,13 @@ evidence; do not skip assertions or modify unrelated bootstrap code to obtain a
 pass. Concurrent Docker checks must not run `npm ci` against the same dependency
 volume because one run can remove another run's test dependencies.
 
+The [attempt 7 merged-main reproduction](verification/attempt7/README.md) retains
+complete lossless stdout/stderr archives, actual exit codes, source/runner
+identities and separate failure/unhandled-error summaries. The exact component
+check passed all 921 tests on task/main combined source; validate also passed.
+The earlier pre-merge failure was not reproduced, and no implementation or test
+timeout change is claimed as its repair.
+
 ## Prepared Live dialogue scenario — not_verified
 
 Use the deployed configured `MODEL_URL`, `MODEL_NAME` (baseline `deepseek-chat`),
