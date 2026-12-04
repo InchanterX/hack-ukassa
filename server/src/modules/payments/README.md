@@ -28,6 +28,27 @@ and artifact channel are the next step for T03's owner. No Secret lookup,
 external payment call, substitute provider or direct API call was performed by
 this task. No new approval gate is added.
 
+## Attempt 2 dependency recheck
+
+On 2026-12-04, starting from `7e9da82`, the supplied human answer confirmed that
+T03 merged at `d61c589b89bbebf5fd227559e17c974475f34105`, but the operator
+live-probe had not run and no verified bundle had been provided. The instruction
+was to keep T16 open and use the current
+[payment-probe README](../../../../scripts/payment-probe/README.md) for execution
+instructions. A merged probe implementation does not establish its live results.
+
+The checked-in status still records `checkout: false`, `T16: blocked`, and
+`realEvidenceBundle: null`; the observed mapping remains unavailable and the
+provider methods remain unverified/unavailable. No checkout code or synthetic
+replacement was added during this continuation. There is no unanswered design
+choice to resolve before the existing operator evidence dependency.
+
+The supplied attempt-1 component feedback reports failures in
+`executor/orders-policy.test.ts` (first-order concurrent allocation) and
+`store/store.test.ts` (history validation timeout). Both are outside this task's
+owned files. They must be reported separately from the missing T03 evidence;
+repairing them or passing local checks cannot close Q1/R04.
+
 ## Evidence required before resuming implementation
 
 T03 must supply real test-shop discovery/create and source-linked observations
