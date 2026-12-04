@@ -9,7 +9,10 @@ below again. Technical ownership remains `server/src/modules/outbox/**`.
 Earlier attempts removed the inherited shared-file change as instructed and
 preserved this exact proposal for its authorized owner. Their six failing refund
 timestamp cases describe the old base, not evidence against the updated checkout.
-Fresh attempt-6 check results are recorded in README.md and excluded HANDOFF.md.
+Fresh attempt-6 checks passed: `validate` exit 0 and unfiltered `component`
+exit 0 (34 files / 846 tests, zero skips), including all six previously failing
+provider-time scenarios and both atomic refund enqueue rollback cases. Full
+results and environment are recorded in README.md and excluded HANDOFF.md.
 
 ## Historical minimal proposed patch — already supplied by main
 

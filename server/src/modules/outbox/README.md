@@ -92,6 +92,29 @@ to avoid interference with other suites.
 These are component observations, not live provider/store evidence. No external
 payment prerequisite is claimed complete.
 
+## Attempt-6 verification on the updated base
+
+Fresh checks on 2026-12-04 used the instructed `bb8c628` application/test source,
+with the provider-time fix already inherited from main `2f847aa`. This attempt
+changes only the owned documentation to resolve obsolete blocker claims.
+
+- `sh scripts/checks/run.sh validate`: passed, exit 0; build/typecheck/schema.
+- `sh scripts/checks/run.sh component`: passed, exit 0; 34 files / 846 tests,
+  zero skips. This includes all 53 outbox repository/worker tests, 14 A/B inventory
+  tests and 38 shared persistence tests with real PostgreSQL 17 and HTTP.
+- All six previously failing shared-refund timestamp scenarios passed, including
+  retained pending time, immutable duplicate success and lost reply/retry. Both
+  A/B atomic refund enqueue rollback cases also passed.
+- The full diff against updated main contains only the seven owned outbox paths;
+  shared persistence is identical to main. `git diff --check` passes.
+
+Both wrappers ran unfiltered and sequentially in the pinned Node 24 Docker check
+environment, using a temporary Compose override with a private dependency volume.
+That volume was removed after completion; repository configuration was unchanged.
+No application code or test assertions changed, and the historical patch was not
+reapplied. The result is handed back for the Conductor's normal checks/review;
+these component results do not establish Live payment/store acceptance.
+
 ## Historical evidence before the updated base
 
 Historical checks before the attempt-2 shared-refund regressions, executed in the
