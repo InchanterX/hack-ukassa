@@ -1,10 +1,23 @@
 # Payment MCP observation and binding status
 
-**T03 OPEN; T16 BLOCKED; R04 BLOCKER.** As of 2026-12-03 no real test-payment
-MCP bundle/attachment or authorized network runner was supplied. No endpoint,
-explicit permitted test-store profile or scoped credential mount was available.
-No external payment request was attempted. Kubernetes Secret access was neither
-assumed nor attempted. This document contains no observed external wire mapping.
+**T03 OPEN; T16 BLOCKED; R04 BLOCKER.** Updated 2026-12-04 from the attempt-5
+human instruction. The operator channel is specified: `k8s-node1`, MCP
+`https://mcp.yookassa.ru`, test shop `1555147`, Bearer MCP token. The agreed
+credential reference is namespace `hack-ukassa`, Secret `ukassa-yookassa`, key
+`mcp-token`, backend env `PAYMENT_MCP_TOKEN`. This supersedes the earlier missing
+endpoint/profile assumption. No real operator capture or trusted receipt has
+arrived; the Secret's presence, scope and accessibility are not established.
+Musician has no Kubernetes Secret access. No external payment or Secret lookup
+was attempted in this authoring continuation. No token value is supplied,
+requested or stored here. This document contains no observed external wire mapping.
+
+Notifications are reported configured at
+`https://ukassa.hack.faberge-eggs.ru/api/provider/notifications` for
+`payment.succeeded`, `payment.canceled`, `refund.succeeded`. Configuration is
+not evidence of route deployment, delivery, authentication or verified settlement.
+The [operator commands](../../scripts/payment-probe/k8s-node1.md) cover exact-SHA
+source transfer, safe private token loading by the operator, discovery and actual
+capture, redacted return, independent receipt and T22 configuration handoff.
 
 The sealed Q1 decision remains in force: actual `tools/list` and test
 `tools/call create_payment` through the real MCP must establish all guarantees
@@ -109,13 +122,20 @@ from session, dialogue or reservation settings.
 
 ## Remaining action and contract limits
 
-Supply either (1) the operator's redacted bundle through the existing artifact
-channel with a separately trusted receipt, or (2) an authorized network runner
-with explicit test profile/store, documented operation scope and a private scoped
-credential mount. Follow the runbook; no authoring or cluster credential is
-requested. Review real referenced observations, then bind only proven tool,
+The next step is operator execution on k8s-node1 using the supplied references,
+then the real redacted bundle through the existing artifact channel with a
+separately trusted receipt. The operator checks Secret existence/test-shop scope;
+Musician does not retrieve the Secret. An already authorized network runner with
+explicit test scope/private mount remains supported by the same probe interface.
+Follow the runbook; no authoring credential is requested. Review real referenced
+observations, then bind only proven tool,
 field, authentication and retry semantics to the adapter and record them here.
 Capture/ingestion success does not perform that binding or close T03.
+
+T22 owns alignment of the actual MCP endpoint, `PAYMENT_MCP_TOKEN` Secret ref,
+namespace `hack-ukassa`, public origin `https://ukassa.hack.faberge-eggs.ru` and
+the callback route with the runtime/chart owners. T03 supplies these references
+without changing deployment files or claiming observed deployment correctness.
 
 No deficiency in the unknown MCP has been observed, so no unsupported claim of
 a provider defect is made. If actual evidence lacks a guarantee, the necessary

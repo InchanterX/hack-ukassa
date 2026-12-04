@@ -1,9 +1,18 @@
 # Real payment MCP evidence
 
-T03 is open and T16 checkout is blocked. No external bundle, endpoint, authorized
-network runner, permitted test store/profile or scoped credential mount was
-provided. Application Kubernetes Secrets are not an authoring credential source.
-These scripts prepare capture/ingestion; they do not prove a provider contract.
+T03 is open and T16 checkout is blocked pending a real, reviewed evidence bundle.
+The operator channel is now specified: `k8s-node1`, MCP
+`https://mcp.yookassa.ru`, test shop `1555147`, Bearer MCP authentication.
+The operator checks namespace `hack-ukassa`, Secret `ukassa-yookassa`, key
+`mcp-token`; backend env reference is `PAYMENT_MCP_TOKEN`. Secret existence,
+scope and access have not been verified. Musician has no Kubernetes Secret
+access. These references authorize the operator workflow, not credential lookup
+in the authoring environment. No token value is supplied or requested.
+
+Follow the [k8s-node1 commands](k8s-node1.md) for source retrieval by exact SHA,
+discovery, private credential conversion, capture and redacted artifact return.
+Existing probe/seal/ingest remain the capture path; they do not prove a provider
+contract until actual observations arrive and pass review.
 
 Use the existing operator artifact/attachment channel, or an already authorized
 network runner. No new approval flow or alternate payment route is introduced.
