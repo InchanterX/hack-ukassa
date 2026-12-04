@@ -19,6 +19,7 @@ export function createStoreModule(options: SecurityOptions & Partial<StoreOption
     if (!Number.isSafeInteger(resultTtlSeconds) || resultTtlSeconds < 1) throw new Error('Invalid result TTL');
     const store = new StoreService(security, () => app.hasDecorator('integration') ? app.integration : undefined, {
       resultTtlSeconds, priceHistoryEnabled: options.priceHistoryEnabled ?? env.FEATURE_PRICE_HISTORY_ENABLED === 'true', execution,
+      supportedFilters: options.supportedFilters ?? ['availability', 'available'],
     });
     app.decorate('store', store);
     // Missing orders/executor ports stay unavailable; reads cannot create them.
