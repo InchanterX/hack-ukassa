@@ -9,7 +9,7 @@ all migration markers in PostgreSQL and consumes a synthetic bounded-TTL bucket
 through the **existing distributed limiter**. This exercises Redis Lua, TIME,
 HMGET, HSET and PEXPIRE without consuming a guest's quota. Database connect/query
 and Redis connect/handshake/command waits are bounded. Concurrent probes share
-one observation; a failed observation is not cached. Idle PG errors are handled
+one observation; a failed observation is not cached. Idle PG errors on both the probe pool and the shared business pool are handled
 without printing connection details. No probe invokes model, store or payment.
 The app also runs registered module ready hooks; future hooks must stay local.
 
@@ -48,7 +48,8 @@ retry, transaction or payment authority. A logger failure cannot fail an already
 completed action. Protected operator reports retain their existing auth path.
 
 SIGTERM marks the process stopping before calling the registered outbox worker's
-`stop()`. New HTTP work gets 503; worker polling/claims stop and its active work
+`stop()`. Readiness and new work get 503 while the process-only live probe stays 200;
+worker polling/claims stop and its active work
 settles before app close drains HTTP and dependency resources. A positive integer
 `SHUTDOWN_GRACE_MS` sets the hard deadline (default 25000 ms); a stuck drain exits
 with failure at that deadline. A failed close retains the deadline. Remaining
@@ -68,8 +69,9 @@ pinned Compose checks container. Twelve checks cover:
   PG/Redis restart or production ACL test.
 - A stalled Redis handshake bounded by the probe deadline, then reconnect.
 - Concurrent request isolation and stdout canaries across HTTP/MCP tool,
-  provider create/reconcile (including a lost reply) and durable delivery observations; protected report
-  contents, denied-order data and arbitrary errors stay absent.
+  provider create/reconcile (including a lost reply) and durable delivery
+  observations; protected report contents, denied-order data and arbitrary errors
+  stay absent.
 - SIGTERM while a **real PostgreSQL 17 claim is committed but not returned**:
   reject new HTTP, zero delivery calls from stopped work, leave the event durable
   when retry persistence fails, recover the same event/hash under a new fence,
@@ -95,3 +97,24 @@ its stop lifecycle to runtime before it starts claiming.
 
 No existing target Loki/access was supplied. Collection/search is not verified;
 no separate Loki was installed. Stdout canary evidence is independent of Loki.
+
+## Executed check results
+
+On 2026-12-04, the configured `sh scripts/checks/run.sh validate` passed.
+The default shared-volume component invocation failed during worker startup:
+274 tests passed, followed by 33 fork-start errors; it is not a suite pass.
+Dependency-volume interference is suspected; that run did not establish a
+behavioral regression.
+
+A dedicated dependency-volume rerun passed validation and all **858 tests in
+38 files**, including all 12 runtime checks, with zero skips. The configured
+scripts were then repeated at code revision `241d06f` using a temporary Compose
+override of only the checks container's `/workspace/node_modules` volume:
+validation passed and the full component run again passed **858/858**, exit 0.
+Image, entrypoint, test selection and assertions were unchanged. The temporary
+override and completed task-owned dependency volumes were removed afterward.
+No shared check harness or deployment files were changed.
+
+After the final adjustment preserving liveness during drain, the focused runtime
+checks passed **12/12** again and the server build passed (22:12 UTC). The full
+858-test result above precedes only that focused, tested probe exemption.
