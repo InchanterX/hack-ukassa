@@ -68,3 +68,10 @@ transitions and forbidden calls, including A unknown → B consent → begin den
 late A success, durable mutation guards and fenced late responses. These tests
 were added after implementation. No live checkout or rendered browser evidence
 is claimed by this module.
+
+Executed checks for this implementation: `sh scripts/checks/run.sh validate`
+passed on final application source; `sh scripts/checks/run.sh component` passed
+32 files / 754 tests. After the final GET-error projection regression and recovery
+message change, `npx vitest run server/src/modules/orders --reporter=dot` passed
+52 tests against PostgreSQL 17 in the configured check container. No production
+source changed after that focused run.
