@@ -16,6 +16,7 @@ export function CandidateReport({ candidate, plan, busy, stale, onPlan, onEdit, 
   onPlan: (value: string) => void; onEdit: () => void; onReject: () => void; onActivate: () => void; onRefresh: () => void;
 }) {
   const dirty = hasPlanChanges(candidate, plan);
+  const planId = React.useId();
   return <section>
     <h3>Отчёт версии {candidate.version_id}</h3>
     <p>Состояние: {candidate.state} · API: {candidate.api_version ?? 'не указана'}</p>
@@ -26,7 +27,7 @@ export function CandidateReport({ candidate, plan, busy, stale, onPlan, onEdit, 
     {candidate.capabilities.length ? <ul>{candidate.capabilities.map((c, i) => <li key={i}><strong>{c.name}</strong>: {c.status}{c.reason ? ` — ${c.reason}` : ''}{c.depends_on.length ? `; зависимости: ${c.depends_on.join(', ')}` : ''}</li>)}</ul> : <p>Возможности не указаны.</p>}
     <h4>Диагностика</h4>
     {candidate.diagnostics.length ? <ul>{candidate.diagnostics.map((d, i) => <li key={i}>{d.severity}: {d.code} — {d.message}{d.step_id ? `; шаг ${d.step_id}` : ''}{d.field ? `; поле ${d.field}` : ''}</li>)}</ul> : <p>Предупреждений и ошибок нет.</p>}
-    <label>План сопоставлений (JSON)<textarea className="operator-plan" spellCheck={false} readOnly={busy} value={plan} onChange={e => onPlan(e.target.value)} /></label>
+    <label htmlFor={planId}>План сопоставлений (JSON)</label><textarea id={planId} className="operator-plan" spellCheck={false} readOnly={busy} value={plan} onChange={e => onPlan(e.target.value)} />
     {!candidate.plan && <p>План недоступен. Введите исправленный JSON, чтобы создать новую версию.</p>}
     {dirty && <p>Есть несохранённые изменения. Создайте исправленную версию и проверьте новый отчёт перед активацией.</p>}
     <div className="operator-actions">

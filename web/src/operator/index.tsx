@@ -20,6 +20,7 @@ function Operator() {
   const busyRef = useRef(false);
   const [reportStale, setReportStale] = useState(false);
   const [listStale, setListStale] = useState(false);
+  const sourceId = React.useId();
 
   function fail(e: unknown) {
     if (e instanceof OperatorError && (e.status === 401 || e.status === 403)) { setAuthenticated(false); setSelected(null); setReview(null); setList({ versions: [] }); setPlan(''); setSources(emptySources); setNotice(''); }
@@ -66,7 +67,7 @@ function Operator() {
       <section><h3>Источники интеграции</h3><p>Укажите разрешённые адреса; сохранение не активирует интеграцию. Секреты в адресах не указывайте.</p><form onSubmit={saveSources}><fieldset disabled={busy}>
         <label>URL API магазина<input type="url" required value={sources.store_api_url} onChange={e => setSources({ ...sources, store_api_url: e.target.value })} /></label>
         <label>URL OpenAPI<input type="url" required value={sources.openapi_url} onChange={e => setSources({ ...sources, openapi_url: e.target.value })} /></label>
-        {([['docs_urls', 'URL документации'], ['allowed_api_urls', 'Разрешённые URL API'], ['allowed_source_urls', 'Разрешённые URL источников']] as const).map(([key, title]) => <label key={key}>{title} (по одному на строку)<textarea required={key !== 'docs_urls'} value={sources[key]} onChange={e => setSources({ ...sources, [key]: e.target.value })} /></label>)}
+        {([['docs_urls', 'URL документации'], ['allowed_api_urls', 'Разрешённые URL API'], ['allowed_source_urls', 'Разрешённые URL источников']] as const).map(([key, title]) => <React.Fragment key={key}><label htmlFor={`${sourceId}-${key}`}>{title} (по одному на строку)</label><textarea id={`${sourceId}-${key}`} required={key !== 'docs_urls'} value={sources[key]} onChange={e => setSources({ ...sources, [key]: e.target.value })} /></React.Fragment>)}
         <label className="operator-check"><input type="checkbox" checked={sources.allow_internal_addresses} onChange={e => setSources({ ...sources, allow_internal_addresses: e.target.checked })} />Разрешить внутренние адреса</label><button disabled={busy}>Сохранить источники</button>
       </fieldset></form></section>
       <section><h3>Версии интеграции</h3><p>Активная версия: <strong>{list.active_version_id ?? 'нет'}</strong>{listStale ? ' (данные требуют обновления)' : ''}</p><div className="operator-actions"><button type="button" disabled={busy} onClick={generate}>Создать кандидата</button><button type="button" disabled={busy} onClick={() => run(async () => { await refresh(); setNotice('Список обновлён.'); })}>Обновить список</button></div>

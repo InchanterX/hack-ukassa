@@ -13,13 +13,14 @@ const artifacts = process.env.OPERATOR_UI_ARTIFACTS;
 async function check() {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.setDefaultTimeout(10000);
+  page.setDefaultNavigationTimeout(15000);
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   const requests = [];
   let authenticated = false;
   let loginFails = false;
   let activationFailure = 0;
-  let concurrentActive;
   let nextCandidate = 'B';
   let versions = [];
   let active = 'A';
@@ -59,7 +60,7 @@ async function check() {
     if (path === '/api/operator/integration/activate') {
       const candidate = versions.find(v => v.version_id === body.version_id);
       assert.deepEqual(body, { version_id: candidate.version_id, openapi_hash: candidate.openapi_hash, plan_digest: candidate.plan_digest });
-      if (activationFailure) { if (concurrentActive) active = concurrentActive; return denied(activationFailure); }
+      if (activationFailure) return denied(activationFailure);
       active = candidate.version_id;
       versions = versions.map(v => ({ ...v, state: v.version_id === active ? 'active' : v.state === 'active' ? 'candidate' : v.state }));
       return response(route, versions.find(v => v.version_id === active));
@@ -102,6 +103,7 @@ async function check() {
     assert.equal(await page.getByText('credential=must-not-render').count(), 0);
     loginFails = false;
     await login();
+    console.log('PASS local login and guest controls');
     assert.equal(await activeVersion().innerText(), 'A');
     await page.getByLabel('URL API магазина', { exact: true }).fill('https://store.example');
     await page.getByLabel('URL OpenAPI', { exact: true }).fill('https://store.example/openapi.json');
@@ -115,6 +117,7 @@ async function check() {
     await button('Создать кандидата').focus();
     await page.keyboard.press('Space');
     await visible('Отчёт версии B');
+    console.log('PASS source allowlists and candidate generation');
     assert.equal(await activeVersion().innerText(), 'A');
     const editor = page.getByLabel('План сопоставлений (JSON)', { exact: true });
     const oldPlan = await editor.inputValue();
@@ -129,6 +132,7 @@ async function check() {
     await button('Создать исправленную версию').click();
     await visible('Отчёт версии C');
     assert.deepEqual(requests.filter(r => r.path.endsWith('/candidates')).at(-1).body, { action: 'edit', base_version_id: 'B', plan: changed });
+    console.log('PASS edit and saved tuple guard');
     activationFailure = 409;
     await button('Активировать эту версию').click();
     await visible('Конфликт или устаревшая версия');
@@ -151,6 +155,7 @@ async function check() {
     await button('Активировать эту версию').click();
     await visible('Версия активирована');
     assert.equal(await activeVersion().innerText(), 'C');
+    console.log('PASS conflict/unknown recovery and exact activation');
     nextCandidate = 'D';
     await button('Создать кандидата').click();
     await visible('Отчёт версии D');
@@ -158,6 +163,7 @@ async function check() {
     await visible('Кандидат отклонён');
     assert.equal(await activeVersion().innerText(), 'C');
     assert.equal(await button('Активировать эту версию').isDisabled(), true);
+    console.log('PASS rejection preserves active C');
     await button('Открыть C').click();
     await visible('search_products: healthy');
     await visible('checkout: suspended');
@@ -169,6 +175,7 @@ async function check() {
     assert.equal(await page.locator('img, script[src="x"]').count(), 0);
     assert.equal(await page.getByRole('button', { name: /возврат|SSO|iframe/i }).count(), 0);
     assert.deepEqual(await page.evaluate(() => [Object.keys(localStorage), Object.keys(sessionStorage)]), [[], []]);
+    console.log('PASS capability health and paid review');
     await noOverflow();
     await screenshot('report-desktop');
     await page.setViewportSize({ width: 320, height: 740 });
@@ -192,6 +199,10 @@ async function check() {
     assert.equal(await page.getByRole('heading', { name: /Отчёт версии/ }).count(), 0);
     assert.deepEqual(pageErrors, []);
     console.log('PASS browser component flow: guest/login, allowlists, edit/tuple, conflict/unknown, reject/active, health, paid review, expiry/logout, keyboard, 1280/320/200% layout');
+  } catch (error) {
+    await screenshot('failure');
+    console.error('Browser check stopped at:', await page.locator('h3').allTextContents());
+    throw error;
   } finally { await browser.close(); }
 }
 check().catch(error => { console.error(error); process.exitCode = 1; });

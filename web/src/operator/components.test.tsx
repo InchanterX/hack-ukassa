@@ -65,6 +65,9 @@ describe('operator component contracts', () => {
     expect(markup).toContain('шаг reserve; поле /output');
     expect(markup).toContain('&lt;script&gt;external()&lt;/script&gt;');
     expect(markup).not.toContain('<script>');
+    const planLabel = markup.match(/<label for="([^"]+)">План сопоставлений \(JSON\)<\/label>/);
+    expect(planLabel).not.toBeNull();
+    expect(markup).toContain(`<textarea id="${planLabel![1]}"`);
     expect(buttonAttributes(markup, 'Активировать эту версию')).not.toContain('disabled');
     expect(activationTuple(candidate)).toEqual({ version_id: 'candidate-B', openapi_hash: 'a'.repeat(64), plan_digest: 'b'.repeat(64) });
   });
