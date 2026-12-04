@@ -26,7 +26,7 @@ is no temporary cart-edit HTTP endpoint.
   stable operation key and requested fulfillment are required. The reserve TTL
   defaults to 7200 seconds; actual store expiry is authoritative and independent
   of provider payment expiry. A successful prepare creates a genuinely new store
-  snapshot and reserve, supersedes the pending request, and needs separate consent.
+  snapshot and store-confirmed reserve, supersedes the pending request, and needs separate consent.
 - `consent(owner, orderId, versionId, decision, tools)` records confirm/decline
   independently of payment. Confirm revalidates store composition, Money,
   fulfillment, store version and reserve outside SQL, then rechecks under the
@@ -91,3 +91,20 @@ barrier resolves, reload, SQL checkout, owner/stale edits, drift and concurrent
 edit/decline/intent/settlement fencing. Tests were changed after implementation
 for the human's clarified unprepared-B contract. No live checkout or rendered
 browser evidence is claimed.
+
+Final attempt-5 evidence on executable source `522bfad`:
+
+- `sh scripts/checks/run.sh validate` passed: workspace typechecks/builds and
+  contract schema compilation.
+- `sh scripts/checks/run.sh component` passed: 32 files / 777 tests, with no
+  skipped tests. The Orders component file contributed 50 PostgreSQL tests.
+- Focused server typecheck and Orders tests passed (2 files / 74 tests) before
+  the last key/old-button assertions; the final full component run covers those
+  assertions too. The isolated main-scenario rerun also passed.
+
+An intermediate full run exposed an incorrect new test expectation: reusing A's
+key with B's version correctly produces `idempotency_conflict`, not
+`state_conflict`. The assertion now requires that exact contract error while
+retaining no-tool-call and unchanged-attempt checks. An earlier fixture assertion
+selected the other guest's cart by row position; it now selects by cart ID. Only
+this evidence documentation changed after the final checks.
