@@ -255,7 +255,8 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     const { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound());
     await pool.query("UPDATE payment_attempts SET status='unknown' WHERE id=$1", [attempt.id]);
     const original = (await rows('payment_attempts'))[0];
-    const b = await seededB(a.id);
+    await edit();
+    const b = await service.view(owner, a.id);
     await service.consent(owner, a.id, b.version_id, 'decline', bound());
     expect((await service.view(owner, a.id)).status).toBe('awaiting_payment');
     const saved = await service.repository.read(owner, a.id);
