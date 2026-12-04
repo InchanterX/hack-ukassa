@@ -275,6 +275,23 @@ describe('integration lifecycle: real PostgreSQL transactions and synthetic mode
     expect(affectedOperations(f.plan, { openapi: Buffer.from(before.openapi), docs: Buffer.from(before.docs) }, { openapi: Buffer.from(JSON.stringify(changed)), docs: snapshot.docs })).toEqual(['get_product']);
   });
 
+  it('suspends checkout when its documented success status changes without a schema change', async () => {
+    const active = await generated(); await service.activate(tuple(active));
+    const stale = await generated();
+    const responses = f.api.paths['/reserve'].post.responses;
+    responses['201'] = responses['200']; delete responses['200'];
+    f.refresh(); snapshotNow(); await service.refresh();
+    const report = await service.report(active.version_id);
+    expect(report.capabilities.find(c => c.name === 'prepare_order')?.status).toBe('suspended');
+    expect(report.capabilities.find(c => c.name === 'search_products')?.status).toBe('healthy');
+    expect(report.capabilities.find(c => c.name === 'get_product')?.status).toBe('healthy');
+    await expect(service.activate(tuple(stale))).rejects.toMatchObject({ statusCode: 409 });
+    const owner = { kind: 'owner' as const, storeId: 'store', principalId: guest.identity.principalId };
+    await expect(service.execute(undefined, 'prepare_order', {}, owner)).rejects.toMatchObject({ code: 'unsupported_capability' });
+    expect(await service.execute(undefined, 'search_products', { query: 'anything', limit: 1 }, owner)).toMatchObject({ products: [] });
+    expect(httpRequests).toEqual(['/catalogue']);
+  });
+
   it('keeps invalid candidate JSON out of source drift inspection and preserves healthy operations', async () => {
     const active = await generated(); await service.activate(tuple(active));
     for (const plan of [null, {}, { operations: { get_product: null } }]) {

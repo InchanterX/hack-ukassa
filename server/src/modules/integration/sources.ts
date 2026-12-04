@@ -3,6 +3,7 @@ import { BoundedHttp, SourceFetcher, type AllowedDestination } from '../executor
 import { SecurityError } from '../../platform/security/primitives.js';
 import { indexOpenApi } from '../plan/openapi.js';
 import { parseJson } from '../plan/json.js';
+import { pointer } from '../plan/schema.js';
 import { canonicalPlan } from '../plan/index.js';
 import type { Plan, OperationName } from '../plan/types.js';
 
@@ -52,13 +53,25 @@ export function parseOpenApi(raw: Uint8Array): any {
   if (doc.errors.length) throw invalid();
   return doc.toJS({ maxAliasCount: 0 });
 }
-/** Resolved schemas include local component changes; unrelated routes do not invalidate search. */
+function operationContracts(raw: Uint8Array) {
+  const document = parseOpenApi(raw);
+  // The shared index resolves schemas but omits their HTTP status codes. The
+  // executor checks those codes too, so changing only 200 to 201 is still drift.
+  return new Map([...indexOpenApi(document, () => undefined)].map(([id, operation]) => {
+    let source = document.paths[operation.path][operation.method];
+    // indexOpenApi has already checked that operation refs are local and acyclic.
+    while (source.$ref) source = pointer(document, source.$ref.slice(1));
+    const successStatuses = Object.keys(source.responses).filter(status => /^2\d\d$/.test(status) || status === '2XX' || status === 'default').sort();
+    return [id, { ...operation, successStatuses }] as const;
+  }));
+}
+/** Resolved schemas and success statuses include executable contract changes; unrelated routes do not invalidate search. */
 export function affectedOperations(plan: Plan, previous: Snapshot, next: Snapshot): OperationName[] {
   const names = Object.keys(plan.operations) as OperationName[];
   if (!previous.docs.equals(next.docs)) return names;
   try {
-    const before = indexOpenApi(parseOpenApi(previous.openapi), () => undefined);
-    const after = indexOpenApi(parseOpenApi(next.openapi), () => undefined);
+    const before = operationContracts(previous.openapi);
+    const after = operationContracts(next.openapi);
     return names.filter(name => plan.operations[name]!.steps.some(step => !before.has(step.operation_id) || !after.has(step.operation_id)
       || canonicalPlan(before.get(step.operation_id)) !== canonicalPlan(after.get(step.operation_id))));
   } catch { return names; }
