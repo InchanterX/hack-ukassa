@@ -3,6 +3,9 @@ import type { FastifyRequest, RouteHandlerMethod } from 'fastify';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { PrepareOutput } from '../../generated/store-tools.js';
+import type { components } from '../../generated/browser-api.js';
+import { BROWSER_INPUT_STEP, type CartOrigin } from './policy.js';
 import type { ServerModule } from '../../ports.js';
 import { installSecurity, type SecurityOptions } from '../../platform/security/runtime.js';
 import { SecurityError } from '../../platform/security/primitives.js';
@@ -55,9 +58,28 @@ export function createExecutorModule(options: ExecutorModuleOptions = {}): Serve
       if (!order) throw new SecurityError(404, 'not_found');
       return order;
     };
+    const preparedView = (result: PrepareOutput): components['schemas']['Order'] => ({
+      id: result.local_order_id, logical_order_id: result.logical_order_id,
+      version_id: result.version_id, current_version_id: result.version_id, paid_version_id: null,
+      status: 'awaiting_confirmation', consent: 'none', refunds: [], snapshot: result,
+    });
     app.post('/api/orders/prepare', safely(async (request, reply) => {
       const identity = security.guest(request), body = request.body as any;
       if (!prepareRequest(request.body)) throw new ExecutorError('invalid_request');
+      const requestFingerprint = sha256(canonicalPlan(body));
+      if (bindings) {
+        const prior = (await pool.query(`SELECT s.result FROM operation_intents i
+          JOIN logical_orders o ON (o.store_id,o.id)=(i.store_id,i.logical_order_id)
+          JOIN operation_steps s ON s.intent_id=i.id AND s.step_id=$1 AND s.status='completed'
+          WHERE i.store_id=$2 AND i.integration_version_id=$3 AND i.tool='prepare_order' AND i.operation_key=$4 AND o.principal_id=$5`,
+        [BROWSER_INPUT_STEP, identity.storeId, bindings.config.integrationVersionId, body.operation_key, identity.principalId])).rows[0];
+        if (prior) {
+          const original = prior.result as { input: unknown; cart: CartOrigin };
+          if (original.cart.requestFingerprint !== requestFingerprint) throw new ExecutorError('idempotency_conflict');
+          const result = await store.forBrowser(request, original.cart).execute('prepare_order', original.input) as PrepareOutput;
+          return reply.code(201).send(preparedView(result));
+        }
+      }
       await security.repository.assertOwned(identity, 'cart', body.cart_id);
       const cart = (await pool.query(`SELECT items,revision,conversation_id FROM carts
         WHERE id=$1 AND store_id=$2 AND principal_id=$3`, [body.cart_id, identity.storeId, identity.principalId])).rows[0];
@@ -72,11 +94,11 @@ export function createExecutorModule(options: ExecutorModuleOptions = {}): Serve
         if (!selected || selected.product_id !== item.product_id || (selected.variant_id ?? undefined) !== item.variant_id) throw new ExecutorError('state_conflict');
         items.push({ product_id: item.product_id, ...(item.variant_id === undefined ? {} : { variant_id: item.variant_id }), quantity: item.quantity });
       }
-      const result = await store.forBrowser(request, { cartId: body.cart_id, revision: String(body.cart_revision), requestFingerprint: sha256(canonicalPlan(body)) }).execute('prepare_order', {
+      const result = await store.forBrowser(request, { cartId: body.cart_id, revision: String(body.cart_revision), requestFingerprint }).execute('prepare_order', {
         ...(body.local_order_id === undefined ? {} : { local_order_id: body.local_order_id }),
         operation_key: body.operation_key, items, fulfillment: body.fulfillment, requested_ttl_seconds: ttl,
-      }) as { local_order_id: string };
-      return reply.code(201).send(await orderView(request, result.local_order_id));
+      }) as PrepareOutput;
+      return reply.code(201).send(preparedView(result));
     }));
     app.get('/api/orders/:order_id', safely(async request => orderView(request, (request.params as { order_id: string }).order_id)));
     app.post('/api/orders/:order_id/cancel', safely(async request => {

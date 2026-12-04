@@ -351,6 +351,22 @@ describe('production shared orders policy with PostgreSQL 17 and HTTP', () => {
       expect(journal).toHaveLength(2); expect((await intents())[0].status).toBe('completed');
     });
 
+    it('browser replay uses its durable original input/result after cart and current-version edits', async () => {
+      const first = await browser(); expect(first.statusCode).toBe(201);
+      const original = first.json();
+      const metadata = (await pool.query("SELECT derived_key,status,result FROM operation_steps WHERE step_id='__browser_input'")).rows;
+      expect(metadata).toEqual([{ derived_key: input.operation_key, status: 'completed', result: { input, cart: { cartId: 'cart', revision: '0', requestFingerprint: sha256(canonicalPlan(browserBody())) } } }]);
+      await pool.query("UPDATE carts SET revision=1,items='[]' WHERE id='cart'");
+      await repo.saveVersion(owner, 'order', (await repo.readOrder(owner, 'order')).revision, version('B'));
+      // A fresh module/process still resolves the original durable normalization.
+      await start();
+      const replay = await browser(); expect(replay.statusCode).toBe(201); expect(replay.json()).toEqual(original);
+      expect((await repo.readOrder(owner, 'order')).current_version_id).toBe('B');
+      expect(journal.map(j => j.path)).toEqual(['/estimate', '/reserve']);
+      expect((await browser({ ...browserBody(), cart_revision: 1 })).json().error.code).toBe('idempotency_conflict');
+      expect(journal).toHaveLength(2);
+    });
+
     it('official SDK negotiates, lists exactly five schemas, executes and replays original-key B', async () => {
       const sdk = await mcp(), listed = await sdk.listTools();
       expect(listed.tools.map(t => t.name)).toEqual(['search_products', 'get_product', 'prepare_order', 'get_order', 'cancel_order']);

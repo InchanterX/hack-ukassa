@@ -2,6 +2,8 @@ import type { Intent, IntentStep, IntentToken, OrderContext } from '../../platfo
 import { canonicalPlan, sha256 } from '../plan/index.js';
 import type { OperationName } from '../plan/types.js';
 
+// Plan step IDs start with a letter, so this durable server metadata cannot collide.
+export const BROWSER_INPUT_STEP = '__browser_input';
 export interface CartOrigin { cartId: string; revision: string; requestFingerprint: string }
 export const executionFingerprint = (input: unknown, cart?: CartOrigin) => sha256(canonicalPlan(cart ? { input, cart } : input));
 export interface PolicyRequest {
