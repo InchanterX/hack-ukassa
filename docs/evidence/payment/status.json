@@ -1,6 +1,6 @@
 {
   "task": "T03",
-  "recordedAt": "2026-12-03T22:04:36Z",
+  "recordedAt": "2026-12-04T12:25:18Z",
   "implementationRevision": "eed63f9f20bdf34913612ec6712534b0681bb608",
   "status": "open",
   "requirement": "R04",
@@ -10,9 +10,31 @@
   "livePaymentCallsAttempted": 0,
   "realEvidenceBundle": null,
   "authorizedNetworkRunner": null,
+  "operatorChannel": {
+    "status": "specified_not_executed",
+    "source": "human task instruction, attempt 5, 2026-12-04",
+    "runnerId": "k8s-node1",
+    "endpoint": "https://mcp.yookassa.ru",
+    "authentication": "Bearer MCP token",
+    "profileId": "yookassa-test-1555147",
+    "storeId": "1555147",
+    "namespace": "hack-ukassa",
+    "secretRef": { "name": "ukassa-yookassa", "key": "mcp-token", "backendEnv": "PAYMENT_MCP_TOKEN" },
+    "secretPresence": "operator_to_verify",
+    "secretScope": "operator_to_verify_test_shop_1555147",
+    "musicianSecretAccess": false,
+    "tokenValueSupplied": false,
+    "runbook": "scripts/payment-probe/k8s-node1.md"
+  },
+  "notifications": {
+    "configurationSource": "human task instruction, attempt 5",
+    "url": "https://ukassa.hack.faberge-eggs.ru/api/provider/notifications",
+    "events": ["payment.succeeded", "payment.canceled", "refund.succeeded"],
+    "delivery": "not_verified",
+    "authenticity": "not_verified"
+  },
   "missing": [
-    "Operator-run redacted real test-MCP artifact bundle and independent trusted attachment receipt",
-    "OR authorized network runner with explicitly permitted test store/profile, operation scope and scoped secret injection/private file mount",
+    "Operator execution on k8s-node1: verify named Secret/key existence, access and test-shop scope; return redacted real test-MCP artifact bundle with independent trusted attachment receipt",
     "Actual tools/list schema and tools/call create_payment input/result/traces, including matching input/returned correlation and distinct source-linked repeat calls with original/repeated returned identity",
     "Correlation, repeat idempotency, lost-response recovery and one-effect observation",
     "Actual SDK/transport/proxy retry boundaries",
@@ -36,7 +58,8 @@
   ],
   "liveGuarantees": "not_verified",
   "localTestsAreLiveEvidence": false,
-  "runbook": "scripts/payment-probe/README.md",
+  "runbook": "scripts/payment-probe/k8s-node1.md",
+  "T22Handoff": "Align runtime/chart endpoint, PAYMENT_MCP_TOKEN Secret ref, public origin/callback route and namespace against operatorChannel and notifications; deployment is not verified by these references",
   "mapping": "docs/contracts/payment-observed.md",
   "localChecks": {
     "validate": "pass",
@@ -47,11 +70,11 @@
     "details": "docs/evidence/payment/local-checks.md"
   },
   "accessDiscovery": {
-    "mcpResources": 0,
-    "mcpResourceTemplates": 0,
-    "paymentRunnerToolAvailable": false,
+    "scope": "current authoring continuation; operator execution is external",
+    "operatorChannelSpecified": true,
     "operatorBundleSupplied": false,
-    "testProfileOrScopedMountSupplied": false,
+    "testProfileSpecified": true,
+    "scopedMountSuppliedToAuthoring": false,
     "credentialsSearchedOrRead": false
   }
 }
