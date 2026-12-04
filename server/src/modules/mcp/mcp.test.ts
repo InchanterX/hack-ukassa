@@ -3,7 +3,7 @@ import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { EmptyResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { EmptyResultSchema, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { buildApp } from '../../app.js';
 import { runMigrations } from '../../platform/persistence/migrations.js';
 import { GUEST_COOKIE } from '../../platform/security/primitives.js';
@@ -93,7 +93,8 @@ describe('official MCP transport boundary with real PostgreSQL bearer credential
     const token = (await sessions.issueMachine(guest.identity)).token;
     const headers = { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' };
     const malformed = await app!.inject({ method: 'POST', url: '/mcp', headers, payload: { jsonrpc: '2.0', id: 1, method: 7 } });
-    expect(malformed.statusCode).toBe(400); expect(malformed.json().error.code).toBe(-32600);
+    // The pinned SDK classifies a message-schema parse failure as ParseError.
+    expect(malformed.statusCode).toBe(400); expect(malformed.json().error.code).toBe(ErrorCode.ParseError);
     const client = await connect(token);
     await expect(client.request({ method: 'unknown/method' }, EmptyResultSchema)).rejects.toMatchObject({ code: -32601 });
     const cookie = await app!.inject({ method: 'POST', url: '/mcp', headers: { cookie: `${GUEST_COOKIE}=${guest.token}` }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });

@@ -1,3 +1,4 @@
+import '../executor/index.js';
 import type { FastifyRequest } from 'fastify';
 import type { PriceHistory, ProductInput, ProductOutput, SearchInput, SearchOutput } from '../../generated/store-tools.js';
 import type { Identity } from '../../platform/security/primitives.js';
