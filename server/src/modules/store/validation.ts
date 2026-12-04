@@ -13,8 +13,10 @@ export function validDate(value: string): void {
 
 export function product(value: Product): Product {
   for (const uri of [value.url, value.image_url].filter((v): v is string => v !== undefined)) {
-    const url = new URL(uri);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) invalid();
+    try {
+      const url = new URL(uri);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) invalid();
+    } catch { invalid(); }
   }
   for (const c of value.characteristics ?? []) if (typeof c.value !== c.value_type) invalid();
   // Missing composition stays unknown. Never infer it from product text.

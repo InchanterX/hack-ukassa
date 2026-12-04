@@ -40,6 +40,15 @@ let malformed: string | undefined, agent: BoundStoreTools | undefined, clients: 
 let savedOrder: Data | undefined;
 let catalogue: (body: Data) => Data;
 let variantDetail: Data | undefined;
+let responseGate: { path: string; wait: () => Promise<void>; release: () => void } | undefined;
+
+function pauseResponse(path: string) {
+  let arrived!: () => void, release!: () => void;
+  const entered = new Promise<void>(resolve => { arrived = resolve; });
+  const resume = new Promise<void>(resolve => { release = resolve; });
+  responseGate = { path, wait: async () => { arrived(); await resume; }, release };
+  return { entered, release };
+}
 
 function fixture(profile: 'A' | 'B') {
   const f = compositeFixture();
@@ -150,6 +159,7 @@ describe('normalized store and standard bearer HTTP MCP, PostgreSQL 17', () => {
     sessions = new SessionRepository(pool, 'store'); guest = await sessions.create('guest', 3600, 3600); other = await sessions.create('guest', 3600, 3600);
     journal = []; effects = new Map(); replies = new Map();
     variantDetail = undefined;
+    responseGate = undefined;
     catalogue = () => ({ result_id: 'upstream-must-not-be-trusted', products: [baseProduct(), { ...baseProduct(), product_id: '002' }], expires_at: '2100-01-01T00:00:00Z' });
     server = createServer(async (req, res) => {
       const target = new URL(req.url!, 'http://synthetic.invalid');
@@ -182,6 +192,10 @@ describe('normalized store and standard bearer HTTP MCP, PostgreSQL 17', () => {
       }
       if (malformed === 'currency' && output.product) output.product.price = { ...money, currency: 'ZZZ' };
       if (malformed === 'shape' && output.product) output.product = { product_id: '001' };
+      if (malformed === 'uri' && output.product) output.product.url = 'https://[v7.a]';
+      if (malformed === 'unsafe-url' && output.product) output.product.image_url = 'javascript:alert(1)';
+      if (malformed === 'characteristic' && output.product) output.product.characteristics[0].value_type = 'boolean';
+      if (responseGate?.path === target.pathname) await responseGate.wait();
       res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(output));
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -189,10 +203,12 @@ describe('normalized store and standard bearer HTTP MCP, PostgreSQL 17', () => {
     await setupApp();
   });
   afterEach(async () => {
+    responseGate?.release();
     await Promise.all(clients.map(client => client.close()));
     await app?.close(); app = undefined;
     server?.closeAllConnections(); if (server) await new Promise<void>(resolve => server.close(() => resolve()));
     await pool?.end(); if (schema) await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
+    vi.restoreAllMocks();
   });
   afterAll(async () => { await admin?.end(); await db?.stop(); });
 
@@ -364,12 +380,30 @@ describe('normalized store and standard bearer HTTP MCP, PostgreSQL 17', () => {
     malformed = 'history-currency'; expect((await get(path)).json().error.code).toBe('upstream_invalid');
   });
 
-  for (const fault of ['currency', 'shape']) it(`suspends malformed ${fault} detail and dependent preparation, preserving unknown ingredients`, async () => {
+  for (const fault of ['currency', 'shape', 'uri', 'unsafe-url', 'characteristic']) it(`suspends malformed ${fault} detail and dependent preparation, preserving unknown ingredients`, async () => {
     await activate(); const client = await connect(await issued()); data(await search(client)); malformed = fault;
     code(await client.callTool({ name: 'get_product', arguments: { product_id: '001' } }), 'upstream_invalid');
     expect((await pool.query('SELECT id FROM selected_snapshots')).rows).toEqual([]);
     expect((await pool.query("SELECT capability FROM integration_capabilities WHERE status='suspended' ORDER BY capability")).rows).toEqual([{ capability: 'get_product' }, { capability: 'prepare_order' }]);
     expect((await pool.query("SELECT status FROM integration_capabilities WHERE capability='search_products'")).rows[0].status).toBe('supported');
+  });
+
+  it('rechecks result expiry after detail/history HTTP before saving or returning personal data', async () => {
+    await activate(); const client = await connect(await issued()); const result = data(await search(client));
+    const detailGate = pauseResponse('/products/001');
+    const detail = client.callTool({ name: 'get_product', arguments: { product_id: '001' } });
+    await detailGate.entered;
+    try { await pool.query("UPDATE tool_results SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1", [result.result_id]); }
+    finally { detailGate.release(); }
+    code(await detail, 'not_found');
+    expect((await pool.query('SELECT id FROM selected_snapshots')).rows).toEqual([]);
+    const next = data(await search(client));
+    const historyGate = pauseResponse('/history/001');
+    const history = get(`/api/results/${next.result_id}/products/001/price-history`).then(response => response);
+    await historyGate.entered;
+    try { await pool.query("UPDATE tool_results SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1", [next.result_id]); }
+    finally { historyGate.release(); }
+    expect((await history).json().error.code).toBe('not_found');
   });
 
   it('enforces expiry/revocation on standard initialize/list/call; cookie and other-store bearer never replace authority', async () => {
