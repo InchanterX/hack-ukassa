@@ -107,6 +107,9 @@ The probe disables redirects and consumes this regular file in-process.
 ```bash
 T03_SECRET_DIR=$(mktemp -d /dev/shm/t03-secret.XXXXXXXX)
 trap 'rm -f -- "$T03_SECRET_DIR/credential.json"; rmdir -- "$T03_SECRET_DIR"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 kubectl --namespace hack-ukassa get secret ukassa-yookassa \
   -o 'jsonpath={.data.mcp-token}' | node --input-type=module -e '
 import { readFileSync, writeFileSync } from "node:fs";
@@ -167,7 +170,7 @@ node scripts/payment-probe/probe.mjs \
   "$T03_RUN/operations.json" "$T03_SECRET_DIR/credential.json" "$T03_RUN/capture-operations"
 rm -f -- "$T03_SECRET_DIR/credential.json"
 rmdir -- "$T03_SECRET_DIR"
-trap - EXIT
+trap - EXIT HUP INT TERM
 ```
 
 Use a new capture directory each time. The probe never automatically retries a

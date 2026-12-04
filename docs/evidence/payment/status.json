@@ -1,6 +1,6 @@
 {
   "task": "T03",
-  "recordedAt": "2026-12-04T12:25:18Z",
+  "recordedAt": "2026-12-04T12:30:36Z",
   "implementationRevision": "eed63f9f20bdf34913612ec6712534b0681bb608",
   "status": "open",
   "requirement": "R04",
@@ -19,7 +19,11 @@
     "profileId": "yookassa-test-1555147",
     "storeId": "1555147",
     "namespace": "hack-ukassa",
-    "secretRef": { "name": "ukassa-yookassa", "key": "mcp-token", "backendEnv": "PAYMENT_MCP_TOKEN" },
+    "secretRef": {
+      "name": "ukassa-yookassa",
+      "key": "mcp-token",
+      "backendEnv": "PAYMENT_MCP_TOKEN"
+    },
     "secretPresence": "operator_to_verify",
     "secretScope": "operator_to_verify_test_shop_1555147",
     "musicianSecretAccess": false,
@@ -29,7 +33,11 @@
   "notifications": {
     "configurationSource": "human task instruction, attempt 5",
     "url": "https://ukassa.hack.faberge-eggs.ru/api/provider/notifications",
-    "events": ["payment.succeeded", "payment.canceled", "refund.succeeded"],
+    "events": [
+      "payment.succeeded",
+      "payment.canceled",
+      "refund.succeeded"
+    ],
     "delivery": "not_verified",
     "authenticity": "not_verified"
   },
@@ -66,8 +74,10 @@
     "component": "pass",
     "componentTests": 150,
     "ownedPaymentTests": 131,
-    "environment": "configured pinned Node24 check image; task-owned dependency volume for focused, validate and component runs",
-    "details": "docs/evidence/payment/local-checks.md"
+    "environment": "pinned Node24.11.1 check image; dedicated t03-a5 dependency volume; details distinguish task and main overlay",
+    "details": "docs/evidence/payment/local-checks.md",
+    "testedRevision": "2bbc975bac143d2b7820221ae468a4d169860097",
+    "recordedAt": "2026-12-04"
   },
   "accessDiscovery": {
     "scope": "current authoring continuation; operator execution is external",
@@ -76,5 +86,18 @@
     "testProfileSpecified": true,
     "scopedMountSuppliedToAuthoring": false,
     "credentialsSearchedOrRead": false
+  },
+  "sourceCompatibility": {
+    "mainRevision": "f839069291e8b557fe77ed6fde78c38af5e6400c",
+    "probeSourceRevision": "e6763335c831e213abff06e8456e9e08b4b3fc4f",
+    "probeAndAdapterCodeUnchanged": true,
+    "sharedContractsSdkLockAndPorts": "unchanged_between_task_and_main",
+    "mainContainsT03": false,
+    "method": "temporary main archive plus owned T03 files, no merge or changes to main/forbidden paths",
+    "validate": "pass",
+    "component": "pass",
+    "componentTests": 504,
+    "componentFiles": 20,
+    "cliStartup": "pass_expected_usage_exit_2_no_network"
   }
 }
