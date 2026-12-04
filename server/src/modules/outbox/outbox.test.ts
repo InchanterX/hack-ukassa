@@ -330,7 +330,9 @@ describe.each(['A', 'B'])('outbox with PostgreSQL 17 and HTTP store %s', profile
     await repository.acknowledge(context, paymentLease, good(paymentLease.id));
   });
 
-  it.each(['succeeded', 'pending'] as const)('retains provider time from shared refund settlement (%s) through lost reply and duplicate delivery', async initialStatus => {
+  it.each([
+    ['succeeded', false], ['pending', false], ['pending', true],
+  ] as const)('retains provider time from shared refund settlement (%s, retained time=%s) through lost reply and duplicate delivery', async (initialStatus, retainedTime) => {
     // Keep payment delivery claimed so this scenario observes only the refund.
     await repository.claim(context, 1, 60000);
     const verified = { id: 'timed-refund', attemptId: 'attempt', providerRefundId: 'provider/timed-refund',
@@ -339,13 +341,14 @@ describe.each(['A', 'B'])('outbox with PostgreSQL 17 and HTTP store %s', profile
     await persistence.applyVerifiedRefund(context, 'order', verified);
     if (initialStatus === 'pending') {
       expect((await pool.query("SELECT count(*) FROM outbox WHERE type='refund.succeeded'")).rows[0].count).toBe('0');
-      await persistence.applyVerifiedRefund(context, 'order', { ...verified, status: 'succeeded' });
+      await persistence.applyVerifiedRefund(context, 'order', { ...verified, status: 'succeeded', providerOccurredAt: retainedTime ? undefined : verified.providerOccurredAt });
     }
     expect((await pool.query('SELECT status,provider_occurred_at FROM refunds WHERE id=$1', [verified.id])).rows).toEqual([
       { status: 'succeeded', provider_occurred_at: new Date('2026-01-03T03:04:05.123Z') },
     ]);
     const saved = (await pool.query("SELECT * FROM outbox WHERE type='refund.succeeded'")).rows[0];
-    await persistence.applyVerifiedRefund(context, 'order', { ...verified, status: 'succeeded' });
+    await persistence.applyVerifiedRefund(context, 'order', { ...verified, status: 'succeeded', providerOccurredAt: new Date('2026-01-04T03:04:05Z') });
+    expect((await pool.query('SELECT provider_occurred_at FROM refunds WHERE id=$1', [verified.id])).rows[0].provider_occurred_at).toEqual(new Date('2026-01-03T03:04:05.123Z'));
     expect((await pool.query("SELECT event_id,payload,payload_hash FROM outbox WHERE type='refund.succeeded'")).rows).toEqual([
       { event_id: saved.event_id, payload: saved.payload, payload_hash: saved.payload_hash },
     ]);
