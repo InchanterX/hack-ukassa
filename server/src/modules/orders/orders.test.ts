@@ -266,6 +266,8 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     await expect(service.verifyForConsent(owner, a.id, b.version_id, bound())).rejects.toMatchObject({ reason: 'reprepare_required' });
     await expect(service.consent(owner, a.id, b.version_id, 'confirm', bound())).rejects.toMatchObject({ reason: 'reprepare_required' });
     await expect(service.beginAttempt(owner, a.id, attemptInput(b.version_id, 'payment-B'), bound())).rejects.toMatchObject({ reason: 'reprepare_required' });
+    await expect(service.beginAttempt(owner, a.id, attemptInput(b.version_id, 'payment-A'), bound())).rejects.toMatchObject({ code: 'state_conflict' });
+    await expect(service.beginAttempt(owner, a.id, attemptInput(a.version_id, 'old-button'), bound())).rejects.toMatchObject({ reason: 'reprepare_required' });
     await expect(service.prepare(owner, { cart_id: cartId, cart_revision: 2, operation_key: 'prepare-B', fulfillment: revised.fulfillment }, tools())).rejects.toMatchObject({ code: 'state_conflict' });
     await expect(service.cancel(owner, a.id, { operation_key: 'cancel-B', reason: 'buyer' }, bound())).rejects.toMatchObject({ code: 'state_conflict' });
     expect(calls).toEqual(before); expect(effects).toBe(1); expect(await rows('payment_attempts')).toEqual([original]);
