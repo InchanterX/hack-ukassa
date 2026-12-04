@@ -292,6 +292,17 @@ describe('integration lifecycle: real PostgreSQL transactions and synthetic mode
     expect(httpRequests).toEqual(['/catalogue']);
   });
 
+  it('detects changed status-to-schema mappings even when the response schema set is unchanged', () => {
+    const responses = f.api.paths['/reserve'].post.responses;
+    responses['201'] = { content: { 'application/json': { schema: { type: 'string' } } } };
+    responses['202'] = copy(responses['200']);
+    f.refresh(); snapshotNow();
+    const before = snapshot;
+    responses['202'] = copy(responses['201']);
+    f.refresh(); snapshotNow();
+    expect(affectedOperations(f.plan, before, snapshot)).toEqual(['prepare_order']);
+  });
+
   it('keeps invalid candidate JSON out of source drift inspection and preserves healthy operations', async () => {
     const active = await generated(); await service.activate(tuple(active));
     for (const plan of [null, {}, { operations: { get_product: null } }]) {

@@ -3,7 +3,7 @@ import { BoundedHttp, SourceFetcher, type AllowedDestination } from '../executor
 import { SecurityError } from '../../platform/security/primitives.js';
 import { indexOpenApi } from '../plan/openapi.js';
 import { parseJson } from '../plan/json.js';
-import { pointer } from '../plan/schema.js';
+import { pointer, resolve } from '../plan/schema.js';
 import { canonicalPlan } from '../plan/index.js';
 import type { Plan, OperationName } from '../plan/types.js';
 
@@ -58,11 +58,19 @@ function operationContracts(raw: Uint8Array) {
   // The shared index resolves schemas but omits their HTTP status codes. The
   // executor checks those codes too, so changing only 200 to 201 is still drift.
   return new Map([...indexOpenApi(document, () => undefined)].map(([id, operation]) => {
-    let source = document.paths[operation.path][operation.method];
-    // indexOpenApi has already checked that operation refs are local and acyclic.
-    while (source.$ref) source = pointer(document, source.$ref.slice(1));
-    const successStatuses = Object.keys(source.responses).filter(status => /^2\d\d$/.test(status) || status === '2XX' || status === 'default').sort();
-    return [id, { ...operation, successStatuses }] as const;
+    // indexOpenApi has already checked these operation/response refs are local
+    // and acyclic. Preserve status-to-schema bindings, including duplicate schemas.
+    const deref = (value: any): any => {
+      while (value.$ref) value = pointer(document, value.$ref.slice(1));
+      return value;
+    };
+    const source = deref(document.paths[operation.path][operation.method]);
+    const defaultCanSucceed = !Object.hasOwn(source.responses, '2XX')
+      && Object.keys(source.responses).filter(status => /^2\d\d$/.test(status)).length < 100;
+    const responses = Object.fromEntries(Object.entries(source.responses)
+      .filter(([status]) => /^2\d\d$/.test(status) || status === '2XX' || status === 'default' && defaultCanSucceed)
+      .map(([status, response]) => [status, resolve(deref(response).content['application/json'].schema, document, () => undefined)]));
+    return [id, { ...operation, responses }] as const;
   }));
 }
 /** Resolved schemas and success statuses include executable contract changes; unrelated routes do not invalidate search. */
