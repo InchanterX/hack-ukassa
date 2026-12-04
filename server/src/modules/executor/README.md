@@ -12,6 +12,46 @@ model arguments enter it and rechecks session/credential liveness on every call.
 It accepts neither a principal nor a policy in model arguments. The full model
 loop and `/api/chat/runs` orchestration remain the agent owner's responsibility.
 
+T13 connects its server tool dispatcher to this installed boundary inside the
+authenticated `/api/` handler, after the shared security hooks have run:
+
+```ts
+import type { BuyerTool } from '../executor/index.js';
+
+// request is the real FastifyRequest authenticated by app.security, never a
+// model-provided identity. toolName has been checked against the five buyer tools.
+const storeTools = app.storeTools.forAgent(request);
+const result = await storeTools.execute(toolName as BuyerTool, parsedArguments, runSignal);
+```
+
+Register the executor module before the agent module. The root module loader
+already discovers the executor default export. Bind once per authenticated run;
+never share that callback across owners. The callback copies the authenticated
+identity and checks the live PostgreSQL session on every invocation, including
+reads and completed replays. Foreign local/external order IDs supplied later by
+the model are checked by the production orders policy, independently of request
+reference checks. Expired/revoked sessions cannot reuse a retained callback.
+Only the five `BuyerTool` names are accepted at runtime; `deliver_event` remains
+worker-only. T13 should not construct `Executor`, supply a principal, select
+bindings, or add another orders policy/HTTP client.
+
+T13 must retain the original `operation_key` and exact arguments for retries of
+the same mutation. A changed purchase needs its own guarded intent; changing the
+key cannot bypass an unresolved intent or any payment barrier. Treat
+`operation_unknown` as unresolved, not as permission to generate a replacement
+key or retry an unproven store operation. The execution boundary validates exact
+Money/output and returns the saved immutable snapshot on identical completed
+replay, even after current-version changes; use an authorized read for current
+state. Pass the run's AbortSignal to bound execution. Map errors through
+`executionError` from `executor/service.js` for a sanitized envelope.
+
+T08's component evidence stops at this authenticated dispatch boundary. T13 and
+T21 still need to verify the real `/api/chat/runs` → model tool call → `forAgent`
+→ store chain, stable keys across run recovery, owner/session denial and stale
+intent/no-effect behavior through that chain, plus consent/payment orchestration.
+No model loop or chat route is implemented here. Payment MCP integration and its
+Live evidence belong to T03 and are not prerequisites for these executor tests.
+
 Every adapter uses `createPostgresExecutor(rawPlan, validationContext, config,
 pool)`, which wires `PostgresPersistence` and `PostgresOrdersPolicy` to the same
 pool. The lower-level `Executor` supports explicit collaborators for component
@@ -95,6 +135,17 @@ stale last responses, cart edits, owner/Origin/credential denial, immutable
 snapshots/reservations, original-key B payloads, crash/lost-reply recovery and
 mounted/missing/inactive bindings. The agent consumer in these tests supplies tool
 calls at the server dispatch seam; it is not evidence of a complete model loop.
+Targeted `forAgent` regressions supply tool arguments after the authentication
+request (so request reference hooks cannot mask a policy bypass), attempt foreign
+prepare/read/cancel and saved replay, expire/revoke cached sessions before fresh
+execution and completed replay, race a conflicting reprepare against controlled
+HTTP, and restart both completed and unknown operations. They assert persisted
+intent/order state, exact original-key payloads and HTTP/effect counters. Existing
+cross-adapter tests reject stale replies and stale-intent retries and all four
+payment barriers. Run these with
+`npx vitest run server/src/modules/executor/orders-policy.test.ts` in the configured
+Node 24 check environment with real PostgreSQL 17 (`pg_ctl` available, or
+`PERSISTENCE_TEST_DATABASE_URL`); no in-memory policy/database substitutes are used.
 
 Replay is scoped by store/integration/tool/original key and a canonical immutable
 input fingerprint. A completed intent returns the saved result. Completed steps
