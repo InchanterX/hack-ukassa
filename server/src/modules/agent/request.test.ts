@@ -35,6 +35,22 @@ describe('current-request grounding without historical defaults', () => {
     expect(continueRequest(pizzaRequest, pending)).toBe(pizzaRequest);
     expect(continueRequest('Доставка')).toBe('Доставка');
   });
+  it('resolves only the pending quantity, budget or composition while retaining the rest of the request', () => {
+    const quantity = { text: 'два супа и хлеб, самовывоз, до 900 ₽', field: 'quantity' as const, target: 'хлеб' };
+    expect(continueRequest('три', quantity)).toBe('два супа и 3 хлеб, самовывоз, до 900 ₽');
+    expect(continueRequest('0', quantity)).toBe('0');
+    expect(continueRequest('1001', quantity)).toBe('1001');
+    expect(continueRequest('три морса', quantity)).toBe('три морса');
+    const budget = { text: soupRequest.replace('1800 ₽', '12 USD'), field: 'budget' as const };
+    expect(conditions(continueRequest('1 800,05 ₽', budget))).toEqual({ excluded_ingredients: ['сельдерея'], fulfillment: { method: 'delivery' }, budget: { minor: '180005', currency: 'RUB' } });
+    expect(continueRequest('Самовывоз', budget)).toBe('Самовывоз');
+    const composition = { text: 'Одна пицца без, самовывоз, до 1200 ₽', field: 'composition' as const };
+    expect(conditions(continueRequest('грибов и сельдерея', composition))).toMatchObject({ excluded_ingredients: ['грибов', 'сельдерея'], fulfillment: { method: 'pickup' }, budget: { minor: '120000' } });
+    for (const pending of [quantity, budget, composition]) {
+      expect(continueRequest(pizzaRequest, pending)).toBe(pizzaRequest);
+      expect(continueRequest('Подтверждаю', pending)).toBe('Подтверждаю');
+    }
+  });
   it('keeps Money exact including decimal and grouped caps', () => {
     expect(conditions('Один суп, самовывоз, до 1 800,05 руб.').budget).toEqual({ minor: '180005', currency: 'RUB' });
     expect(() => conditions('Один суп, самовывоз, до 999999999999999999999 ₽')).toThrow();

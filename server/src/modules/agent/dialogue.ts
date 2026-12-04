@@ -9,7 +9,7 @@ import type { OrdersTools } from '../orders/service.js';
 import { checkIngredients, consentAction, requestPolicy, type RequestPolicy } from '../orders/policy.js';
 import type { ChatInput } from './input.js';
 import { AgentRepository, type Reply } from './repository.js';
-import { checkRequestedProduct, conditions, continueRequest, DialogueError, failureText, groundedItems, proposalSchema, validateProposal, type ShoppingProposal } from './request.js';
+import { checkRequestedProduct, conditions, continueRequest, DialogueError, failureText, groundedItems, pendingCondition, proposalSchema, validateProposal, type ShoppingProposal } from './request.js';
 
 type Order = components['schemas']['Order'];
 const emptySchema = { type: 'object', additionalProperties: false, properties: {} };
@@ -49,7 +49,7 @@ export class Dialogue {
       try { policyConditions = conditions(requestText); }
       catch (error) { conditionsError = errorReason(error); }
     }
-    let invoked = false, response: Reply | undefined, failure: string | undefined;
+    let invoked = false, response: Reply | undefined, failure: string | undefined, failureTarget: string | undefined;
     // Reserve room for model request/tool dispatch/final response. Every catalogue
     // call and nested order tool consumes an additional host-side step.
     let steps = 3;
@@ -153,13 +153,16 @@ export class Dialogue {
               await checkpoint(); response = this.card(order);
             }
             return { ok: true, value: { ...response, product_views: views.map(view => view.product_view) } };
-          } catch (error) { failure = errorReason(error); return { ok: false, reason: failure }; }
+          } catch (error) {
+            failure = errorReason(error); failureTarget = error instanceof DialogueError ? error.target : undefined;
+            return { ok: false, reason: failure };
+          }
         } }],
     }, signal);
     if (result.status !== 'completed' || !response) {
       const reason = result.status === 'stopped' ? (result.reason === 'tool_failed' && failure ? failure : result.reason === 'canceled' && signal?.aborted ? 'time_limit' : result.reason) : 'no_tool_outcome';
-      return { replies: [...views, { text: failureText(reason),
-        ...(reason === 'fulfillment_required' ? { pending: { text: requestText, field: 'fulfillment' as const } } : {}) }], reason };
+      const pending = pendingCondition(requestText, reason, failureTarget);
+      return { replies: [...views, { text: failureText(reason, failureTarget), ...(pending ? { pending } : {}) }], reason };
     }
     return { replies: [...views, response] };
   }
