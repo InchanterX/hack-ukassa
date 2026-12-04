@@ -19,3 +19,22 @@ describe('runtime shutdown', () => {
     await app.close();
   });
 });
+
+describe('runtime request logging', () => {
+  it('emits completion metadata without request secrets or dialogue', async () => {
+    const { Writable } = await import('node:stream');
+    const { createRuntimeModule } = await import('./index.js');
+    let output = '';
+    const stream = new Writable({ write(chunk, _encoding, done) { output += chunk.toString(); done(); } });
+    const app = Fastify({ disableRequestLogging: true, logger: { stream } });
+    const runtime = createRuntimeModule();
+    await runtime.register(app, { port: 8080, host: '127.0.0.1', publicOrigin: 'https://example.test', databaseUrl: 'postgres://localhost/test', redisUrl: 'redis://localhost' });
+    app.post('/work', async () => ({ ok: true }));
+    const response = await app.inject({ method: 'POST', url: '/work?token=CANARY_QUERY', headers: { authorization: 'Bearer CANARY_AUTH', cookie: 'session=CANARY_COOKIE' }, payload: { dialogue: 'CANARY_DIALOGUE' } });
+    expect(response.statusCode).toBe(200);
+    expect(output).toContain('request completed');
+    expect(output).toContain('request_id');
+    for (const secret of ['CANARY_QUERY', 'CANARY_AUTH', 'CANARY_COOKIE', 'CANARY_DIALOGUE']) expect(output).not.toContain(secret);
+    await app.close();
+  });
+});
