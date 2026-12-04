@@ -172,10 +172,10 @@ export class Dialogue {
     }, signal);
     if (result.status !== 'completed' || !response) {
       const reason = result.status === 'stopped' ? (result.reason === 'tool_failed' && failure ? failure : result.reason === 'canceled' && signal?.aborted ? 'time_limit' : result.reason) : 'no_tool_outcome';
-      const activeText = blockedBuy?.text ?? requestText;
-      const pending = pendingCondition(activeText, reason, failureTarget);
+      const stoppedRequest = action === 'shopping' ? { text: requestText, reason, ...(failureTarget ? { target: failureTarget } : {}) } : unresolved;
+      const pending = stoppedRequest ? pendingCondition(stoppedRequest.text, stoppedRequest.reason, stoppedRequest.target) : undefined;
       return { replies: [...views, { text: failureText(reason, failureTarget), ...(pending ? { pending } : {}),
-        ...(action === 'shopping' || blockedBuy ? { unresolved: { text: activeText, reason, ...(failureTarget ? { target: failureTarget } : {}) } } : {}) }], reason };
+        ...(stoppedRequest ? { unresolved: stoppedRequest } : {}) }], reason };
     }
     return { replies: [...views, response] };
   }
