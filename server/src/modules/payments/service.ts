@@ -2,6 +2,8 @@ import type { Identity } from '../../platform/security/primitives.js';
 import type { ServiceContext } from '../../platform/persistence/ports.js';
 import type { BoundStoreTools } from '../executor/service.js';
 import { ExecutorError } from '../executor/errors.js';
+import { DomainError } from '../../domain/errors.js';
+import { PaymentContractError } from '../payment-provider/index.js';
 import type { OrdersService } from '../orders/service.js';
 import { PaymentsRepository, type PaymentRequest, type RecordAttempt } from './repository.js';
 import type { CheckoutProvider, CreateResult } from './provider.js';
@@ -17,6 +19,8 @@ export async function bounded<T>(task: Promise<T>, timeoutMs: number): Promise<T
     })]);
   } finally { clearTimeout(timer); }
 }
+export const isProviderMismatch = (error: unknown): boolean => error instanceof PaymentContractError
+  || error instanceof DomainError && error.code === 'idempotency_conflict';
 export class PaymentsService {
   readonly repository: PaymentsRepository;
   readonly context: ServiceContext;
@@ -39,13 +43,13 @@ export class PaymentsService {
     catch {
       // Durable job owns an interrupted dispatch. No implicit resend, even when
       // another tab edited/declined after the attempt was committed.
-      return this.repository.view(await this.repository.read(this.context, orderId, row.id));
+      return this.repository.view(await this.repository.interrupted(this.context, orderId, row.id));
     }
     const task = Promise.resolve().then(() => this.provider.create(this.repository.request(sent), AbortSignal.timeout(this.timeoutMs)))
       .then(async result => {
         try { await this.repository.apply(this.context, sent.id, orderId, result, { kind: 'create', fence: sent.dispatch_fence }); }
         catch (error) {
-          await this.repository.incident(this.context, sent);
+          if (isProviderMismatch(error)) await this.repository.incident(this.context, sent);
           throw error;
         }
       });
@@ -64,7 +68,7 @@ export class PaymentsService {
     try {
       await this.repository.apply(this.context, row.id, row.logical_order_id,
         { kind: 'snapshot', snapshot: result.snapshot }, { kind: 'notification' });
-    } catch (error) { await this.repository.incident(this.context, row); throw error; }
+    } catch (error) { if (isProviderMismatch(error)) await this.repository.incident(this.context, row); throw error; }
   }
 }
 export type { CreateResult };

@@ -5,12 +5,12 @@ import { DomainError } from '../../domain/errors.js';
 import { fingerprint } from '../../domain/fingerprint.js';
 import { Money } from '../../domain/money.js';
 import type { Attempt, Lease, LogicalOrder, OrderContext, ServiceContext } from '../../platform/persistence/ports.js';
-import { transaction, withLogicalOrder } from '../../platform/persistence/transaction.js';
+import { requireServiceContext, transaction, withLogicalOrder } from '../../platform/persistence/transaction.js';
 import type { Identity } from '../../platform/security/primitives.js';
 import { OrdersRepository, ownerContext, type SavedOrder } from '../orders/repository.js';
 import { requestPolicy, verifySnapshot } from '../orders/policy.js';
 import { enqueueEvent } from '../outbox/repository.js';
-import { fingerprintAttempt, validateAttempt, validatePaymentSnapshot, type PaymentAttempt, type PaymentSnapshot } from '../payment-provider/index.js';
+import { fingerprintAttempt, PaymentContractError, validateAttempt, validatePaymentSnapshot, type PaymentAttempt, type PaymentSnapshot } from '../payment-provider/index.js';
 import type { CheckoutProvider, CreateResult } from './provider.js';
 
 export type PaymentRequest = components['schemas']['PaymentRequest'];
@@ -97,7 +97,7 @@ export class PaymentsRepository {
     });
   }
   private async guard(client: PoolClient, owner: Identity, order: LogicalOrder, saved: SavedOrder): Promise<void> {
-    await this.orders.sessions.liveGuest(client, owner);
+    await this.orders.sessions.liveGuest(client, owner, true);
     if (order.revision !== saved.order.revision || order.current_version_id !== saved.snapshot.version_id
       || order.status !== saved.order.status || order.paid_version_id !== saved.order.paid_version_id || order.status === 'canceled') throw new DomainError('stale_version');
     if (await this.orders.pendingLocked(client, order)) conflict();
@@ -110,6 +110,9 @@ export class PaymentsRepository {
       AND store_id=$3 AND principal_id=$4 AND fingerprint=$5`, [order.id, latest.snapshot.version_id, owner.storeId, owner.principalId, latest.fingerprint])).rowCount) throw new DomainError('confirmation_required');
     if (latest.proof.cart_id && !(await client.query(`SELECT 1 FROM carts WHERE id=$1 AND revision=$2 AND store_id=$3 AND principal_id=$4`,
       [latest.proof.cart_id, latest.proof.cart_revision, owner.storeId, owner.principalId])).rowCount) throw new DomainError('stale_version');
+    // Keep an activation change from invalidating this final SQL decision
+    // before commit. No integration/order lock is held during provider I/O.
+    await client.query(`SELECT id FROM integration_versions WHERE id=$1 AND store_id=$2 FOR SHARE`, [latest.snapshot.integration_version_id, owner.storeId]);
     await this.orders.active(client, owner, latest.snapshot.integration_version_id);
     verifySnapshot(requestPolicy(latest.proof.policy), latest.snapshot, latest.proof.products, Date.now() + this.provider.minimumReserveMs);
     if (!(await client.query(`SELECT 1 FROM reservations WHERE logical_order_id=$1 AND order_version_id=$2 AND reservation_id=$3
@@ -151,6 +154,13 @@ export class PaymentsRepository {
       return this.row(client, order.id, id);
     });
   }
+  async interrupted(ctx: ServiceContext, orderId: string, id: string): Promise<RecordAttempt> {
+    return withLogicalOrder(this.pool, ctx, orderId, async client => {
+      const row = await this.row(client, orderId, id, true);
+      if (row.status === 'created') await client.query(`UPDATE payment_attempts SET status='unknown' WHERE id=$1`, [id]);
+      return this.row(client, orderId, id);
+    });
+  }
   async read(ctx: OrderContext, orderId: string, id: string): Promise<RecordAttempt> {
     return withLogicalOrder(this.pool, ctx, orderId, client => this.row(client, orderId, id));
   }
@@ -182,13 +192,13 @@ export class PaymentsRepository {
       if (result.kind === 'not_created') {
         const proof = result.proof;
         if (source.kind !== 'create' || proof.method !== 'authenticated_create_rejection' || !evidence(proof.evidenceRef)
-          || proof.correlation !== row.correlation || proof.requestFingerprint !== row.args_fingerprint || row.provider_payment_id) conflict();
+          || proof.correlation !== row.correlation || proof.requestFingerprint !== row.args_fingerprint || row.provider_payment_id) throw new PaymentContractError('invalid_payment_data');
         if (!terminal(row.status)) await client.query(`UPDATE payment_attempts SET status='failed_to_create',evidence_ref=$2 WHERE id=$1`, [id, proof.evidenceRef]);
         return;
       }
       const snapshot: PaymentSnapshot = validatePaymentSnapshot(result.snapshot, this.request(row), this.provider);
       if (source.kind === 'read' && snapshot.verification.method !== 'authenticated_read'
-        || source.kind === 'notification' && snapshot.verification.method !== 'authenticated_callback') conflict();
+        || source.kind === 'notification' && snapshot.verification.method !== 'authenticated_callback') throw new PaymentContractError('invalid_payment_data');
       // Older pending/cancel replies cannot erase financial success. Validate
       // identity first, so a mismatched "duplicate" is still an incident.
       if (row.status === 'succeeded' || terminal(row.status) && snapshot.status !== 'succeeded') return;
@@ -210,6 +220,8 @@ export class PaymentsRepository {
     });
   }
   async claim(ctx: ServiceContext, limit: number, leaseMs: number): Promise<Lease[]> {
+    requireServiceContext(ctx);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(leaseMs) || leaseMs < 1 || leaseMs > 3600000) throw new TypeError('Invalid recovery bounds');
     return transaction(this.pool, async client => {
       const orders = (await client.query(`SELECT o.id FROM logical_orders o WHERE o.store_id=$1 AND EXISTS (
         SELECT 1 FROM reconciliation_jobs j JOIN payments_requests m ON m.attempt_id=j.payment_attempt_id
@@ -229,7 +241,7 @@ export class PaymentsRepository {
           lease_until=clock_timestamp()+($4::bigint*interval '1 millisecond') FROM selected s WHERE j.id=s.id RETURNING j.*`,
         [order.id, this.provider.name, limit - leases.length, leaseMs])).rows;
         for (const job of jobs) leases.push({ id: job.id, logicalOrderId: order.id, leaseToken: job.lease_token,
-          leaseUntil: job.lease_until, payload: { attemptId: job.payment_attempt_id } });
+          leaseUntil: job.lease_until, payload: { attemptId: job.payment_attempt_id, attempts: job.attempts } });
       }
       return leases;
     });

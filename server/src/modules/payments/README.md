@@ -39,7 +39,8 @@ full production acceptance or completion of Live R24.
   with leases/fencing and performs read-only recovery, independent of sessions,
   Redis and the store. A pre-send crash is uncertain too. Empty reads never
   establish absence. Recovery never creates a payment. The shared partial unique
-  barrier survives restart and refund.
+  barrier survives restart and refund. Unresolved jobs use durable capped
+  exponential backoff with jitter and no retry-count cutoff.
 - Co-located schema installation uses the existing migration advisory lock, as
   the orders/integration modules do. No unowned migration/manifests changed.
 
@@ -53,12 +54,19 @@ only external store/provider seams are substituted.
 
 Initial focused run: 39/40 passed; the remaining failure was an expired-session
 fixture that violated `expires_at > issued_at`, before recovery was exercised.
-After correcting the fixture: **40/40 passed** using the pinned Node 24.11.1
-Alpine check image and real PostgreSQL 17. Tests assert consent → store guard →
+After correcting the fixture: 40/40 passed; the expanded suite subsequently
+passed **57/57** using the pinned Node 24.11.1 Alpine check image and real
+PostgreSQL 17. Tests assert consent → store guard →
 committed attempt/job → provider ordering, exact Money, forbidden effects,
 unknown/restart recovery, cross-version/tab barriers, late A settlement with
 prepared immutable B, refund retention, rejected fake/mismatched notifications,
 unsafe URLs, terminal retry boundaries, rollback and stale recovery fencing.
+Further checks cover final locked cart/proof/session/integration/reserve guards,
+dispatch interrupted by an edit, malformed terminal rejection proof, raw-byte
+callback limits, mismatched authenticated reads, reserve expiry and backoff.
+The production-default registration check also passed with sessions loaded
+after payments, matching their production discovery order. The payment test
+source passes an explicit strict TypeScript check as well.
 Prepared A/B snapshots are seeded through shared persistence; this is not browser
 or real store preparation evidence. The orders module separately rejects an
 unprepared B draft; these tests do not certify its full browser edit workflow.

@@ -88,7 +88,7 @@ async function seedVersion() {
   const order = await persistence.readOrder(ownerContext(owner), orderId);
   const lines = [{ product_id: 'p001', name: product.name, quantity: 2, unit_price: money('60000'), line_total: money(), ingredients: ['вода'] }];
   await persistence.saveVersion(ownerContext(owner), orderId, order.revision, { id, externalOrderId, integrationVersionId: 'integration',
-    lines, fulfillment: policy.fulfillment, total: money(), storeVersion: '1', reservationId,
+    lines, fulfillment: { ...policy.fulfillment }, total: money(), storeVersion: '1', reservationId,
     reservationExpiresAt: new Date('2100-01-01T00:00:00Z'), fingerprint: fingerprint([id, lines, policy.fulfillment, money(), reservationId]) });
   await pool.query(`INSERT INTO orders_version_proofs(logical_order_id,version_id,policy,products) VALUES ($1,$2,$3,$4)`, [orderId, id, JSON.stringify(policy), JSON.stringify([product])]);
   const saved = await app.orders.repository.read(owner, orderId);
@@ -201,6 +201,29 @@ describe('checkout with PostgreSQL 17 and explicit offline provider (no live MCP
     await app.orders.consent(owner, orderId, version, 'decline', bound);
     await expect(app.payments.repository.begin(owner, saved, { version_id: version, operation_key: 'late' })).rejects.toMatchObject({ code: 'stale_version' });
     expect(await rows('payment_attempts')).toEqual([]); expect(provider.creates).toEqual([]);
+  });
+
+  it.each(['proof', 'cart', 'integration', 'reserve', 'session', 'fingerprint', 'money'])('final locked insertion also rejects changed %s after get_order', async fault => {
+    await confirm(); const saved = await app.orders.revalidate(owner, orderId, version, bound);
+    if (fault === 'proof') await pool.query(`UPDATE orders_version_proofs SET checkout_block='changed' WHERE version_id=$1`, [version]);
+    if (fault === 'cart') await pool.query(`UPDATE orders_version_proofs SET cart_id=(SELECT id FROM carts WHERE principal_id=$1 LIMIT 1),cart_revision=999 WHERE version_id=$2`, [owner.principalId, version]);
+    if (fault === 'integration') await pool.query(`UPDATE integration_versions SET status='rejected'`);
+    if (fault === 'reserve') await pool.query(`UPDATE reservations SET expires_at=clock_timestamp()-interval '1 second'`);
+    if (fault === 'session') await pool.query(`UPDATE guest_sessions SET revoked_at=clock_timestamp() WHERE id=$1`, [owner.sessionId]);
+    if (fault === 'fingerprint') saved.fingerprint = 'substituted';
+    if (fault === 'money') saved.snapshot.total = money('1');
+    await expect(app.payments.repository.begin(owner, saved, { version_id: version, operation_key: 'late' })).rejects.toBeDefined();
+    expect(await rows('payment_attempts')).toEqual([]); expect(await rows('reconciliation_jobs')).toEqual([]);
+    expect(provider.creates).toEqual([]);
+  });
+
+  it('final dispatch refuses an edited card and an interrupted attempt remains durable unknown', async () => {
+    await confirm(); const saved = await app.orders.revalidate(owner, orderId, version, bound);
+    const { row } = await app.payments.repository.begin(owner, saved, { version_id: version, operation_key: 'crash' });
+    await seedVersion();
+    await expect(app.payments.repository.dispatch(owner, saved, row.id)).rejects.toMatchObject({ code: 'stale_version' });
+    expect((await app.payments.repository.interrupted(app.payments.context, orderId, row.id)).status).toBe('unknown');
+    expect(provider.creates).toEqual([]); expect(await rows('reconciliation_jobs')).toHaveLength(1);
   });
 
   it('A lost reply → confirm B → denied begin → late success preserves current B and paid/reserve/outbox A, one effect', async () => {
@@ -342,6 +365,18 @@ describe('checkout with PostgreSQL 17 and explicit offline provider (no live MCP
     expect((await notify(pending)).statusCode).toBe(202); expect((await latest()).status).toBe('succeeded');
   });
 
+  it('late verified success survives an expired reserve and a store outage without pretending business completion', async () => {
+    await confirm(); provider.mode = 'lost'; await begin(); const snapshot = await succeed();
+    await pool.query(`UPDATE reservations SET status='expired',expires_at=clock_timestamp()-interval '1 second'`);
+    const before = [...calls]; onStore = async () => { throw new Error('store outage'); };
+    expect((await notify(snapshot)).statusCode).toBe(202); expect(calls).toEqual(before);
+    expect((await latest()).status).toBe('succeeded');
+    expect(await persistence.readOrder(ownerContext(owner), orderId)).toMatchObject({ paid_version_id: version, status: 'paid_pending_business' });
+    expect((await rows('reservations'))[0].status).toBe('expired');
+    expect((await rows('outbox'))[0]).toMatchObject({ order_version_id: version, status: 'pending', ack: null });
+    expect(provider.creates).toHaveLength(1);
+  });
+
   it('expired recovery lease cannot apply a stale result or finish its successor job', async () => {
     await confirm(); provider.mode = 'lost'; await begin(); await succeed();
     const repo = app.payments.repository, ctx = app.payments.context;
@@ -358,6 +393,68 @@ describe('checkout with PostgreSQL 17 and explicit offline provider (no live MCP
     expect((await latest()).status).toBe('succeeded'); expect(await rows('outbox')).toHaveLength(1);
   });
 
+  it.each(['id', 'minor', 'currency', 'status', 'method'])('authenticated read rejects mismatched %s and leaves the job retryable', async fault => {
+    await confirm(); await begin(); await succeed();
+    provider.transform = snapshot => {
+      if (fault === 'id') snapshot.providerPaymentId = 'wrong-payment';
+      if (fault === 'minor') snapshot.money.minor = '120001';
+      if (fault === 'currency') snapshot.money.currency = 'USD';
+      if (fault === 'status') (snapshot as any).status = 'paid';
+      if (fault === 'method') snapshot.verification.method = 'authenticated_callback';
+      return snapshot;
+    };
+    await app.paymentRecovery.runOnce();
+    expect((await latest()).status).toBe('pending'); expect(await rows('outbox')).toEqual([]);
+    expect((await rows('reconciliation_jobs'))[0].status).toBe('needs_retry');
+    expect(await rows('payments_incidents')).toHaveLength(1); expect(provider.creates).toHaveLength(1);
+  });
+
+  it('rejects an unbound absence/rejection proof and cannot release the unknown barrier with a new key', async () => {
+    await confirm();
+    provider.create = async attempt => {
+      provider.creates.push(attempt);
+      return { kind: 'not_created', proof: { method: 'authenticated_create_rejection', evidenceRef: ref,
+        correlation: attempt.correlation, requestFingerprint: 'changed-fingerprint' } };
+    };
+    const attempt = await begin(); expect(attempt.status).toBe('unknown');
+    expect((await begin('new-key')).id).toBe(attempt.id); expect(provider.creates).toHaveLength(1);
+    expect(await rows('payments_incidents')).toHaveLength(1);
+    await app.paymentRecovery.runOnce();
+    expect((await latest()).status).toBe('unknown'); expect((await rows('reconciliation_jobs'))[0].status).toBe('needs_retry');
+  });
+
+  it('preserves bounded original notification bytes; cookies and oversized callbacks grant no financial authority', async () => {
+    await confirm(); await begin(); const snapshot = await succeed();
+    const raw = `  ${JSON.stringify({ ...snapshot, verification: { method: 'authenticated_callback', evidenceRef: ref } }, null, 2)}\n`;
+    const original = provider.notification.bind(provider);
+    let received: Uint8Array | undefined;
+    provider.notification = async (bytes, headers) => { received = bytes; return original(bytes, headers); };
+    const fake = await app.inject({ method: 'POST', url: '/api/provider/notifications', headers: { cookie, 'content-type': 'application/json' }, payload: raw });
+    expect(fake.statusCode).not.toBe(202); expect(Buffer.from(received!)).toEqual(Buffer.from(raw));
+    expect((await latest()).status).toBe('pending');
+    const oversized = await app.inject({ method: 'POST', url: '/api/provider/notifications', headers: { 'content-type': 'application/json', 'x-offline-proof': 'synthetic-only' }, payload: 'x'.repeat(65537) });
+    expect(oversized.statusCode).toBe(413); expect(await rows('outbox')).toEqual([]);
+  });
+
+  it('unresolved jobs back off durably with a capped delay and never retry create', async () => {
+    await confirm(); provider.mode = 'unknown'; await begin();
+    const worker = new PaymentRecovery(app.payments, { retryMs: 2000, maxRetryMs: 4000, random: () => 0 });
+    const before = (await pool.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
+    await worker.runOnce();
+    const [job] = await rows('reconciliation_jobs');
+    expect(job.status).toBe('needs_retry'); expect(job.attempts).toBe(1);
+    const now = (await pool.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
+    expect(job.next_at.getTime()).toBeGreaterThanOrEqual(before + 1000); expect(job.next_at.getTime()).toBeLessThanOrEqual(now + 1000);
+    await pool.query(`UPDATE reconciliation_jobs SET attempts=30,next_at=clock_timestamp()-interval '1 second' WHERE id=$1`, [job.id]);
+    const beforeCapped = (await pool.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
+    await worker.runOnce();
+    const [again] = await rows('reconciliation_jobs');
+    const later = (await pool.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
+    expect(again.status).toBe('needs_retry'); expect(again.attempts).toBe(31);
+    expect(again.next_at.getTime()).toBeGreaterThanOrEqual(beforeCapped + 2000); expect(again.next_at.getTime()).toBeLessThanOrEqual(later + 2000);
+    expect(provider.creates).toHaveLength(1); expect((await latest()).status).toBe('unknown');
+  });
+
   it('rejects client Money/status/identity, foreign origin and foreign owner on the HTTP boundary', async () => {
     await confirm();
     expect((await post({ version_id: version, operation_key: 'key', amount: money(), status: 'succeeded' })).statusCode).toBe(400);
@@ -369,7 +466,8 @@ describe('checkout with PostgreSQL 17 and explicit offline provider (no live MCP
   it('production default stays fail-closed despite test profile environment and does not persist attempts', async () => {
     await confirm();
     const options = { pool, storeId: 'store', env: { PAYMENT_PROFILE: 'test', PAYMENT_MCP_URL: 'https://fake.invalid' }, redis: { eval: async () => 1 } };
-    const liveApp = await buildApp({ publicOrigin: origin, port: 8080, host: '127.0.0.1' }, [createSessionsModule(options), createOrdersModule(options), createPaymentsModule({ ...options, autoStart: false })]);
+    // Sessions is discovered after payments by the production module loader.
+    const liveApp = await buildApp({ publicOrigin: origin, port: 8080, host: '127.0.0.1' }, [createOrdersModule(options), createPaymentsModule({ ...options, autoStart: false }), createSessionsModule(options)]);
     try {
       const response = await liveApp.inject({ method: 'POST', url: `/api/orders/${orderId}/payment`, headers: { cookie, origin }, payload: { version_id: version, operation_key: 'live' } });
       expect(response.statusCode).toBe(503); expect(await rows('payment_attempts')).toEqual([]);
