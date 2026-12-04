@@ -10,7 +10,7 @@ import { ExecutorError } from './errors.js';
 import { BoundedHttp, type NetworkPolicy } from './transport.js';
 import { Budget, compile, evaluate, parseOpenApi, validateInput, validateOutput, type RuntimeLimits } from './runtime.js';
 import type { GuardedIntent, OrdersPolicy, PolicyRequest, CartOrigin } from './policy.js';
-import { executionFingerprint } from './policy.js';
+import { BROWSER_INPUT_STEP, executionFingerprint } from './policy.js';
 import type { Pool } from 'pg';
 import { PostgresPersistence } from '../../platform/persistence/repository.js';
 import { PostgresOrdersPolicy } from './orders-policy.js';
@@ -134,6 +134,16 @@ export class Executor {
         const claimed = await this.persistence.fenceIntent(principal, guard.intent.logical_order_id, tokenOf(guard.intent));
         token = tokenOf(claimed);
         guard = { ...guard, intent: claimed };
+        if (cart) {
+          // Persist the original browser normalization before effects. Replays
+          // must not rebuild it from a cart that may have changed after commit.
+          const original = guard.steps.find(step => step.stepId === BROWSER_INPUT_STEP);
+          if (original && (original.argsFingerprint !== request.argsFingerprint || original.derivedKey !== guard.intent.operation_key || original.status !== 'completed')) throw new ExecutorError('idempotency_conflict');
+          if (!original) await this.persistence.saveStep(principal, guard.intent.logical_order_id, token, {
+            id: randomUUID(), stepId: BROWSER_INPUT_STEP, derivedKey: guard.intent.operation_key,
+            argsFingerprint: request.argsFingerprint, status: 'completed', result: { input, cart },
+          });
+        }
       } else if (operation === 'get_order') {
         if (!this.orders) throw new ExecutorError('dependency_unavailable');
         context = await this.orders.authorizeRead(request);

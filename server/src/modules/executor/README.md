@@ -35,8 +35,14 @@ Browser prepare reads its owned persisted cart and selected product identities;
 items/prices cannot be submitted in PrepareRequest. Stale revision is rejected
 before execution. Original browser request/cart revision are included in the
 durable intent fingerprint. Policy preparation/completion lock and recheck the
-cart, so edits while HTTP is in flight cannot apply a stale snapshot. Order
-responses use the existing safe session projection; no database rows are exposed.
+cart, so edits while HTTP is in flight cannot apply a stale snapshot. A reserved
+server-only `__browser_input` step durably stores the original normalization
+before HTTP; its key is the original operation key. Plan step IDs cannot collide
+with this metadata. Identical replay uses that input and the saved immutable
+snapshot even after cart/current-version edits or module restart; changed browser
+arguments conflict first. Prepare returns a deterministic Order envelope for that
+original mutation. GET/cancel use the existing safe current session projection;
+no database rows are exposed.
 
 Integration owns the active immutable plan/version, reviewed operation policies,
 configured server URL, separate source/destination allowlists and server-only auth.
