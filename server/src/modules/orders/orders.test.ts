@@ -250,6 +250,19 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     expect(after.status).toBe('paid_pending_business'); expect(after.paid_snapshot).toEqual(paid.paid_snapshot); expect(after.paid_version_id).toBe(a.version_id);
     expect((await rows('payment_attempts'))[0]).toMatchObject({ operation_key: original.operation_key, expected_minor: original.expected_minor, order_version_id: a.version_id, status: 'succeeded' });
   });
+  it('decline and revalidation block do not regress an unresolved attempt', async () => {
+    const a = await confirm(await prepare());
+    const { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound());
+    await pool.query("UPDATE payment_attempts SET status='unknown' WHERE id=$1", [attempt.id]);
+    const original = (await rows('payment_attempts'))[0];
+    const b = await seededB(a.id);
+    await service.consent(owner, a.id, b.version_id, 'decline', bound());
+    expect((await service.view(owner, a.id)).status).toBe('awaiting_payment');
+    const saved = await service.repository.read(owner, a.id);
+    await service.repository.block(owner, saved, 'store_changed');
+    expect((await service.view(owner, a.id)).status).toBe('awaiting_payment');
+    expect((await rows('payment_attempts'))[0]).toEqual(original);
+  });
   it('independent purchase requires explicit intent and never inherits consent', async () => {
     const a = await confirm(await prepare()), { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound()); await pool.query("UPDATE payment_attempts SET status='unknown' WHERE id=$1", [attempt.id]);
     await expect(service.prepare(owner, { local_order_id: 'made-up', cart_id: cartId, cart_revision: 1, operation_key: 'bypass', fulfillment: policy().fulfillment }, tools())).rejects.toMatchObject({ code: 'state_conflict' });

@@ -256,7 +256,7 @@ export class OrdersRepository {
     await withLogicalOrder(this.pool, ownerContext(owner), saved.order.id, async (client, order) => {
       await this.sessions.liveGuest(client, owner);
       if (order.current_version_id !== saved.snapshot.version_id || order.revision !== saved.order.revision) return;
-      await client.query("UPDATE logical_orders SET revision=revision+1,status=CASE WHEN paid_version_id IS NULL THEN 'awaiting_confirmation'::order_state ELSE status END WHERE id=$1", [order.id]);
+      await client.query("UPDATE logical_orders SET revision=revision+1,status=CASE WHEN paid_version_id IS NOT NULL OR EXISTS (SELECT 1 FROM payment_attempts WHERE logical_order_id=$1 AND status IN ('created','pending','unknown','succeeded')) THEN status ELSE 'awaiting_confirmation'::order_state END WHERE id=$1", [order.id]);
       await client.query("UPDATE reservations SET status='expired' WHERE logical_order_id=$1 AND order_version_id=$2 AND status='active' AND expires_at<=clock_timestamp()", [order.id, saved.snapshot.version_id]);
       await client.query('UPDATE orders_version_proofs SET checkout_block=$3 WHERE logical_order_id=$1 AND version_id=$2', [order.id, saved.snapshot.version_id, reason]);
     });
@@ -278,7 +278,7 @@ export class OrdersRepository {
       }
       await client.query('INSERT INTO orders_decisions(logical_order_id,version_id,decision) VALUES ($1,$2,$3)', [order.id, saved.snapshot.version_id, decision]);
       // Revision also fences a concurrent revalidation/confirm/decline.
-      await client.query(`UPDATE logical_orders SET revision=revision+1,status=CASE WHEN paid_version_id IS NOT NULL THEN status
+      await client.query(`UPDATE logical_orders SET revision=revision+1,status=CASE WHEN paid_version_id IS NOT NULL OR EXISTS (SELECT 1 FROM payment_attempts WHERE logical_order_id=$1 AND status IN ('created','pending','unknown','succeeded')) THEN status
         WHEN $2='confirm' THEN 'awaiting_payment'::order_state ELSE 'awaiting_confirmation'::order_state END WHERE id=$1`, [order.id, decision]);
     });
   }
