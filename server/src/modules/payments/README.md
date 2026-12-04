@@ -71,8 +71,16 @@ Prepared A/B snapshots are seeded through shared persistence; this is not browse
 or real store preparation evidence. The orders module separately rejects an
 unprepared B draft; these tests do not certify its full browser edit workflow.
 
-`sh scripts/checks/run.sh validate` passed during implementation. Final expanded
-checks and limitations are recorded in the root, git-excluded `HANDOFF.md`.
+Final checks:
+
+- `sh scripts/checks/run.sh validate`: passed (build, typecheck, contract schemas).
+- `sh scripts/checks/run.sh component`: **35 files / 903 tests passed**, including
+  all 57 payment tests; 222.15 seconds in the configured check environment.
+- `npm run validate` on final production sources in the isolated pinned check
+  image: passed; explicit strict TypeScript checking of payment test source also
+  passed. The strengthened production module-order test passed separately.
+- `git diff --check`: passed. Changes are confined to this payments directory;
+  the root `HANDOFF.md` is git-excluded and remains uncommitted.
 
 ## Live limitations
 
