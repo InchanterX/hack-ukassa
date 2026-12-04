@@ -19,24 +19,42 @@ function fields(value: unknown): Correlation {
   return Object.fromEntries(Object.entries(values).flatMap(([key, value]) => id(value) === undefined ? [] : [[key, value]]));
 }
 const operations = new Set(['search_products', 'get_product', 'prepare_order', 'get_order', 'cancel_order', 'deliver_event']);
+const orderRoutes = new Set(['/api/orders/prepare', '/api/orders/:order_id', '/api/orders/:order_id/consent', '/api/orders/:order_id/cancel']);
+const attemptRoutes = new Set(['/api/orders/:order_id/payment', '/api/payments/:attempt_id']);
 
 /** Runtime observes existing public ports; it never changes their authorization,
  * inputs, return values, financial transactions, retries, or operator reports.
  * Metadata is projected, not redacted after serializing a sensitive payload.
  */
 export function installCorrelation(app: FastifyInstance): void {
-  const context = new AsyncLocalStorage<Correlation>();
+  const context = new AsyncLocalStorage<{ request_id: string; last?: Correlation }>();
   const emit = (event: string, metadata: Correlation = {}, extra: Record<string, string | number> = {}) => {
     const current = context.getStore();
-    // Keep an HTTP completion associated with successful operations in its run.
-    if (current) Object.assign(current, metadata);
-    app.log.info({ ...current, ...metadata, ...extra, event }, event);
+    // Keep complete projections separate: accumulating individual fields would
+    // attach current B's integration to an original A attempt in the same run.
+    if (current) current.last = metadata;
+    // Telemetry failure cannot turn a completed financial action into a retry.
+    try { app.log.info({ ...(current ? { request_id: current.request_id } : {}), ...metadata, ...extra, event }, event); } catch { /* No fallback serialization. */ }
   };
   app.addHook('onRequest', (request, _reply, done) => {
     context.run({ request_id: request.id }, done);
   });
   app.addHook('onResponse', async (request, reply) => {
-    emit('http.completed', { request_id: request.id }, { status_code: reply.statusCode });
+    emit('http.completed', { ...context.getStore()?.last, request_id: request.id }, { status_code: reply.statusCode });
+  });
+  app.addHook('preSerialization', async (request, reply, payload) => {
+    const route = request.routeOptions.url ?? '';
+    if (reply.statusCode >= 200 && reply.statusCode < 300 && (orderRoutes.has(route) || attemptRoutes.has(route))) {
+      // Only successful, owner-scoped order/attempt responses. Never inspect
+      // session state, dialogue, model output, protected reports or error data.
+      const value = record(payload);
+      const snapshot = record(value.snapshot);
+      const attempt = orderRoutes.has(route) ? record(value.attempt) : value;
+      if (orderRoutes.has(route)) emit('http.order.completed', { ...fields(snapshot), ...fields(value) });
+      // Current B's integration/version must never be attached to attempt A.
+      if (id(attempt.id)) emit('http.attempt.completed', { ...fields(attempt), attempt_id: attempt.id as string });
+    }
+    return payload;
   });
   // Modules finish registering before onReady. Wrapping the method on the
   // service instance also covers handlers that closed over that same instance.

@@ -93,7 +93,10 @@ export function installLifecycle(app: FastifyInstance): void {
     deadline.unref();
     // stop() disables polling synchronously before its first await.
     const worker = app.hasDecorator('outbox') ? app.outbox.stop() : Promise.resolve();
-    void worker.catch(() => undefined).then(() => app.close()).catch(() => { process.exitCode = 1; }).finally(() => clearTimeout(deadline));
+    void worker.catch(() => { process.exitCode = 1; }).then(() => app.close()).then(
+      () => clearTimeout(deadline),
+      () => { process.exitCode = 1; }, // A failed close still has the hard deadline.
+    );
   };
   process.on('SIGTERM', shutdown);
   app.addHook('onClose', async () => { process.off('SIGTERM', shutdown); });

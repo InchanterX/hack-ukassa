@@ -98,3 +98,24 @@ it('logs a failed durable delivery using only its technical identifiers', async 
     expect(raw()).not.toContain('CANARY_');
   } finally { await app.close(); }
 });
+
+it('projects only successful order/attempt response identifiers, including original A while current is B', async () => {
+  const { app, logs, raw } = fixture();
+  const order = { logical_order_id: 'order-A', version_id: 'version-B', snapshot: { integration_version_id: 'integration-B', ...canaries },
+    attempt: { id: 'attempt-A', logical_order_id: 'order-A', order_version_id: 'version-A', ...canaries }, ...canaries };
+  app.get('/api/orders/:order_id', async (_request, reply) => {
+    return reply.send(order);
+  });
+  app.post('/api/orders/:order_id/payment', async (_request, reply) => reply.code(403).send({ ...order, logical_order_id: 'CANARY_FORBIDDEN_ORDER' }));
+  try {
+    expect((await app.inject('/api/orders/order-A')).json()).toEqual(order);
+    await app.inject({ method: 'POST', url: '/api/orders/foreign/payment' });
+    const correlated = logs().filter(line => line.event === 'http.order.completed');
+    expect(correlated).toHaveLength(1);
+    expect(correlated[0]).toMatchObject({ order_id: 'order-A', order_version_id: 'version-B', integration_version_id: 'integration-B', request_id: expect.any(String) });
+    const attempt = logs().find(line => line.event === 'http.attempt.completed');
+    expect(attempt).toMatchObject({ order_id: 'order-A', order_version_id: 'version-A', attempt_id: 'attempt-A', request_id: correlated[0].request_id });
+    expect(attempt).not.toHaveProperty('integration_version_id');
+    expect(raw()).not.toContain('CANARY_');
+  } finally { await app.close(); }
+});

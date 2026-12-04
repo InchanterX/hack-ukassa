@@ -18,6 +18,35 @@ describe('runtime shutdown', () => {
     release();
     await app.close();
   });
+
+  it('forces a stuck drain at the configured grace and stops claims only once', async () => {
+    const app = Fastify();
+    const previousExitCode = process.exitCode;
+    let release!: () => void;
+    const stop = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
+    app.decorate('outbox', { stop } as never);
+    vi.stubEnv('SHUTDOWN_GRACE_MS', '50');
+    vi.useFakeTimers();
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+    try {
+      installLifecycle(app);
+      await app.ready();
+      process.emit('SIGTERM');
+      process.emit('SIGTERM');
+      expect(stop).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(49);
+      expect(exit).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+    } finally {
+      release();
+      await app.close();
+      exit.mockRestore();
+      process.exitCode = previousExitCode;
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe('runtime request logging', () => {
