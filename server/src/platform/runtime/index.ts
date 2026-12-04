@@ -96,8 +96,10 @@ export function installLifecycle(app: FastifyInstance): void {
   let stopping = false;
   const raw = Number(process.env.SHUTDOWN_GRACE_MS ?? 25000);
   const grace = Number.isSafeInteger(raw) && raw > 0 ? raw : 25000;
-  app.addHook('onRequest', async (_request, reply) => {
-    if (stopping) return reply.code(503).send({ error: { code: 'shutting_down', message: 'Service unavailable', retryable: true } });
+  app.addHook('onRequest', async (request, reply) => {
+    // Keep the process-only probe live while the process drains. Readiness and
+    // every work route stop accepting work immediately.
+    if (stopping && request.routeOptions.url !== '/health/live') return reply.code(503).send({ error: { code: 'shutting_down', message: 'Service unavailable', retryable: true } });
   });
   const shutdown = () => {
     if (stopping) return;

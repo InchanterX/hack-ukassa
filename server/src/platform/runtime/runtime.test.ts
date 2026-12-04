@@ -11,10 +11,14 @@ describe('runtime shutdown', () => {
     app.decorate('outbox', { stop } as never);
     installLifecycle(app);
     app.get('/work', async () => ({ ok: true }));
+    app.get('/health/live', async () => ({ status: 'live' }));
+    app.get('/health/ready', async () => ({ status: 'ready' }));
     expect((await app.inject('/work')).statusCode).toBe(200);
     process.emit('SIGTERM');
     expect(stop).toHaveBeenCalledOnce();
     expect((await app.inject('/work')).statusCode).toBe(503);
+    expect((await app.inject('/health/ready')).statusCode).toBe(503);
+    expect((await app.inject('/health/live')).json()).toEqual({ status: 'live' });
     release();
     await app.close();
   });
