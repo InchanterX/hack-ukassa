@@ -5,7 +5,7 @@ import { loadModelConfig } from '../model/config.js';
 import { parseInput } from './input.js';
 import { AgentRepository } from './repository.js';
 import { Dialogue } from './dialogue.js';
-import { failureText } from './request.js';
+import { DialogueError, failureText } from './request.js';
 
 export function createAgentModule(options: SecurityOptions = {}): ServerModule {
   return { name: 'agent', async register(app, config) {
@@ -27,8 +27,9 @@ export function createAgentModule(options: SecurityOptions = {}): ServerModule {
       try {
         const result = await dialogue.run(request, owner, input, claim.run.id, controller.signal);
         return await repository.finish(owner, claim.run.id, result.replies, result.reason);
-      } catch {
-        return repository.finish(owner, claim.run.id, [{ text: failureText('dependency_unavailable') }], 'dependency_unavailable');
+      } catch (error) {
+        const reason = error instanceof DialogueError ? error.reason : 'dependency_unavailable';
+        return repository.finish(owner, claim.run.id, [{ text: failureText(reason) }], reason);
       } finally { clearTimeout(timer); }
     }));
   } };

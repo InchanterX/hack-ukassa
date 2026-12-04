@@ -16,6 +16,7 @@ describe('current-request grounding without historical defaults', () => {
     expect(() => conditions('Два супа')).toThrow('fulfillment_required');
     expect(conditions('Два супа, самовывоз')).toEqual({ excluded_ingredients: [], fulfillment: { method: 'pickup' } });
     expect(() => conditions('Два супа, самовывоз, до 12 USD')).toThrow('budget_required');
+    expect(() => conditions('One soup, pickup, under $20')).toThrow('budget_required');
     expect(() => conditions('Два супа, самовывоз или доставка')).toThrow('fulfillment_required');
     expect(() => groundedItems(soupRequest, { items: [soupProposal.items[0]] })).toThrow('items_required');
     expect(() => groundedItems(soupRequest, pizzaProposal)).toThrow('items_required');
