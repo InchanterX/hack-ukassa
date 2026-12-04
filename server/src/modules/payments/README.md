@@ -49,6 +49,16 @@ The supplied attempt-1 component feedback reports failures in
 owned files. They must be reported separately from the missing T03 evidence;
 repairing them or passing local checks cannot close Q1/R04.
 
+Attempt-2 local checks used the pinned Node 24.11.1 check image with the source
+streamed into a disposable workspace. The standard `validate` dispatcher first
+failed during shared dependency setup (`TAR_ENTRY_ERROR`, then missing
+`openapi-typescript`). Retrying with private dependencies and `npm ci` passed
+`npm run validate`. Then `npm run component --
+server/src/modules/executor/orders-policy.test.ts
+server/src/modules/store/store.test.ts` passed both files, all 70 tests, against
+real PostgreSQL 17, including the two previously failing cases. The full component
+suite was not rerun; these results neither establish its pass nor satisfy T03.
+
 ## Evidence required before resuming implementation
 
 T03 must supply real test-shop discovery/create and source-linked observations
