@@ -9,7 +9,7 @@ import type { OrdersTools } from '../orders/service.js';
 import { checkIngredients, consentAction, requestPolicy, type RequestPolicy } from '../orders/policy.js';
 import type { ChatInput } from './input.js';
 import { AgentRepository, type Reply } from './repository.js';
-import { conditions, continueRequest, DialogueError, failureText, groundedItems, proposalSchema, validateProposal, type ShoppingProposal } from './request.js';
+import { checkRequestedProduct, conditions, continueRequest, DialogueError, failureText, groundedItems, proposalSchema, validateProposal, type ShoppingProposal } from './request.js';
 
 type Order = components['schemas']['Order'];
 const emptySchema = { type: 'object', additionalProperties: false, properties: {} };
@@ -124,6 +124,7 @@ export class Dialogue {
                   await checkpoint();
                   try {
                     if (detail.output.product.availability !== 'available') continue;
+                    checkRequestedProduct(item, detail.output.product);
                     checkIngredients(detail.output.product.ingredients, policyConditions!.excluded_ingredients);
                     chosen = { product: detail.output.product, snapshot: detail.selectedSnapshotId, quantity: item.quantity };
                     // Save current detail, never a model-generated product JSON blob.
