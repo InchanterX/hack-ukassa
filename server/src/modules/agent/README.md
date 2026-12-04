@@ -66,6 +66,38 @@ creation unavailable. It never bypasses that boundary by calling provider direct
 creates no financial attempt, and never claims payment success. Integrating a real
 payment creation port remains with the payment owner.
 
+## Local regression verification
+
+Run the repository checks from its root:
+
+```sh
+sh scripts/checks/run.sh validate
+sh scripts/checks/run.sh component
+```
+
+For focused verification in a prepared Node.js 24 workspace with dependencies and
+generated contracts, use `npx vitest run server/src/modules/agent`. The dialogue
+suite exercises the production chat route, model service, store persistence and
+OrdersService against isolated real PostgreSQL schemas. Model HTTP, catalogue
+tools and the Redis limiter are controlled substitutes; this suite does not prove
+real model, store HTTP or Redis compatibility. The wider component suites cover
+those separate boundaries.
+
+Dialogue assertions cover both request fixtures, ambiguous product/exclusion scope,
+short persisted answers, forbidden onion forms, unknown composition, vegetable
+qualifiers versus cheaper meat soup, and refusal fences against an older basket.
+They inspect saved lines, policy, consent and effect counters: ambiguity or failed
+constraints must leave prepare/payment effects absent, and reload/retry must not
+repeat effects. Buy and later current-card consent remain separate order actions.
+
+The focused suite needs PostgreSQL 17 (a disposable configured test database or
+the existing local bootstrap). The full component suite also needs Redis binaries;
+its Alpine bootstrap installs missing packages. A failed package installation is
+setup failure, not a behavioral test result. Preserve that failure in check
+evidence; do not skip assertions or modify unrelated bootstrap code to obtain a
+pass. Concurrent Docker checks must not run `npm ci` against the same dependency
+volume because one run can remove another run's test dependencies.
+
 ## Prepared Live dialogue scenario — not_verified
 
 Use the deployed configured `MODEL_URL`, `MODEL_NAME` (baseline `deepseek-chat`),
