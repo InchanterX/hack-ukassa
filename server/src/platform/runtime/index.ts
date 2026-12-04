@@ -7,10 +7,10 @@ import type { ServerModule } from '../../ports.js';
 import { installCorrelation } from './logging.js';
 import { DistributedLimiter } from '../security/limiter.js';
 
-/** Both src/platform/runtime and dist/platform/runtime sit three levels below
- * server/. Production images retain server/db separately from the build. */
+/** Both src/platform/runtime and dist/platform/runtime resolve this explicit
+ * package path. Production images retain server/db separately from the build. */
 export async function migrationNames(moduleUrl = import.meta.url): Promise<string[]> {
-  const names = (await readdir(new URL('../../../db/migrations/', moduleUrl)))
+  const names = (await readdir(new URL('../../../../server/db/migrations/', moduleUrl)))
     .filter(name => /^\d+[-_][a-zA-Z0-9_-]+\.sql$/.test(name)).sort();
   if (!names.length) throw new Error('Migration files unavailable');
   return names;

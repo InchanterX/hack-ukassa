@@ -13,15 +13,16 @@ one observation; a failed observation is not cached. Idle PG errors on both the 
 without printing connection details. No probe invokes model, store or payment.
 The app also runs registered module ready hooks; future hooks must stay local.
 
-Migration discovery is relative to the runtime module, independently of cwd.
-Both `server/src/platform/runtime/index.ts` and
-`server/dist/platform/runtime/index.js` resolve `../../../db/migrations/` to
-`server/db/migrations/`. The Dockerfile copies that directory. Discovery now runs
+Migration discovery uses the package path independently of cwd. Both
+`server/src/platform/runtime/index.ts` and
+`server/dist/platform/runtime/index.js` resolve
+`../../../../server/db/migrations/` to `server/db/migrations/`. The Dockerfile copies that directory. Discovery now runs
 inside readiness, so missing files make the app unready rather than preventing
 its liveness endpoint from listening. The earlier compiled-path finding does not
 match this tree; the compiled App8080 smoke below checks the actual built module.
 
-Runtime installs tracing after service registration, using existing public ports:
+Runtime installs tracing after service registration, before workers start, using
+existing public ports:
 
 | Observation | Correlation source |
 | --- | --- |
