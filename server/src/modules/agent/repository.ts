@@ -10,7 +10,7 @@ import { DialogueError } from './request.js';
 
 type Run = components['schemas']['Run'];
 export type ProductView = NonNullable<components['schemas']['OwnerMessage']['product_view']>;
-export interface Reply { text: string; product_view?: ProductView; card?: { order_id: string; version_id: string } }
+export interface Reply { pending?: { text: string; field: 'fulfillment' }; text: string; product_view?: ProductView; card?: { order_id: string; version_id: string } }
 interface Row { id: string; fingerprint: string; message_ids: string[]; status: 'running' | Run['status']; reason: string | null }
 const project = (row: Row): Run => ({ id: row.id, status: row.status === 'running' ? 'unknown' : row.status,
   message_ids: row.message_ids, ...(row.reason ? { reason: row.reason } : row.status === 'running' ? { reason: 'run_in_progress' } : {}) });
@@ -32,7 +32,7 @@ export class AgentRepository {
         ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS deadline timestamptz NOT NULL DEFAULT clock_timestamp();`);
     });
   }
-  async claim(owner: Identity, input: ChatInput, seconds: number): Promise<{ run: Run; fresh: boolean }> {
+  async claim(owner: Identity, input: ChatInput, seconds: number): Promise<{ run: Run; fresh: boolean; deadline?: Date }> {
     const fingerprint = createHash('sha256').update(JSON.stringify([input.conversation_id, input.text])).digest('hex');
     return transaction(this.sessions.pool, async client => {
       await this.sessions.liveGuest(client, owner, true);
@@ -51,10 +51,10 @@ export class AgentRepository {
         [owner.storeId, owner.principalId, input.conversation_id])).rowCount) throw new SecurityError(409, 'state_conflict');
       const id = randomUUID(), userId = randomUUID();
       await client.query(`INSERT INTO messages(id,conversation_id,role,content,created_at) VALUES ($1,$2,'user',$3,clock_timestamp())`, [userId, input.conversation_id, JSON.stringify({ text: input.text })]);
-      await client.query(`INSERT INTO agent_runs(id,store_id,principal_id,conversation_id,operation_key,fingerprint,message_ids,status,reason,deadline)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,'running',NULL,clock_timestamp()+$8*interval '1 second')`,
+      const inserted = await client.query<{ deadline: Date }>(`INSERT INTO agent_runs(id,store_id,principal_id,conversation_id,operation_key,fingerprint,message_ids,status,reason,deadline)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,'running',NULL,clock_timestamp()+$8*interval '1 second') RETURNING deadline`,
       [id, owner.storeId, owner.principalId, input.conversation_id, input.operation_key, fingerprint, JSON.stringify([userId]), seconds]);
-      return { run: { id, status: 'unknown', message_ids: [userId] }, fresh: true };
+      return { run: { id, status: 'unknown', message_ids: [userId] }, fresh: true, deadline: inserted.rows[0].deadline };
     });
   }
   async guard(owner: Identity, runId: string): Promise<void> {
@@ -81,7 +81,7 @@ export class AgentRepository {
       return project(updated);
     });
   }
-  async context(owner: Identity, conversationId: string): Promise<{ messages: Message[]; card?: Reply['card'] }> {
+  async context(owner: Identity, conversationId: string): Promise<{ messages: Message[]; card?: Reply['card']; pending?: Reply['pending'] }> {
     await this.sessions.assertOwned(owner, 'conversation', conversationId);
     const rows = (await this.sessions.pool.query<{ role: 'user' | 'assistant'; content: Reply }>(`SELECT role,content FROM messages
       WHERE conversation_id=$1 AND role IN ('user','assistant') ORDER BY created_at,id`, [conversationId])).rows;
@@ -89,7 +89,8 @@ export class AgentRepository {
     const previous = rows.slice(0, -1).at(-1);
     return { messages: rows.map(row => ({ role: row.role, content: row.role === 'user' ? row.content.text : JSON.stringify({ text: row.content.text,
       ...(row.content.product_view ? { product_view: row.content.product_view } : {}) }) })),
-    ...(previous?.role === 'assistant' && previous.content.card ? { card: previous.content.card } : {}) };
+    ...(previous?.role === 'assistant' && previous.content.card ? { card: previous.content.card } : {}),
+    ...(previous?.role === 'assistant' && previous.content.pending ? { pending: previous.content.pending } : {}) };
   }
   async cart(owner: Identity, conversationId: string): Promise<components['schemas']['Cart']> {
     await this.sessions.assertOwned(owner, 'conversation', conversationId);

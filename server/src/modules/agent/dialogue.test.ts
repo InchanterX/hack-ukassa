@@ -188,6 +188,17 @@ describe('shopping dialogue against PostgreSQL 17; substituted model/store HTTP,
     expect(await rows('consents')).toHaveLength(1); expect(await rows('payment_attempts')).toEqual([]);
     expect((await state()).conversation.messages.at(-1).text).toContain('Создание платежа сейчас недоступно');
   });
+  it('completes an explicitly missing fulfillment condition after reload, without inheriting prior completed requests', async () => {
+    await setup();
+    expect((await chat(soupRequest.replace('доставка', ''))).json()).toMatchObject({ status: 'stopped', reason: 'fulfillment_required' });
+    expect(journal).toEqual([]);
+    await state();
+    expect((await chat('Доставка')).json().status).toBe('completed');
+    expect((await state()).orders[0].snapshot).toMatchObject({ fulfillment: { method: 'delivery' }, total: money('160000') });
+    expect((await chat(pizzaRequest)).json().status).toBe('completed');
+    expect((await state()).orders[0].snapshot.fulfillment).toEqual({ method: 'pickup' });
+    expect(await rows('payment_attempts')).toEqual([]);
+  });
   it('stale shown card cannot confirm a newer version prepared in another tab', async () => {
     await setup(); await chat(soupRequest);
     const current = await state();
@@ -239,7 +250,7 @@ describe('shopping dialogue against PostgreSQL 17; substituted model/store HTTP,
   });
   it('fails closed on input/rate/dependency failure before new effects', async () => {
     await setup({ INPUT_MAX_CHARACTERS: '150' });
-    expect((await chat('a'.repeat(151))).statusCode).toBe(400); expect(await rows('messages')).toEqual([]);
+    expect((await chat('a'.repeat(151))).json()).toMatchObject({ error: { code: 'input_limit' } }); expect(await rows('messages')).toEqual([]);
     redisAllowed = 0; expect((await chat(soupRequest)).statusCode).toBe(429); expect(modelBodies).toEqual([]);
     redisAllowed = 1; responder = () => { throw new Error('untrusted failure with credentials'); };
     expect((await chat(soupRequest)).json()).toMatchObject({ status: 'stopped', reason: 'model_protocol_error' }); expect(effects).toBe(0);
@@ -254,6 +265,25 @@ describe('shopping dialogue against PostgreSQL 17; substituted model/store HTTP,
     pause.release(); expect((await pending).json()).toMatchObject({ status: 'stopped', reason: 'time_limit' });
     expect(journal.map(r => r.tool)).toEqual(['search_products']); expect(effects).toBe(0); expect(await rows('selected_snapshots')).toEqual([]);
     expect((await chat(soupRequest, key)).json().reason).toBe('time_limit');
+  });
+  it('uses the overall turn timeout even when model HTTP ignores cancellation', async () => {
+    await setup({ TURN_MAX_SECONDS: '1' });
+    const pause = gate();
+    responder = async () => { await pause.wait(); return call(soupProposal); };
+    const pending = chat(soupRequest); await pause.entered;
+    try {
+      expect((await pending).json()).toMatchObject({ status: 'stopped', reason: 'time_limit' });
+      expect(journal).toEqual([]); expect(effects).toBe(0); expect(await rows('payment_attempts')).toEqual([]);
+    } finally { pause.release(); }
+  });
+  it('fails closed on unavailable Redis and failed store calls without a successful card', async () => {
+    await setup(); redisAllowed = 2;
+    expect((await chat(soupRequest)).statusCode).toBe(503); expect(modelBodies).toEqual([]);
+    redisAllowed = 1; beforeSearch = async () => { throw new Error('untrusted store body'); };
+    expect((await chat(soupRequest)).json()).toMatchObject({ status: 'stopped', reason: 'dependency_unavailable' });
+    const restored = await state();
+    expect(restored.orders).toEqual([]); expect(restored.conversation.messages.at(-1).text).not.toContain('подготовлен');
+    expect(effects).toBe(0); expect(await rows('payment_attempts')).toEqual([]);
   });
   it('keeps stopped v1 keys stable and expired claims cannot execute new work', async () => {
     await setup(); const repo = new AgentRepository(app.security.repository);
