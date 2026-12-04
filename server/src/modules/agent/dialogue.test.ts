@@ -298,18 +298,19 @@ describe('shopping dialogue against PostgreSQL 17; substituted model/store HTTP,
     expect((await state()).cart.items).toEqual([]); expect(await rows('payment_attempts')).toEqual([]);
   });
   it.each([
-    [' и ', 'хлеб', 'Хлеб', 'мука', 'три хлеба'],
-    [', ', 'сыр', 'Сыр', 'молоко', '3 сыра'],
-    [' и ', 'булочка', 'Булочка', 'мука', 'три булочки'],
-  ])('clarifies exclusion scope and quantity without losing the request: %s%s', async (separator, noun, name, ingredient, answer) => {
-    await setup();
+    [' и ', 'хлеб', 'Хлеб', 'мука', 'три хлеба', 'два супа'],
+    [', ', 'сыр', 'Сыр', 'молоко', '3 сыра', 'два супа'],
+    [' и ', 'булочка', 'Булочка', 'мука', 'три булочки', 'два овощных супа'],
+  ])('clarifies exclusion scope and quantity without losing the request: %s%s', async (separator, noun, name, ingredient, answer, soups) => {
+    await setup({ TURN_MAX_STEPS: '16' });
+    if (soups.includes('овощных')) catalogue.unshift({ ...catalogue[2], product_id: 'meat', name: 'Мясной суп', ingredients: ['говядина'], price: money('10000') });
     catalogue.push({ product_id: 'extra', name, ingredients: [ingredient], price: money('5000'), availability: 'available', url: 'https://store.invalid/extra' });
     responder = body => {
       if (body.messages.at(-1).role === 'tool') return completion();
       if (!body.tools[0].function.parameters.properties.items) return call({});
-      return call({ items: [{ query: 'суп', source: 'два супа', quantity: 2 }, { query: noun, source: `3 ${noun}`, quantity: 3 }] });
+      return call({ items: [{ query: 'суп', source: soups, quantity: 2 }, { query: noun, source: `3 ${noun}`, quantity: 3 }] });
     };
-    const original = `два супа без сельдерея${separator}${noun}, самовывоз, до 1000 ₽`;
+    const original = `${soups} без сельдерея${separator}${noun}, самовывоз, до 1000 ₽`;
     const key = randomUUID(), first = (await chat(original, key)).json();
     expect(first).toMatchObject({ status: 'stopped', reason: 'composition_ambiguous' });
     expect(journal).toEqual([]); expect(effects).toBe(0);
@@ -327,6 +328,33 @@ describe('shopping dialogue against PostgreSQL 17; substituted model/store HTTP,
     const before = [...journal]; expect((await chat(answer, continuationKey)).json()).toEqual(continued); expect(journal).toEqual(before);
     expect((await state()).conversation.messages.filter((m: any) => m.role === 'user').map((m: any) => m.text)).toEqual([original, answer]);
     expect(effects).toBe(1); expect(await rows('consents')).toEqual([]); expect(await rows('payment_attempts')).toEqual([]);
+  });
+  it.each([
+    ['два супа без сельдерея и хлеб, самовывоз', 'composition_ambiguous', false],
+    ['два супа без лука, самовывоз', 'ingredient_excluded', true],
+  ])('cannot use Buy or short controls to prepare an older basket after an unresolved request: %s', async (text, reason, onion) => {
+    await setup();
+    const fixtureResponder = responder;
+    expect((await chat(soupRequest)).json()).toMatchObject({ status: 'completed' });
+    const original = (await state()).orders[0];
+    if (onion) catalogue[2].ingredients = ['лук'];
+    responder = body => body.messages.at(-1).role === 'tool' ? completion() : call(body.tools[0].function.parameters.properties.items
+      ? { items: [{ query: 'суп', source: 'два супа', quantity: 2 }] } : {});
+    expect((await chat(text)).json()).toMatchObject({ status: 'stopped', reason });
+    const before = [...journal];
+    await state();
+    expect((await chat('да')).json()).toMatchObject({ status: 'completed' });
+    expect((await chat('Купи')).json()).toMatchObject({ status: 'stopped', reason });
+    expect(journal).toEqual(before); expect(effects).toBe(1);
+    expect((await state()).orders[0]).toEqual(original);
+    const last = (await rows('messages')).at(-1).content;
+    expect(last.unresolved).toMatchObject({ text, reason });
+    if (!onion) expect(last.pending).toMatchObject({ text, field: 'scope', target: 'хлеб' });
+    expect(await rows('consents')).toEqual([]); expect(await rows('payment_attempts')).toEqual([]);
+    responder = fixtureResponder;
+    expect((await chat(pizzaRequest)).json()).toMatchObject({ status: 'completed' });
+    expect((await state()).orders[0].snapshot.lines.map((line: any) => line.product_id)).toEqual(['pizza', 'kvass']);
+    expect(effects).toBe(2);
   });
   it('can resolve ambiguous scope as an explicit additional exclusion without dropping other constraints', async () => {
     await setup();
