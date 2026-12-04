@@ -65,27 +65,49 @@ export class StoreService {
     validateInput('search_products', supplied);
     const input = structuredClone(supplied) as SearchInput;
     for (const key of Object.keys(input.filters ?? {})) {
-      if (!this.options.supportedFilters.includes(key) || !['availability', 'available'].includes(key)) throw new ExecutorError('unsupported_capability');
+      if (!this.options.supportedFilters.includes(key)) throw new ExecutorError('unsupported_capability');
     }
     if (input.filters?.available !== undefined && typeof input.filters.available !== 'boolean'
       || input.filters?.availability !== undefined && !['available', 'unavailable', 'unknown'].includes(String(input.filters.availability))) throw new ExecutorError('invalid_request');
     if (input.cursor) {
       const next = await this.repository.continuation(owner, input);
-      return this.repository.saveResult(owner, next.integrationId, input, next.products, this.options.resultTtlSeconds, next.offset, next.expiresAt);
+      if (next.offset < next.products.length || !next.upstream) {
+        return this.repository.saveResult(owner, next.integrationId, input, next.products, this.options.resultTtlSeconds, next.offset, next.expiresAt, next.upstream);
+      }
+      const selected = await this.backend().repository.get(next.integrationId);
+      if (!selected.plan) throw new ExecutorError('dependency_unavailable');
+      return this.searchPage(owner, next.integrationId, selected.plan, input, next.upstream, signal, next.expiresAt);
     }
     const selected = await this.active(owner);
-    if (!consumes(selected.plan, '/query')) throw new ExecutorError('unsupported_capability');
-    // The short-lived view is bounded to 100 store matches. Filters and cursor
-    // operate on those confirmed fields, without importing a catalogue or
-    // inventing optional upstream query semantics absent from a validated plan.
-    const wire: SearchInput = { query: input.query, limit: 100 };
-    const output = await this.read<SearchOutput>(owner, selected.id, 'search_products', wire, value => {
+    const forwarded: NonNullable<SearchInput['filters']> = {};
+    for (const [key, value] of Object.entries(input.filters ?? {})) {
+      const path = '/filters/' + key.replaceAll('~', '~0').replaceAll('/', '~1');
+      if (consumes(selected.plan, path)) forwarded[key] = value;
+      else if (!['availability', 'available'].includes(key)) throw new ExecutorError('unsupported_capability');
+    }
+    // Buffer one bounded store page. Public cursors reference owner-bound PG
+    // state, never expose an upstream cursor or import a complete catalogue.
+    const wire: SearchInput = { query: input.query, limit: 100, ...(Object.keys(forwarded).length ? { filters: forwarded } : {}) };
+    return this.searchPage(owner, selected.id, selected.plan, input, wire, signal);
+  }
+
+  private async searchPage(owner: Identity, integrationId: string, plan: Plan, input: SearchInput, wire: SearchInput,
+    signal?: AbortSignal, expiresAt?: Date): Promise<SearchOutput> {
+    const output = await this.read<SearchOutput>(owner, integrationId, 'search_products', wire, value => {
       validDate(value.expires_at);
+      if (value.next_cursor) {
+        if (!consumes(plan, '/cursor')) throw new ExecutorError('unsupported_capability');
+        if (value.next_cursor === wire.cursor) throw new ExecutorError('upstream_invalid');
+      }
       return { ...value, products: value.products.map(product) };
     }, signal);
-    const matches = output.products.filter(p => (input.filters?.availability === undefined || p.availability === input.filters.availability)
+    const query = input.query.toLowerCase(), mappedQuery = consumes(plan, '/query');
+    const matches = output.products.filter(p => (mappedQuery || [p.name, p.description ?? ''].some(text => text.toLowerCase().includes(query)))
+      && (input.filters?.availability === undefined || p.availability === input.filters.availability)
       && (input.filters?.available === undefined || (input.filters.available ? p.availability === 'available' : p.availability === 'unavailable')));
-    return this.repository.saveResult(owner, selected.id, input, matches, this.options.resultTtlSeconds);
+    const deadline = new Date(Math.min(Date.parse(output.expires_at), expiresAt?.getTime() ?? Infinity));
+    const upstream = output.next_cursor ? { ...wire, cursor: output.next_cursor } : undefined;
+    return this.repository.saveResult(owner, integrationId, input, matches, this.options.resultTtlSeconds, 0, deadline, upstream);
   }
 
   /** Current detail is a separate immutable selected snapshot, not an update to
@@ -96,7 +118,8 @@ export class StoreService {
     const input = structuredClone(supplied) as ProductInput;
     const active = await this.active(owner);
     await this.repository.knowsProduct(owner, active.id, input.product_id, input.variant_id);
-    const output = await this.read<ProductOutput>(owner, active.id, 'get_product', { product_id: input.product_id }, value => {
+    const wire: ProductInput = consumes(active.plan, '/variant_id', 'get_product') ? input : { product_id: input.product_id };
+    const output = await this.read<ProductOutput>(owner, active.id, 'get_product', wire, value => {
       validDate(value.checked_at);
       let detail = product(value.product);
       if (input.variant_id !== undefined && detail.variant_id !== input.variant_id) {
@@ -109,6 +132,7 @@ export class StoreService {
       }
       return { ...value, product: detail };
     }, signal);
+    await this.repository.knowsProduct(owner, active.id, input.product_id, input.variant_id);
     const selectedSnapshotId = await this.repository.saveDetail(owner, active.id, output);
     return { output, selectedSnapshotId };
   }

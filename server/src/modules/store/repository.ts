@@ -11,7 +11,7 @@ import { canonicalPlan } from '../plan/index.js';
 export interface SavedResult {
   output: SearchOutput;
   input: SearchInput;
-  continuation?: { token: string; products: Product[]; offset: number };
+  continuation?: { token: string; products: Product[]; offset: number; upstream?: SearchInput };
 }
 export interface ResultRecord { integration_version_id: string; result: SavedResult }
 
@@ -32,7 +32,7 @@ export class StoreRepository {
     return row;
   }
 
-  async continuation(owner: Identity, input: SearchInput): Promise<{ integrationId: string; products: Product[]; offset: number; expiresAt: Date }> {
+  async continuation(owner: Identity, input: SearchInput): Promise<{ integrationId: string; products: Product[]; offset: number; expiresAt: Date; upstream?: SearchInput }> {
     await this.sessions.liveGuest(this.pool, owner);
     const row = (await this.pool.query<ResultRecord & { expires_at: Date }>(`SELECT r.integration_version_id,r.result,r.expires_at FROM tool_results r
       JOIN conversations c ON (c.store_id,c.principal_id,c.id)=(r.store_id,r.principal_id,r.conversation_id)
@@ -43,19 +43,19 @@ export class StoreRepository {
       throw new ExecutorError('invalid_request');
     }
     return { integrationId: row.integration_version_id, products: row.result.continuation.products,
-      offset: row.result.continuation.offset, expiresAt: row.expires_at };
+      offset: row.result.continuation.offset, expiresAt: row.expires_at, upstream: row.result.continuation.upstream };
   }
 
-  async saveResult(owner: Identity, integrationId: string, input: SearchInput, products: Product[], ttlSeconds: number, offset = 0, expiresAt?: Date): Promise<SearchOutput> {
+  async saveResult(owner: Identity, integrationId: string, input: SearchInput, products: Product[], ttlSeconds: number, offset = 0, expiresAt?: Date, upstream?: SearchInput): Promise<SearchOutput> {
     return transaction(this.pool, async client => {
       await this.sessions.ensureDialogue(client, owner, this.dialogueSeconds);
       const conversation = (await client.query<{ id: string }>(`SELECT id FROM conversations
         WHERE store_id=$1 AND principal_id=$2 AND expires_at>clock_timestamp() ORDER BY created_at DESC,id LIMIT 1`, [owner.storeId, owner.principalId])).rows[0];
       const id = randomUUID();
-      const deadline = (await client.query<{ expires_at: Date }>(`SELECT COALESCE($2::timestamptz,clock_timestamp()+($1::bigint*interval '1 second')) AS expires_at`, [ttlSeconds, expiresAt ?? null])).rows[0].expires_at;
+      const deadline = (await client.query<{ expires_at: Date }>(`SELECT LEAST($2::timestamptz,clock_timestamp()+($1::bigint*interval '1 second')) AS expires_at`, [ttlSeconds, expiresAt ?? null])).rows[0].expires_at;
       if (!(await client.query('SELECT 1 WHERE $1::timestamptz>clock_timestamp()', [deadline])).rowCount) throw notFound();
       const next = offset + input.limit;
-      const continuation = next < products.length ? { token: randomUUID(), products, offset: next } : undefined;
+      const continuation = next < products.length || upstream ? { token: randomUUID(), products, offset: next, ...(upstream ? { upstream } : {}) } : undefined;
       const output: SearchOutput = {
         result_id: id, products: products.slice(offset, next), expires_at: deadline.toISOString(),
         ...(continuation ? { next_cursor: continuation.token } : {}),

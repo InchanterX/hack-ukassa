@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import pg from 'pg';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { buildApp } from '../../app.js';
@@ -38,6 +38,8 @@ let f: ReturnType<typeof compositeFixture>, policy: ReviewedPolicy, source: { op
 let journal: { path: string; query: Record<string, string>; body: Data; key?: string }[], effects: Map<string, number>, replies: Map<string, Data>;
 let malformed: string | undefined, agent: BoundStoreTools | undefined, clients: Client[];
 let savedOrder: Data | undefined;
+let catalogue: (body: Data) => Data;
+let variantDetail: Data | undefined;
 
 function fixture(profile: 'A' | 'B') {
   const f = compositeFixture();
@@ -95,20 +97,20 @@ function fixture(profile: 'A' | 'B') {
   return f;
 }
 
-async function setupApp(enabled = true) {
+async function setupApp(enabled = true, supportedFilters = ['available']) {
   const options = { pool, storeId: 'store', redis: { eval: async () => 1 }, env: {} };
   const execution = { replay: Object.fromEntries(['calculate_estimate', 'allocate_estimate', 'prepare_one', 'cancel'].map(name => [name,
     { evidence: 'synthetic reviewed replay', originalKey: true as const, sameResult: true as const, concurrentSafe: true as const }])) };
   app = await buildApp(config, [createExecutorModule(options), createIntegrationModule({ ...options, execution,
     policy: async () => policy, fetch: async () => source }), createMcpModule(options), createSessionsModule(options),
-  createStoreModule({ ...options, execution, supportedFilters: ['available'], priceHistoryEnabled: enabled, resultTtlSeconds: 300 }),
+  createStoreModule({ ...options, execution, supportedFilters, priceHistoryEnabled: enabled, resultTtlSeconds: 300 }),
   { name: 'agent-consumer', async register(server) {
     server.get('/api/agent-probe', request => { agent = server.storeTools.forAgent(request); return { bound: true }; });
   } }]);
 }
 
-async function activate(profile: 'A' | 'B' = 'B') {
-  f = fixture(profile); source = { openapi: Buffer.from(f.context.openapi), docs: Buffer.from(f.context.docs!) };
+async function activate(profile: 'A' | 'B' = 'B', amend?: (fixture: ReturnType<typeof compositeFixture>) => void) {
+  f = fixture(profile); amend?.(f); f.refresh(); source = { openapi: Buffer.from(f.context.openapi), docs: Buffer.from(f.context.docs!) };
   policy = { openapi_sha256: sha256(source.openapi), docs_sha256: sha256(source.docs), operationPolicy: f.context.operationPolicy, dependencies: f.context.dependencies };
   const service = app!.integration;
   const sources = { store_api_url: url, openapi_url: url + '/openapi', docs_urls: [url + '/docs'], allowed_api_urls: [url], allowed_source_urls: [url], allow_internal_addresses: true };
@@ -147,14 +149,16 @@ describe('normalized store and standard bearer HTTP MCP, PostgreSQL 17', () => {
     pool = new pg.Pool({ connectionString: db.url, options: `-c search_path=${schema}` });
     sessions = new SessionRepository(pool, 'store'); guest = await sessions.create('guest', 3600, 3600); other = await sessions.create('guest', 3600, 3600);
     journal = []; effects = new Map(); replies = new Map();
+    variantDetail = undefined;
+    catalogue = () => ({ result_id: 'upstream-must-not-be-trusted', products: [baseProduct(), { ...baseProduct(), product_id: '002' }], expires_at: '2100-01-01T00:00:00Z' });
     server = createServer(async (req, res) => {
       const target = new URL(req.url!, 'http://synthetic.invalid');
       const chunks = []; for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
       journal.push({ path: target.pathname, query: Object.fromEntries(target.searchParams), body, key: body.request_key });
       let output: Data;
-      if (target.pathname === '/catalogue') output = { result_id: 'upstream-must-not-be-trusted', products: [baseProduct(), { ...baseProduct(), product_id: '002' }], expires_at: '2100-01-01T00:00:00Z' };
-      else if (target.pathname === '/products/001') output = { product: baseProduct(), checked_at: stamp };
+      if (target.pathname === '/catalogue') output = catalogue(body);
+      else if (target.pathname === '/products/001') output = { product: variantDetail ?? baseProduct(), checked_at: stamp };
       else if (target.pathname === '/history/001') output = { product_id: '001', points: [{ date: malformed === 'date' ? '2026-02-30T00:00:00Z' : stamp,
         price: { ...money, ...(malformed === 'history-currency' ? { currency: 'USD' } : {}) } }] };
       else if (target.pathname === '/order') output = { ...savedOrder!, store_status: 'reserved', checked_at: stamp };
@@ -253,6 +257,91 @@ describe('normalized store and standard bearer HTTP MCP, PostgreSQL 17', () => {
     await Promise.all(clients.map(client => client.close())); clients = []; await app!.close(); await setupApp();
     expect((await get(path)).statusCode).toBe(404);
     expect((await pool.query('SELECT count(*)::int AS n FROM selected_snapshots')).rows[0].n).toBe(2);
+  });
+
+  it('applies query and availability to bounded browse responses when upstream has no query parameter', async () => {
+    catalogue = () => ({ result_id: 'store-result', products: [baseProduct(), { ...baseProduct(), product_id: '002', name: 'Soup' }], expires_at: '2100-01-01T00:00:00Z' });
+    await activate('A', f => {
+      f.api.paths['/catalogue'].get.parameters = f.api.paths['/catalogue'].get.parameters.filter((p: Data) => p.name !== 'q');
+      delete f.plan.operations.search_products.steps[0].request.query.q;
+    });
+    const client = await connect(await issued());
+    expect(data(await search(client, { query: 'PIZZA', filters: { available: true } })).products.map((p: Data) => p.product_id)).toEqual(['001']);
+    const empty = data(await search(client, { query: 'absent' }));
+    expect(empty.products).toEqual([]); expect(empty.next_cursor).toBeUndefined();
+    expect(data(await search(client, { filters: { available: false } })).products).toEqual([]);
+    const count = journal.length;
+    code(await search(client, { filters: { available: 'true' } }), 'invalid_request');
+    code(await search(client, { limit: 0 }), 'invalid_request');
+    expect(journal).toHaveLength(count);
+  });
+
+  // Test the store/integration boundary for optional argument forwarding. The
+  // shared validator currently rejects direct optional-field projections, and
+  // its HTTP executor does not frame GET bodies; these are separate prerequisites.
+  const wholeSearch = (f: ReturnType<typeof compositeFixture>) => {
+    f.api.paths['/catalogue'].get.requestBody = { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/SearchInput' } } } };
+    f.plan.operations.search_products.steps[0].request.body = { source: 'input', path: '' };
+  };
+
+  it('retains integration paging/filter bindings behind owner cursors across restart without extending TTL', async () => {
+    await app!.close(); await setupApp(true, ['available', 'category']);
+    catalogue = body => ({ result_id: 'store-result', products: body.cursor ? [{ ...baseProduct(), product_id: '003' }] : [baseProduct(), { ...baseProduct(), product_id: '002' }],
+      ...(body.cursor ? {} : { next_cursor: ' private/store-cursor ' }), expires_at: '2100-01-01T00:00:00Z' });
+    await activate('B', wholeSearch); const client = await connect(await issued());
+    const calls: unknown[] = [];
+    const stubSearch = () => vi.spyOn(app!.integration, 'execute').mockImplementation(async (_id, operation, input) => {
+      expect(operation).toBe('search_products'); calls.push(structuredClone(input)); return catalogue(input as Data);
+    });
+    stubSearch();
+    const args = { filters: { category: 'food', available: true } };
+    const first = data(await search(client, args));
+    expect(first.products.map((p: Data) => p.product_id)).toEqual(['001']);
+    expect(first.next_cursor).not.toContain('store-cursor');
+    const second = data(await search(client, { ...args, cursor: first.next_cursor }));
+    expect(second.products.map((p: Data) => p.product_id)).toEqual(['002']);
+    expect(calls).toHaveLength(1);
+    expect(second.expires_at).toBe(first.expires_at);
+    code(await search(client, { ...args, filters: { ...args.filters, category: 'changed' }, cursor: second.next_cursor }), 'invalid_request');
+    await client.close(); clients = []; await app!.close(); await setupApp(true, ['available', 'category']);
+    stubSearch();
+    const resumed = await connect(await issued());
+    const third = data(await search(resumed, { ...args, cursor: second.next_cursor }));
+    expect(third.products.map((p: Data) => p.product_id)).toEqual(['003']);
+    expect(third.expires_at).toBe(first.expires_at); expect(third.next_cursor).toBeUndefined();
+    expect(calls).toEqual([{ query: 'pizza', limit: 100, filters: args.filters },
+      { query: 'pizza', limit: 100, filters: args.filters, cursor: ' private/store-cursor ' }]);
+    const outsider = await connect(await issued(other)); const count = calls.length;
+    code(await search(outsider, { ...args, cursor: second.next_cursor }), 'not_found');
+    await pool.query("UPDATE tool_results SET expires_at=clock_timestamp()-interval '1 second'");
+    code(await search(resumed, { ...args, cursor: second.next_cursor }), 'not_found');
+    expect(calls).toHaveLength(count);
+  });
+
+  it('rejects unconsumed custom filters and upstream cursors rather than silently dropping them', async () => {
+    await app!.close(); await setupApp(true, ['available', 'category']);
+    await activate(); const client = await connect(await issued());
+    code(await search(client, { filters: { category: 'food' } }), 'unsupported_capability');
+    expect(journal).toHaveLength(0);
+    catalogue = () => ({ result_id: 'store-result', products: [], next_cursor: 'unmapped', expires_at: '2100-01-01T00:00:00Z' });
+    code(await search(client), 'unsupported_capability');
+    expect((await pool.query('SELECT id FROM tool_results')).rows).toEqual([]);
+  });
+
+  it('forwards variant to the integration boundary and preserves its explicitly confirmed composition and characteristics', async () => {
+    variantDetail = { ...baseProduct(), variant_id: 'large', ingredients: ['mushrooms'] };
+    await activate('B', f => {
+      f.api.paths['/products/{id}'].get.requestBody = { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ProductInput' } } } };
+      f.plan.operations.get_product.steps[0].request.body = { source: 'input', path: '' };
+    });
+    const client = await connect(await issued()); data(await search(client));
+    const execute = vi.spyOn(app!.integration, 'execute').mockResolvedValue({ product: variantDetail, checked_at: stamp });
+    const detail = data(await client.callTool({ name: 'get_product', arguments: { product_id: '001', variant_id: 'large' } }));
+    expect(detail.product).toEqual(variantDetail);
+    expect(execute.mock.calls.map(call => call[2])).toEqual([{ product_id: '001', variant_id: 'large' }]);
+    code(await client.callTool({ name: 'get_product', arguments: { product_id: '001', variant_id: 'foreign' } }), 'not_found');
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect((await pool.query('SELECT variant_id,detail FROM selected_snapshots')).rows).toEqual([{ variant_id: 'large', detail: { ...detail, integration_version_id: 'integration' } }]);
   });
 
   it('checks history membership, flag, capability, dates and result currency without adding a buyer tool', async () => {

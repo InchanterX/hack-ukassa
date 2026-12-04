@@ -24,7 +24,7 @@ export function product(value: Product): Product {
 /** Only explicit input dependencies prove that an optional argument is consumed.
  * Whole-object mappings delegate the supported fields to the validated upstream schema.
  */
-export function consumes(plan: Plan, path: string): boolean {
+export function consumes(plan: Plan, path: string, operation: 'search_products' | 'get_product' = 'search_products'): boolean {
   const visit = (value: unknown): boolean => {
     if (!value || typeof value !== 'object') return false;
     const expr = value as { source?: string; path?: string };
@@ -32,5 +32,5 @@ export function consumes(plan: Plan, path: string): boolean {
       && (expr.path === '' || expr.path === path || path.startsWith(`${expr.path}/`))) return true;
     return Object.values(value).some(visit);
   };
-  return (plan.operations.search_products?.steps ?? []).some(step => visit(step.request));
+  return (plan.operations[operation]?.steps ?? []).some(step => visit(step.request));
 }
