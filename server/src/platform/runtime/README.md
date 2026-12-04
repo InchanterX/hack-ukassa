@@ -29,7 +29,7 @@ Runtime installs tracing after service registration, using existing public ports
 | Successful order/attempt HTTP response | Explicit fields from owner-scoped order/payment routes |
 | Browser/agent/official MCP store tools | Request-bound tool result and transport kind |
 | Integration execution | Validated output and explicit integration version |
-| Provider create/reconcile | Adapter-accepted persisted attempt/order/version |
+| Provider create/reconcile start/result/failure | Server-owned persisted attempt/order/version, captured before I/O |
 | Outbox integration delivery | Immutable event/order/version and its retained integration version |
 
 Use `request_id`, `order_id`, `order_version_id`, `attempt_id`, `event_id` and
@@ -59,7 +59,7 @@ Runtime never marks an interrupted payment failed or creates a replacement.
 
 Tests were added after the implementation; no prior behavioral RED is claimed.
 The focused command is `npx vitest run server/src/platform/runtime` inside the
-pinned Compose checks container. Eleven checks cover:
+pinned Compose checks container. Twelve checks cover:
 
 - Source/compiled migration layouts and missing-file failure.
 - PG query/schema and Redis limiter/connect failure followed by recovery, while
@@ -68,7 +68,7 @@ pinned Compose checks container. Eleven checks cover:
   PG/Redis restart or production ACL test.
 - A stalled Redis handshake bounded by the probe deadline, then reconnect.
 - Concurrent request isolation and stdout canaries across HTTP/MCP tool,
-  provider create/reconcile and durable delivery observations; protected report
+  provider create/reconcile (including a lost reply) and durable delivery observations; protected report
   contents, denied-order data and arbitrary errors stay absent.
 - SIGTERM while a **real PostgreSQL 17 claim is committed but not returned**:
   reject new HTTP, zero delivery calls from stopped work, leave the event durable
