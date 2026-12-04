@@ -11,6 +11,16 @@ Musician has no Kubernetes Secret access. No external payment or Secret lookup
 was attempted in this authoring continuation. No token value is supplied,
 requested or stored here. This document contains no observed external wire mapping.
 
+## Q20 continuation (2026-12-04)
+
+T03 was merged at `d61c589b89bbebf5fd227559e17c974475f34105`, but the
+operator live probe has not been executed and no verified bundle has been
+provided through the Orchestra attachment channel. Merge is not live evidence:
+T03 remains open, `checkout=false`, no real bundle or reviewed MCP mapping is
+available, and the T16 prerequisite remains open (T16 blocked). For operator
+execution, use [`scripts/payment-probe/README.md`](../../scripts/payment-probe/README.md)
+in current main; do not treat historical local checks as verification.
+
 Notifications are reported configured at
 `https://ukassa.hack.faberge-eggs.ru/api/provider/notifications` for
 `payment.succeeded`, `payment.canceled`, `refund.succeeded`. Configuration is

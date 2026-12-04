@@ -1,3 +1,9 @@
+> Historical pre-merge evidence: Q20 confirms T03 was merged at
+> `d61c589b89bbebf5fd227559e17c974475f34105`. The overlay and main
+> references below describe only the earlier check run, not current main. No
+> operator live probe or verified bundle has been supplied; T16 remains blocked.
+> Use `scripts/payment-probe/README.md` in current main for operator instructions.
+
 # Local payment boundary checks — not real MCP evidence
 
 ## Attempt 5 operator-channel continuation, 2026-12-04
