@@ -102,7 +102,9 @@ export class OrdersService {
       verifyUnchanged(saved.snapshot, current);
       const products = await this.products(policy, tools, saved.snapshot.integration_version_id, signal);
       verifySnapshot(policy, current, products, Date.now() + minimumReserveMs);
-      if (!verifyDraft && productComposition(products) !== productComposition(saved.proof!.products)) throw new OrdersError('store_changed');
+      // Drafts retain the old composition only as a drift baseline, never as
+      // freshness proof. Missing get_order ingredients cannot hide product drift.
+      if (productComposition(products) !== productComposition(saved.proof!.products)) throw new OrdersError('store_changed');
       return products;
     } catch (error) {
       if (error instanceof OrdersError || error instanceof DomainError) await this.repository.block(owner, saved, error.message);

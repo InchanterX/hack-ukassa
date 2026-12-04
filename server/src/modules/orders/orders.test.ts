@@ -33,7 +33,7 @@ let db: Awaited<ReturnType<typeof testDatabase>>, admin: pg.Pool, pool: pg.Pool,
 let app: FastifyInstance, service: OrdersService, owner: Identity, strangerOwner: Identity, cookie: string, otherCookie: string;
 let cartId: string, selected: { selected_snapshot_id: string; quantity: number }[], currentProducts: Product[], storeOrder: any;
 let calls: string[], effects: number, beforePrepare: (() => Promise<void>) | undefined, beforeRead: (() => Promise<void>) | undefined;
-let total: string, expiry: string;
+let total: string, expiry: string, includeLineIngredients: boolean;
 let policyAuthority: PostgresOrdersPolicy, persistence: PostgresPersistence;
 
 // External tool seam only. Intent preparation/completion, version persistence,
@@ -52,7 +52,7 @@ function bound(identity = owner, cart?: CartOrigin): BoundStoreTools {
       local_order_id: intent.logical_order_id, logical_order_id: intent.logical_order_id, version_id: intent.id,
       external_order_id: `external-${intent.id}`, integration_version_id: 'integration', fulfillment: args.fulfillment,
       lines: args.items.map((item: any) => { const p = currentProducts.find(p => p.product_id === item.product_id)!; return { product_id: p.product_id, name: p.name,
-        quantity: item.quantity, unit_price: p.price, line_total: money((BigInt(p.price.minor) * BigInt(item.quantity)).toString()), ingredients: p.ingredients }; }),
+        quantity: item.quantity, unit_price: p.price, line_total: money((BigInt(p.price.minor) * BigInt(item.quantity)).toString()), ...(includeLineIngredients ? { ingredients: p.ingredients } : {}) }; }),
       total: money(total), reservation: { reservation_id: `reserve-${intent.id}`, status: 'active', expires_at: expiry }, store_version: '1', prepared_at: new Date().toISOString(),
     };
     if (tool === 'prepare_order' && beforePrepare) await beforePrepare();
@@ -89,7 +89,7 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
       await pool.query(`INSERT INTO selected_snapshots(id,store_id,principal_id,conversation_id,product_id,detail)
         SELECT $1,store_id,principal_id,conversation_id,$3,$4 FROM carts WHERE id=$2`, [id, cartId, product.product_id, JSON.stringify({ product, checked_at: new Date().toISOString(), integration_version_id: 'integration' })]);
     }
-    calls = []; effects = 0; beforeRead = undefined; beforePrepare = undefined; total = '170000'; expiry = '2100-01-01T00:00:00.000Z';
+    calls = []; effects = 0; beforeRead = undefined; beforePrepare = undefined; total = '170000'; includeLineIngredients = true; expiry = '2100-01-01T00:00:00.000Z';
     app.storeTools = { forAgent: req => bound(app.security.guest(req)), forBrowser: (req, cart) => bound(app.security.guest(req), cart), forMachine: req => bound(app.security.machine(req)) };
     await service.editCart(owner, cartId, 0, selected, policy());
   });
@@ -318,6 +318,21 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     await expect(service.verifyForConsent(owner, a.id, b.version_id, bound())).rejects.toMatchObject({ reason: 'reprepare_required' });
     expect((await service.view(owner, a.id))).toMatchObject({ status: 'awaiting_payment', consent: 'none' });
     expect(await rows('payment_attempts')).toEqual([original]); expect(await rows('consents')).toHaveLength(1); expect(effects).toBe(1);
+  });
+  it('read-only B verification detects product drift when the saved order omits ingredients', async () => {
+    includeLineIngredients = false;
+    const a = await confirm(await prepare()), { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound());
+    await pool.query("UPDATE payment_attempts SET status='unknown' WHERE id=$1", [attempt.id]);
+    expect(a.snapshot.lines[0]).not.toHaveProperty('ingredients');
+    const original = (await rows('payment_attempts'))[0], reserveA = (await rows('reservations')).find(r => r.order_version_id === a.version_id);
+    await edit(); const b = await service.view(owner, a.id);
+    currentProducts[0].ingredients = ['картофель', 'капуста'];
+    await expect(service.verifyForConsent(owner, a.id, b.version_id, bound())).rejects.toMatchObject({ reason: 'store_changed' });
+    await expect(confirm(b)).rejects.toMatchObject({ reason: 'reprepare_required' });
+    expect((await rows('orders_version_proofs')).find(p => p.version_id === b.version_id)).toMatchObject({ consent_verified: false, checkout_block: 'store_changed' });
+    expect(await rows('payment_attempts')).toEqual([original]);
+    expect((await rows('reservations')).find(r => r.order_version_id === a.version_id)).toEqual(reserveA);
+    expect(effects).toBe(1);
   });
   it.each(['edit', 'decline', 'intent', 'settlement'])('late read-only B verification is fenced by concurrent %s', async mutation => {
     const a = await confirm(await prepare()), { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound());
