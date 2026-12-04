@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkRequestedProduct, conditions, continueRequest, groundedItems } from './request.js';
+import { checkRequestedProduct, conditions, continueRequest, extractRequest, groundedItems } from './request.js';
 export const pizzaRequest = 'Собери заказ на двоих до 1 200 ₽. Нужна пицца без грибов и по квасу каждому. Самовывоз.';
 export const soupRequest = 'Два овощных супа без сельдерея и три морса, доставка, до 1800 ₽';
 export const pizzaProposal = { items: [{ query: 'пицца', source: 'пицца без грибов', quantity: 1 }, { query: 'квас', source: 'по квасу каждому', quantity: 2 }] };
@@ -62,6 +62,17 @@ describe('current-request grounding without historical defaults', () => {
     }
     expect(() => groundedItems('два супа и три морса, самовывоз', onlySoup)).toThrow('items_required');
     expect(() => groundedItems('два супа, самовывоз', { items: [...onlySoup.items, ...onlySoup.items] })).toThrow('items_required');
+  });
+  it('keeps ambiguous clauses in the source ledger independently of a model omission', () => {
+    for (const product of ['хлеб', 'сыр', 'булочка', 'неизвестный товар']) {
+      const request = extractRequest(`два овощных супа без сельдерея и ${product}, самовывоз, до 900 ₽`);
+      expect(request).toMatchObject({ clauses: ['два овощных супа', product], excluded: ['сельдерея'], ambiguities: [product] });
+      expect(() => conditions(request)).toThrow('composition_ambiguous');
+      expect(() => groundedItems(request, { items: [{ query: 'суп', source: 'два овощных супа', quantity: 2 }] })).toThrow('composition_ambiguous');
+      const completed = continueRequest('три', { text: request.text, field: 'scope', target: product });
+      expect(conditions(completed)).toMatchObject({ excluded_ingredients: ['сельдерея'], fulfillment: { method: 'pickup' }, budget: { minor: '90000', currency: 'RUB' } });
+      expect(extractRequest(completed).clauses).toEqual(['два овощных супа', `3 ${product}`]);
+    }
   });
   it('verifies qualifiers from the entire request clause even if the model quotes only the noun', () => {
     const item = groundedItems(soupRequest, { items: [{ query: 'суп', source: 'супа', quantity: 2 }, soupProposal.items[1]] })[0];

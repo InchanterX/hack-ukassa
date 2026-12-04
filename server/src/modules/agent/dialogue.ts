@@ -6,10 +6,11 @@ import type { Identity } from '../../platform/security/primitives.js';
 import type { ModelLimits } from '../model/config.js';
 import type { BoundStoreTools } from '../executor/service.js';
 import type { OrdersTools } from '../orders/service.js';
-import { checkIngredients, consentAction, requestPolicy, type RequestPolicy } from '../orders/policy.js';
+import { consentAction, requestPolicy, type RequestPolicy } from '../orders/policy.js';
 import type { ChatInput } from './input.js';
 import { AgentRepository, type Reply } from './repository.js';
-import { checkRequestedProduct, conditions, continueRequest, DialogueError, failureText, groundedItems, pendingCondition, proposalSchema, validateProposal, type ShoppingProposal } from './request.js';
+import { checkRequestedProduct, conditions, continueRequest, DialogueError, extractRequest, failureText, groundedItems, pendingCondition, proposalSchema, validateProposal, type ShoppingProposal } from './request.js';
+import { compositionReason, orderExclusions } from './composition.js';
 
 type Order = components['schemas']['Order'];
 const emptySchema = { type: 'object', additionalProperties: false, properties: {} };
@@ -44,10 +45,11 @@ export class Dialogue {
     }
     // These are current-request facts; never send server authority or raw HTTP to the model.
     let policyConditions: Omit<RequestPolicy, 'items'> | undefined;
-    let conditionsError: string | undefined;
+    let conditionsError: DialogueError | undefined;
+    const extracted = extractRequest(requestText);
     if (action === 'shopping') {
-      try { policyConditions = conditions(requestText); }
-      catch (error) { conditionsError = errorReason(error); }
+      try { policyConditions = conditions(extracted); }
+      catch (error) { conditionsError = new DialogueError(errorReason(error), error instanceof DialogueError ? error.target : undefined); }
     }
     let invoked = false, response: Reply | undefined, failure: string | undefined, failureTarget: string | undefined;
     // Reserve room for model request/tool dispatch/final response. Every catalogue
@@ -82,7 +84,7 @@ export class Dialogue {
               } };
             };
             const tools: OrdersTools = { bind };
-            if (conditionsError) throw new DialogueError(conditionsError);
+            if (conditionsError) throw conditionsError;
             if (action === 'clarify') {
               response = { text: 'Уточните действие. Для согласия с одной текущей карточкой отправьте «Подтверждаю»; «Купи» только подготовит заказ.' };
             } else if (action === 'confirm' || action === 'decline') {
@@ -102,7 +104,7 @@ export class Dialogue {
                 operation_key: `agent:${runId}`, fulfillment: policy.fulfillment }, tools, toolContext.signal);
               await checkpoint(); response = this.card(order);
             } else {
-              const items = groundedItems(requestText, args as ShoppingProposal);
+              const items = groundedItems(extracted, args as ShoppingProposal);
               const selected: { product: Product; snapshot: string; quantity: number }[] = [];
               for (const item of items) {
                 await effect();
@@ -125,7 +127,8 @@ export class Dialogue {
                   try {
                     if (detail.output.product.availability !== 'available') continue;
                     checkRequestedProduct(item, detail.output.product);
-                    checkIngredients(detail.output.product.ingredients, policyConditions!.excluded_ingredients);
+                    const compositionFailure = compositionReason(detail.output.product.ingredients, policyConditions!.excluded_ingredients);
+                    if (compositionFailure) throw new DialogueError(compositionFailure);
                     chosen = { product: detail.output.product, snapshot: detail.selectedSnapshotId, quantity: item.quantity };
                     // Save current detail, never a model-generated product JSON blob.
                     views[views.length - 1].product_view!.products = [structuredClone(detail.output.product)];
@@ -135,7 +138,7 @@ export class Dialogue {
                 if (!chosen) throw new DialogueError(unsuitable);
                 selected.push(chosen);
               }
-              const policy = requestPolicy({ ...policyConditions!, items: selected.map(({ product, quantity }) => ({
+              const policy = requestPolicy({ ...policyConditions!, excluded_ingredients: orderExclusions(policyConditions!.excluded_ingredients), items: selected.map(({ product, quantity }) => ({
                 product_id: product.product_id, ...(product.variant_id === undefined ? {} : { variant_id: product.variant_id }), quantity,
               })) });
               const currency = selected[0].product.price.currency;

@@ -297,6 +297,78 @@ describe('shopping dialogue against PostgreSQL 17; substituted model/store HTTP,
     expect(journal).toEqual([]); expect(effects).toBe(0);
     expect((await state()).cart.items).toEqual([]); expect(await rows('payment_attempts')).toEqual([]);
   });
+  it.each([
+    [' и ', 'хлеб', 'Хлеб', 'мука', 'три хлеба'],
+    [', ', 'сыр', 'Сыр', 'молоко', '3 сыра'],
+    [' и ', 'булочка', 'Булочка', 'мука', 'три булочки'],
+  ])('clarifies exclusion scope and quantity without losing the request: %s%s', async (separator, noun, name, ingredient, answer) => {
+    await setup();
+    catalogue.push({ product_id: 'extra', name, ingredients: [ingredient], price: money('5000'), availability: 'available', url: 'https://store.invalid/extra' });
+    responder = body => {
+      if (body.messages.at(-1).role === 'tool') return completion();
+      if (!body.tools[0].function.parameters.properties.items) return call({});
+      return call({ items: [{ query: 'суп', source: 'два супа', quantity: 2 }, { query: noun, source: `3 ${noun}`, quantity: 3 }] });
+    };
+    const original = `два супа без сельдерея${separator}${noun}, самовывоз, до 1000 ₽`;
+    const key = randomUUID(), first = (await chat(original, key)).json();
+    expect(first).toMatchObject({ status: 'stopped', reason: 'composition_ambiguous' });
+    expect(journal).toEqual([]); expect(effects).toBe(0);
+    expect((await state()).cart.items).toEqual([]); expect(await rows('order_versions')).toEqual([]);
+    expect((await rows('messages')).find(row => row.role === 'assistant').content).toMatchObject({ pending: { text: original, field: 'scope', target: noun } });
+    expect((await state()).conversation.messages.at(-1).text).toContain(`3 ${noun}`);
+    // Reload and replay cannot resolve the ambiguous scope or perform work.
+    expect((await chat(original, key)).json()).toEqual(first); expect(journal).toEqual([]);
+    const continuationKey = randomUUID(), continued = (await chat(answer, continuationKey)).json();
+    expect(continued).toMatchObject({ status: 'completed' });
+    expect((await state()).orders[0].snapshot).toMatchObject({
+      lines: [{ product_id: 'soup', quantity: 2 }, { product_id: 'extra', quantity: 3 }], fulfillment: { method: 'pickup' }, total: money('95000'),
+    });
+    expect((await rows('orders_cart_bindings'))[0].policy).toMatchObject({ excluded_ingredients: ['сельдерея'], budget: money('100000'), fulfillment: { method: 'pickup' } });
+    const before = [...journal]; expect((await chat(answer, continuationKey)).json()).toEqual(continued); expect(journal).toEqual(before);
+    expect((await state()).conversation.messages.filter((m: any) => m.role === 'user').map((m: any) => m.text)).toEqual([original, answer]);
+    expect(effects).toBe(1); expect(await rows('consents')).toEqual([]); expect(await rows('payment_attempts')).toEqual([]);
+  });
+  it('can resolve ambiguous scope as an explicit additional exclusion without dropping other constraints', async () => {
+    await setup();
+    responder = body => body.messages.at(-1).role === 'tool' ? completion() : call(body.tools[0].function.parameters.properties.items
+      ? { items: [{ query: 'суп', source: 'два супа', quantity: 2 }] } : {});
+    expect((await chat('два супа без сельдерея и хлеб, самовывоз, до 1000 ₽')).json()).toMatchObject({ status: 'stopped', reason: 'composition_ambiguous' });
+    expect(journal).toEqual([]);
+    expect((await chat('без хлеба')).json()).toMatchObject({ status: 'completed' });
+    expect((await state()).orders[0].snapshot).toMatchObject({ lines: [{ product_id: 'soup', quantity: 2 }], fulfillment: { method: 'pickup' }, total: money('80000') });
+    expect((await rows('orders_cart_bindings'))[0].policy).toMatchObject({ excluded_ingredients: ['сельдерея', 'хлеба', 'хлеб', 'bread'], budget: money('100000') });
+    expect(effects).toBe(1); expect(await rows('payment_attempts')).toEqual([]);
+  });
+  it.each(['лук', 'луком', 'репчатый лук', 'луковый порошок', 'onions'])('refuses normalized forbidden onion form %s before prepare/payment', async ingredient => {
+    await setup(); catalogue[2].ingredients = ['картофель', ingredient];
+    responder = body => body.messages.at(-1).role === 'tool' ? completion() : call({ items: [{ query: 'суп', source: 'два супа', quantity: 2 }] });
+    expect((await chat('два супа без лука, самовывоз')).json()).toMatchObject({ status: 'stopped', reason: 'ingredient_excluded' });
+    expect(journal.some(row => row.tool === 'get_product')).toBe(true);
+    expect(journal.some(row => row.tool === 'prepare_order')).toBe(false); expect(effects).toBe(0);
+    expect((await state()).cart.items).toEqual([]); expect(await rows('order_versions')).toEqual([]);
+    expect(await rows('consents')).toEqual([]); expect(await rows('payment_attempts')).toEqual([]);
+  });
+  it.each([
+    ['лука', ['картофель', 'фирменная смесь']],
+    ['неизвестной добавки', ['картофель', 'морковь']],
+  ])('does not claim safe composition without reliable vocabulary correspondence: %s', async (excluded, ingredients) => {
+    await setup(); catalogue[2].ingredients = ingredients;
+    responder = body => body.messages.at(-1).role === 'tool' ? completion() : call({ items: [{ query: 'суп', source: 'два супа', quantity: 2 }] });
+    expect((await chat(`два супа без ${excluded}, самовывоз`)).json()).toMatchObject({ status: 'stopped', reason: 'composition_unknown' });
+    expect(effects).toBe(0); expect(journal.some(row => row.tool === 'prepare_order')).toBe(false);
+    expect(await rows('order_versions')).toEqual([]); expect(await rows('consents')).toEqual([]); expect(await rows('payment_attempts')).toEqual([]);
+    expect((await state()).conversation.messages.at(-1).text).toContain('не подтвердил состав');
+  });
+  it('retains supported exclusion aliases in the OrdersService guard for later consent', async () => {
+    await setup();
+    responder = body => body.messages.at(-1).role === 'tool' ? completion() : call(body.tools[0].function.parameters.properties.items
+      ? { items: [{ query: 'суп', source: 'два супа', quantity: 2 }] } : {});
+    expect((await chat('два супа без лука, самовывоз, до 1000 ₽')).json()).toMatchObject({ status: 'completed' });
+    expect((await rows('orders_cart_bindings'))[0].policy.excluded_ingredients).toEqual(['лука', 'лук', 'onion']);
+    catalogue[2].ingredients = ['лук']; const before = effects;
+    expect((await chat('Подтверждаю')).json()).toMatchObject({ status: 'stopped', reason: 'ingredient_excluded' });
+    expect(effects).toBe(before); expect(await rows('consents')).toEqual([]); expect(await rows('payment_attempts')).toEqual([]);
+  });
   it('rejects a cheaper meat soup and prepares only the requested vegetable soup from current detail', async () => {
     await setup({ TURN_MAX_STEPS: '16' });
     catalogue.unshift({ ...catalogue[2], product_id: 'meat', name: 'Мясной суп', price: money('10000'), ingredients: ['говядина'] });
