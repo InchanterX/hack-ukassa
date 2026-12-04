@@ -29,7 +29,8 @@ export function createRuntimeModule(): ServerModule {
               connecting ??= redis.connect().finally(() => { connecting = undefined; });
               await connecting;
             }
-            if (await redis.ping() !== 'PONG') throw new Error('Limiter unavailable');
+            // The limiter requires Lua execution and Redis TIME, not just PING.
+            if (await redis.eval("redis.call('TIME'); return 1", { keys: [], arguments: [] }) !== 1) throw new Error('Limiter unavailable');
           })(),
         ]);
       };
