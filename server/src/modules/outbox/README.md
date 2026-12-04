@@ -43,8 +43,21 @@ function does not authenticate provider evidence or authorize settlement.
 
 Existing shared `PostgresPersistence.applyVerifiedSuccess/applyVerifiedRefund`
 already atomically enqueue events consumed by this worker. They currently omit
-provider time; financial owners must use the transaction-local port when that
-time is available. These shared methods are outside this module's ownership.
+provider time. In particular, `applyVerifiedRefund` persists the supplied
+`providerOccurredAt` and then inserts a refund payload without `occurred_at`.
+The transaction-local port above does **not** fix that existing settlement path:
+the shared method never calls it. This is an open acceptance blocker, reproduced
+by the A/B shared-refund regression in `outbox.test.ts` (direct success and
+pending-to-success, including lost reply, retry and deduplication).
+
+The shared persistence owner must include the verified provider timestamp in the
+refund event **before** computing its hash and inserting it, in the same settlement
+transaction. The existing provider-time schema/contract need no change. Both
+logical/local IDs, paid version A at current B, Money and provider IDs must stay
+unchanged. A regression also checks refund/job/event rollback on enqueue failure.
+`VerifiedPayment` currently has no provider timestamp field; extending that
+shared interface is a separate ownership concern. These shared files are outside
+this module's allowed paths; no fix to their settlement behavior is claimed.
 Do not try to enrich a payload after enqueue: hashes and event identity are
 immutable.
 
@@ -78,7 +91,8 @@ to avoid interference with other suites.
 These are component observations, not live provider/store evidence. No external
 payment prerequisite is claimed complete.
 
-Executed in the repository's pinned Node 24 Docker check environment:
+Historical checks before the attempt-2 shared-refund regressions, executed in the
+repository's pinned Node 24 Docker check environment:
 
 - `sh scripts/checks/run.sh validate`: passed on `6dbd4bc` (the implementation is
   unchanged in subsequent test/documentation commits).
