@@ -6,6 +6,17 @@ shared persistence changes. Technical ownership remains
 technical ownership actually includes the shared file, may apply the patch below.
 S5 remains blocked on this dependency; the timestamp criterion is not complete.
 
+Attempt-5 audit (2026-12-04): ownership still permits only outbox files. The
+shared persistence blob still equals task base `bf2c0e8`; the seven net changed
+paths are all owned. The patch below exactly matches `6fe07bd` and passes
+`git apply --check` against the current checkout; it was not applied. The branch
+also passes `git diff --check`. Application code and regressions are unchanged,
+so the attempt-4 results remain the latest behavioral evidence: validate passed,
+component failed with six provider-time failures. No behavioral checks were
+rerun in attempt 5. The persistence owner must apply the patch before rerunning
+the existing regressions and full wrappers; no permitted outbox change can
+restore a timestamp omitted before immutable enqueue.
+
 ## Exact minimal proposed patch
 
 Captured before removal from commit `6fe07bd`. At removal, the entire shared-file
