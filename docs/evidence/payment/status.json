@@ -1,6 +1,6 @@
 {
   "task": "T03",
-  "recordedAt": "2026-12-04T12:30:36Z",
+  "recordedAt": "2026-12-04T22:07:09Z",
   "implementationRevision": "eed63f9f20bdf34913612ec6712534b0681bb608",
   "status": "open",
   "requirement": "R04",
@@ -9,6 +9,7 @@
   "T16": "blocked",
   "livePaymentCallsAttempted": 0,
   "realEvidenceBundle": null,
+  "reviewedMcpMapping": null,
   "authorizedNetworkRunner": null,
   "operatorChannel": {
     "status": "specified_not_executed",
@@ -72,13 +73,18 @@
   "localChecks": {
     "validate": "pass",
     "component": "pass",
-    "componentTests": 150,
+    "componentTests": 846,
+    "componentFiles": 34,
     "ownedPaymentTests": 131,
-    "environment": "pinned Node24.11.1 check image; dedicated t03-a5 dependency volume; details distinguish task and main overlay",
+    "environment": "pinned Node24.11.1 check image; dedicated t03-q20-a2-check-sohiv4-dependencies volume; task checks run sequentially; other check containers observed on shared Docker host",
     "details": "docs/evidence/payment/local-checks.md",
-    "testedRevision": "2bbc975bac143d2b7820221ae468a4d169860097",
-    "recordedAt": "2026-12-04",
-    "historicalNote": "Historical attempt-5 checks at testedRevision only; not the Q20 continuation or current main. See q20PreviousCheckFeedback and local-checks.md."
+    "testedRevision": "e19ce455592ad52f29214fe8af90f0168cfb8673",
+    "validateTestedRevision": "393612376447cbf22b13cb873ca760d68de212a9",
+    "mainRevision": "4c5678f8368dfd0a86a44df07b01eefb064e863c",
+    "recordedAt": "2026-12-04T22:07:09Z",
+    "componentStartUtc": "2026-12-04T22:02:56Z",
+    "componentDurationSeconds": 209.3,
+    "scope": "Q20 attempt 2 local checks only; executable sources unchanged between tested revisions and this evidence update; no live MCP proof"
   },
   "q20PreviousCheckFeedback": {
     "source": "Conductor feedback supplied with Q20 attempt 2",

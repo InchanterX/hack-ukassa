@@ -1,10 +1,42 @@
-> Historical pre-merge evidence: Q20 confirms T03 was merged at
-> `d61c589b89bbebf5fd227559e17c974475f34105`. The overlay and main
-> references below describe only the earlier check run, not current main. No
+> Q20 confirms T03 was merged at
+> `d61c589b89bbebf5fd227559e17c974475f34105`. No
 > operator live probe or verified bundle has been supplied; T16 remains blocked.
 > Use `scripts/payment-probe/README.md` in current main for operator instructions.
 
 # Local payment boundary checks — not real MCP evidence
+
+## Q20 continuation — attempt 2, 2026-12-04
+
+T03 stays open, `checkout=false`, with no real bundle or reviewed MCP mapping.
+The T16 prerequisite remains open. Local main at
+`4c5678f8368dfd0a86a44df07b01eefb064e863c` contains the T03 merge; its
+`scripts/payment-probe/README.md` matches this checkout. No credentials were
+searched/read, Kubernetes Secret lookup performed or live payment attempted.
+Only owned evidence/documentation changed; no new tests or behavior changes.
+
+Checks used the configured pinned Node 24.11.1 service. The temporary
+`COMPOSE_FILE=<compose.yaml>:<volume-only-override>` changes only the dependency
+volume name to `t03-q20-a2-check-sohiv4-dependencies`, isolating npm installs.
+Validate and component ran sequentially for this task. Other check containers
+were observed on the shared Docker host; this was not a dedicated CPU host.
+No test assertions, timeouts, suite selection or check configuration changed.
+
+| Executed command | Scope / tested revision | Actual outcome |
+| --- | --- | --- |
+| `sh scripts/checks/run.sh validate` with the volume-only override | All workspace builds/types/schema compilation; `393612376447cbf22b13cb873ca760d68de212a9` | PASS, exit 0. |
+| `sh scripts/checks/run.sh component` with the same override | Full configured suite; `e19ce455592ad52f29214fe8af90f0168cfb8673` | PASS, exit 0: 34 files, 846 tests; start 22:02:56 UTC, duration 209.30s. Includes 105 payment evidence tests and 26 provider tests. |
+| Parse status JSON; `git diff --check` | Evidence consistency and whitespace | PASS. |
+
+The earlier failing fixture runtime and executor orders-policy suites passed
+all 23 and 54 tests respectively in this run. A subsequent pass does not
+establish why the previous run failed. Existing provider regressions assert
+checkout is disabled, unverified callbacks produce no financial proof and
+missing evidence causes no payment HTTP calls. Ingestion regressions reject
+incomplete or mismatched provenance/source records. These local contracts do
+not establish live provider guarantees or close T03/T16.
+
+Executable code is identical across both tested revisions and this evidence
+update. Historical overlay results below apply only to their recorded revisions.
 
 ## Q20 continuation: previous check feedback
 

@@ -1,7 +1,8 @@
 # Payment MCP observation and binding status
 
 **T03 OPEN; T16 BLOCKED; R04 BLOCKER.** Updated 2026-12-04 from the attempt-5
-human instruction. The operator channel is specified: `k8s-node1`, MCP
+human instruction and Q20 continuation. The operator channel is specified:
+`k8s-node1`, MCP
 `https://mcp.yookassa.ru`, test shop `1555147`, Bearer MCP token. The agreed
 credential reference is namespace `hack-ukassa`, Secret `ukassa-yookassa`, key
 `mcp-token`, backend env `PAYMENT_MCP_TOKEN`. This supersedes the earlier missing
