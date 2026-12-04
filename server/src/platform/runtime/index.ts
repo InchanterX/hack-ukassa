@@ -70,6 +70,12 @@ export function createRuntimeModule(): ServerModule {
                   }, 1000);
                 }),
               ]);
+            } catch (error) {
+              // The limiter has its own deadline, which can reject before the
+              // outer probe timer. Discard that connection too: otherwise a
+              // stalled command can survive every subsequent readiness check.
+              if (redis.isOpen) redis.destroy();
+              throw error;
             } finally {
               clearTimeout(timer);
             }

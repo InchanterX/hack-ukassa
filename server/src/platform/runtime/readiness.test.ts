@@ -107,3 +107,22 @@ it('bounds a stalled Redis handshake and allows a later fresh connection', async
     await expect(runtime.ready!()).resolves.toBeUndefined();
   } finally { await app.close(); }
 });
+
+it('discards a stalled Redis command connection so readiness can reconnect after timeout', async () => {
+  const { app, runtime } = await setup();
+  try {
+    await app.ready();
+    await runtime.ready!();
+    expect(dependencies.connect).toHaveBeenCalledOnce();
+    vi.useFakeTimers();
+    dependencies.eval.mockImplementationOnce(() => new Promise(() => {}));
+    const failed = expect(runtime.ready!()).rejects.toThrow('Infrastructure unavailable');
+    await vi.advanceTimersByTimeAsync(1001);
+    await failed;
+    expect(dependencies.destroy).toHaveBeenCalledOnce();
+    expect(dependencies.redis!.isOpen).toBe(false);
+    vi.useRealTimers();
+    await expect(runtime.ready!()).resolves.toBeUndefined();
+    expect(dependencies.connect).toHaveBeenCalledTimes(2);
+  } finally { await app.close(); }
+});
