@@ -106,4 +106,15 @@ late A success, durable mutation guards and fenced late responses. These tests
 were added after implementation. No live checkout or rendered browser evidence
 is claimed by this module.
 
-Verification results for attempt 4 are recorded after running the checks below.
+Final attempt-4 checks on application source `3224fee`:
+
+- `npx tsc -p server/tsconfig.json --noEmit` and
+  `npx vitest run server/src/modules/orders --reporter=dot` passed in the check
+  container: 2 files / 74 tests, including the production service flow without
+  direct B version inserts and drift when order lines omit ingredients.
+- `sh scripts/checks/run.sh validate` passed: all workspace typechecks/builds and
+  contract schema compilation.
+- `sh scripts/checks/run.sh component` passed: 32 files / 777 tests.
+
+Only this documentation changed after those checks. External store tools are
+substituted; these results do not establish live checkout or browser rendering.
