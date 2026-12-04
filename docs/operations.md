@@ -20,13 +20,15 @@ sh scripts/checks/render.sh
 ```
 
 The first two stream source into a pinned Node container with a temporary
-workspace and an isolated dependency volume; no host Node or daemon-visible
-workspace bind mount is required. Tests discover co-located module tests through
-the locked Vitest configuration. Concurrent validate/component runs share the
-npm volume: run them sequentially. `render.sh` runs pinned Helm lint, negative
-mode checks, all internal/external DB/Redis combinations, configuration overrides
-and generated drift checks. `packaging` dispatch is reserved for T22 and fails
-explicitly until its independent packaging suite is supplied.
+workspace. The wrapper creates a separate dependency volume for each invocation
+and removes it after its one-off container exits.
+No host Node or daemon-visible workspace bind mount is required. Tests discover
+co-located module tests through the locked Vitest configuration.
+
+`render.sh` runs pinned Helm lint, negative mode checks, all internal/external
+DB/Redis combinations, configuration overrides and generated drift checks.
+`packaging` dispatch is reserved for T22 and fails explicitly until its
+independent packaging suite is supplied.
 
 Compose project/network `ukassa-check` owns disposable volumes. PostgreSQL 17,
 Redis 7.4 and fixture roles have no published ports. The check DB uses trust auth
