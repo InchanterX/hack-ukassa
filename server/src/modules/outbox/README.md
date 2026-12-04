@@ -50,12 +50,15 @@ event ID, payload and hash unchanged on duplicate success. Existing immutable
 events must never be enriched.
 
 That shared persistence fix is outside this task's technical `owned_files`.
-The inherited checkout contains it in `6fe07bd`, but the latest human answer to
-Q18 requires the persistence owner to apply it, or an actual ownership expansion,
-before this task may claim the blocker resolved. No shared persistence edit is
-authorized in this continuation. Root `HANDOFF.md` preserves the exact minimal
-patch and required regression for the Conductor to transfer. Passing checks on
-the inherited checkout do not resolve that ownership issue.
+Attempt 4 removed only the inherited `6fe07bd` patch, as explicitly instructed by
+the human, preserving the accepted persistence code in task base `bf2c0e8`.
+The shared file now has no net diff against that base. The exact proposed patch
+and required regression are preserved in [persistence-handoff.md](persistence-handoff.md)
+and the excluded root `HANDOFF.md`; the patch is **not applied**. Its authorized
+owner must supply the fix, or technical ownership must actually expand before
+this task may edit it. S5 remains blocked on this provider timestamp dependency.
+Historical passing checks below include the removed patch and do not establish
+passing checks for the ownership-clean branch.
 
 The A/B shared-refund regression exercises direct success and pending-to-success
 with supplied or retained provider time, lost reply, retry and deduplication.
