@@ -6,6 +6,18 @@
 
 # Local payment boundary checks — not real MCP evidence
 
+## Q20 continuation: previous check feedback
+
+Conductor feedback supplied with attempt 2 reports a failed component run:
+844/846 tests passed. `dev/fixtures/src/runtime.test.ts` timed out at 5000ms
+in the store-b lost-reply replay-after-restart scenario.
+`server/src/modules/executor/orders-policy.test.ts` failed the assertion that
+at least one concurrent first-order identity allocation fulfilled. These are
+outside this assignment's owned paths. The cause is not established; neither
+failure is dismissed as a flake or attributed to the payment provider.
+The provider's 26 tests passed in that feedback, which does not make the full
+suite green. The older passes below apply only to their recorded revisions.
+
 ## Attempt 5 operator-channel continuation, 2026-12-04
 
 Tested task revision: `2bbc975bac143d2b7820221ae468a4d169860097`.

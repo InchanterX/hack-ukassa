@@ -77,7 +77,20 @@
     "environment": "pinned Node24.11.1 check image; dedicated t03-a5 dependency volume; details distinguish task and main overlay",
     "details": "docs/evidence/payment/local-checks.md",
     "testedRevision": "2bbc975bac143d2b7820221ae468a4d169860097",
-    "recordedAt": "2026-12-04"
+    "recordedAt": "2026-12-04",
+    "historicalNote": "Historical attempt-5 checks at testedRevision only; not the Q20 continuation or current main. See q20PreviousCheckFeedback and local-checks.md."
+  },
+  "q20PreviousCheckFeedback": {
+    "source": "Conductor feedback supplied with Q20 attempt 2",
+    "component": "fail",
+    "passedTests": 844,
+    "failedTests": 2,
+    "failures": [
+      "dev/fixtures/src/runtime.test.ts: store-b lost-reply replay after restart exceeded 5000ms",
+      "server/src/modules/executor/orders-policy.test.ts: concurrent first-order identity allocation had no fulfilled outcome"
+    ],
+    "cause": "not_established",
+    "paymentProviderTests": "26 passed in supplied feedback; this does not establish a full-suite pass or live MCP evidence"
   },
   "accessDiscovery": {
     "scope": "current authoring continuation; operator execution is external",
