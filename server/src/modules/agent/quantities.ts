@@ -12,6 +12,8 @@ export const counts: Record<string, number> = {
 };
 const words = (value: string) => value.match(/[\p{L}]+|\d+/gu) ?? [];
 export function count(text: string): number | undefined {
+  // Tokenization must not turn a signed/fractional amount into a positive integer.
+  if (/(?<![\p{L}\d])[-−+]\s*\d|\d[.,]\d/u.test(text)) return;
   const values = words(text).map(word => counts[word] ?? (/^\d+$/.test(word) ? Number(word) : undefined)).filter((v): v is number => v !== undefined);
   return values.length === 1 ? values[0] : undefined;
 }

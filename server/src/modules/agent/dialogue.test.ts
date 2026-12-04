@@ -311,6 +311,8 @@ describe('shopping dialogue against PostgreSQL 17; substituted model/store HTTP,
     ['На троих по два супа каждому, самовывоз', 'супа', 2],
     ['На троих всего два супа, самовывоз', 'два супа', 6],
     ['На четверых по три супа, самовывоз', 'супа', 4],
+    ['На троих по -2 супа, самовывоз', 'супа', 6],
+    ['На 100 человек по 20 супов, самовывоз', 'супов', 1000],
   ])('rejects a model quantity inconsistent with the full request before all store effects: %s (%s → %s)', async (text, source, quantity) => {
     await setup();
     responder = body => body.messages.at(-1).role === 'tool' ? completion() : call({ items: [{ query: 'суп', source, quantity }] });
@@ -321,6 +323,7 @@ describe('shopping dialogue against PostgreSQL 17; substituted model/store HTTP,
   it.each([
     ['По два овощных супа без лука, самовывоз, до 3000 ₽', 'people_required', 'троих', 'по два овощных супа', 6],
     ['На двоих или троих по два овощных супа без лука, самовывоз, до 3000 ₽', 'people_required', '3 человека', 'по два овощных супа', 6],
+    ['На несколько человек по два овощных супа без лука, самовывоз, до 3000 ₽', 'people_required', 'на трех', 'по два овощных супа', 6],
     ['На троих по два или три овощных супа без лука, самовывоз, до 3000 ₽', 'quantity_required', 'два', 'по 2 овощных супа', 6],
     ['На троих два овощных супа без лука, самовывоз, до 3000 ₽', 'quantity_scope_required', 'всего 2', 'всего 2 овощных супа', 2],
     ['На троих всего по два овощных супа без лука, самовывоз, до 3000 ₽', 'quantity_scope_required', 'по 2', 'по 2 овощных супа', 6],
@@ -338,12 +341,40 @@ describe('shopping dialogue against PostgreSQL 17; substituted model/store HTTP,
     const first = await state();
     expect(first.conversation.messages.at(-1).text).toMatch(/Уточните|уточните/);
     expect((await rows('messages')).find(row => row.role === 'assistant').content.pending.text).toBe(text);
+    expect((await chat('Купи')).json()).toMatchObject({ status: 'stopped', reason });
+    expect(journal).toEqual([]); await state();
     const key = randomUUID(), result = (await chat(answer, key)).json();
     expect(result).toMatchObject({ status: 'completed' });
     expect((await state()).orders[0].snapshot).toMatchObject({ lines: [{ product_id: 'soup', quantity }], fulfillment: { method: 'pickup' }, total: money(String(40000 * quantity)) });
     expect((await rows('orders_cart_bindings'))[0].policy).toMatchObject({ budget: money('300000'), excluded_ingredients: ['лука', 'лук', 'onion'], fulfillment: { method: 'pickup' } });
     const before = [...journal]; expect((await chat(answer, key)).json()).toEqual(result); expect(journal).toEqual(before);
     expect(effects).toBe(1); expect(await rows('consents')).toEqual([]); expect(await rows('payment_attempts')).toEqual([]);
+  });
+  it('resolves one item scope without changing the other per-person item or positive composition', async () => {
+    await setup();
+    catalogue.push({ product_id: 'drink', name: 'Напиток', ingredients: ['вода'], price: money('10000'), availability: 'available', url: 'https://store.invalid/drink' });
+    const text = 'На троих два овощных супа с морковью без лука и по одному напитку каждому, самовывоз, до 3000 ₽';
+    responder = body => {
+      if (body.messages.at(-1).role === 'tool') return completion();
+      const current = body.messages.filter((m: any) => m.role === 'user').at(-1).content;
+      return call({ items: [{ query: 'суп', source: current.includes('всего 2') ? 'всего 2 овощных супа' : 'два овощных супа', quantity: 2 },
+        { query: 'напит', source: 'по одному напитку каждому', quantity: 3 }] });
+    };
+    expect((await chat(text)).json()).toMatchObject({ status: 'stopped', reason: 'quantity_scope_required' });
+    expect(journal).toEqual([]); await state();
+    expect((await chat('всего 2')).json()).toMatchObject({ status: 'completed' });
+    expect((await state()).orders[0].snapshot).toMatchObject({ lines: [{ product_id: 'soup', quantity: 2 }, { product_id: 'drink', quantity: 3 }], fulfillment: { method: 'pickup' }, total: money('110000') });
+    expect(modelBodies.filter(body => body.messages.at(-1).role === 'user').at(-1).messages.at(-1).content).toContain('всего 2 овощных супа с морковью без лука и по одному напитку каждому');
+    expect(effects).toBe(1); expect(await rows('consents')).toEqual([]); expect(await rows('payment_attempts')).toEqual([]);
+  });
+  it('validates every per-person item quantity before effects even when only the last proposal item is wrong', async () => {
+    await setup();
+    responder = body => body.messages.at(-1).role === 'tool' ? completion() : call({ items: [
+      { query: 'суп', source: 'по два супа', quantity: 6 }, { query: 'морс', source: 'по одному морсу каждому', quantity: 1 },
+    ] });
+    expect((await chat('На троих по два супа и по одному морсу каждому, самовывоз')).json()).toMatchObject({ status: 'stopped', reason: 'quantity_required' });
+    expect(journal).toEqual([]); expect(effects).toBe(0); expect((await state()).cart.items).toEqual([]);
+    expect(await rows('order_versions')).toEqual([]); expect(await rows('payment_attempts')).toEqual([]);
   });
   it('cannot prepare an incomplete model basket that omits an uncounted product', async () => {
     await setup();

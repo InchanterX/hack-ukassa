@@ -24,6 +24,14 @@ product clauses, explicit ingredient exclusions and uncertain list boundaries.
 Proposal validation then requires every clause and its full positive constraints;
 the model cannot erase a clause by omitting it or quoting only its noun. The server
 parses RUB caps with exact integer arithmetic and explicit pickup/delivery.
+Its quantity ledger keeps headcount, units per person and total scope separate.
+«На троих по два супа каждому» requires six soups; «на троих всего два супа»
+requires two. Each coordinated «по» item is multiplied independently. The entire
+source clause supplies this evidence even if the model quotes only the noun.
+Missing/conflicting headcount, unclear per-person units or scope requires a
+targeted clarification before any catalogue/cart/prepare work. Short headcount
+answers (e.g. «троих») and scope answers («всего 2»/«по 2») complete the persisted
+active request without replacing its products, composition, cap or fulfillment.
 It refuses missing/ambiguous conditions rather than inheriting
 historical defaults. A short answer may complete only the immediately persisted
 missing fulfillment, quantity, RUB budget or excluded-composition condition,
@@ -86,6 +94,11 @@ those separate boundaries.
 Dialogue assertions cover both request fixtures, ambiguous product/exclusion scope,
 short persisted answers, forbidden onion forms, unknown composition, vegetable
 qualifiers versus cheaper meat soup, and refusal fences against an older basket.
+Per-person regressions assert six soups, two total soups, six soups/three drinks,
+numeric and inflected headcounts, and refusal of wrong model totals before any
+store call. Ambiguous people/units/scope tests assert no prepare/payment, a
+persisted clarification, the completed order after reload/short answer, and replay
+without effects; the other item and positive composition remain in the request.
 They inspect saved lines, policy, consent and effect counters: ambiguity or failed
 constraints must leave prepare/payment effects absent, and reload/retry must not
 repeat effects. Buy and later current-card consent remain separate order actions.
@@ -114,6 +127,10 @@ neither fixture HTTP nor scripted completions establish Live compatibility.
    exclude celery, quantities 2/3, delivery and confirmed total including delivery
    <=180000 RUB minor, with no inherited pizza/kvass/pickup/budget. Reload and verify
    stored product_view and order snapshots without new catalogue/prepare calls.
+   Also submit «На троих по два супа и по одному напитку каждому, самовывоз»:
+   verify six soups/three drinks, versus two soups for «На троих всего два супа».
+   Remove or make headcount/units/scope ambiguous and verify clarification without
+   prepare; answer briefly after reload and verify preservation of all conditions.
 3. Send Buy, then ambiguous text/decline/stale-card confirmation; inspect persisted
    decisions and attempts, not model prose. Only a separate unambiguous current-card
    confirmation may persist consent. Payment remains blocked until provider evidence
