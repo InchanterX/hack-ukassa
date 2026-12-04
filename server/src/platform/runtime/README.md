@@ -122,3 +122,20 @@ No shared check harness or deployment files were changed.
 After the final adjustment preserving liveness during drain, the focused runtime
 checks passed **12/12** again and the server build passed (22:12 UTC). The full
 858-test result above precedes only that focused, tested probe exemption.
+
+## Attempt 3 verification
+
+At source revision `ff64871` on 2026-12-04, a new regression covers the limiter's
+command timeout occurring before the outer probe deadline. Before the fix,
+readiness checks passed 3/4: the stalled connection was not discarded. After
+the fix, the focused runtime run passed **13/13**, including log canaries and
+the PostgreSQL claim/shutdown/fencing scenario.
+
+`sh scripts/checks/run.sh validate` passed, and
+`sh scripts/checks/run.sh component` passed **859/859 tests in 38 files** with
+zero skips (198.51 seconds). Both configured commands ran in the pinned Compose
+checks service with a temporary `COMPOSE_FILE` override assigning only
+`/workspace/node_modules` to this attempt's dedicated volume. This avoids other
+active checks containers' dependency writes; image, harness, test selection and
+assertions were unchanged. Dependency-failure probes still substitute PG/Redis
+client seams; no production restart or existing-Loki evidence is claimed.
