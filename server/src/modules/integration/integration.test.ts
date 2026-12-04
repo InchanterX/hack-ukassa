@@ -202,12 +202,17 @@ describe('integration lifecycle: real PostgreSQL transactions and synthetic mode
   });
 
   it('suspends source-affected operations and transitive dependencies while search remains executable', async () => {
+    f.event();
+    f.plan.capabilities.deliver_event.depends_on = ['prepare_order'];
+    f.context.dependencies = { ...f.context.dependencies, deliver_event: ['prepare_order'] };
+    snapshotNow();
     const active = await generated(); await service.activate(tuple(active)); const stale = await generated();
     f.api.paths['/products/{id}'].get.responses['200'].content['application/json'].schema = { type: 'object', additionalProperties: false, properties: { changed: { type: 'string' } }, required: ['changed'] };
     f.refresh(); snapshotNow(); await service.refresh();
     const report = await service.report(active.version_id);
     expect(report.capabilities.find(c => c.name === 'get_product')?.status).toBe('suspended');
     expect(report.capabilities.find(c => c.name === 'prepare_order')?.status).toBe('suspended');
+    expect(report.capabilities.find(c => c.name === 'deliver_event')?.status).toBe('suspended');
     expect(report.capabilities.find(c => c.name === 'search_products')?.status).toBe('healthy');
     await expect(service.activate(tuple(stale))).rejects.toMatchObject({ statusCode: 409 });
     const result = await service.execute(undefined, 'search_products', { query: 'anything', limit: 1 }, { kind: 'owner', storeId: 'store', principalId: guest.identity.principalId });
@@ -245,6 +250,21 @@ describe('integration lifecycle: real PostgreSQL transactions and synthetic mode
     const b = await generated(); await service.activate(tuple(b));
     expect((await pool.query("SELECT integration_version_id FROM order_versions WHERE id='old'")).rows[0].integration_version_id).toBe(a.version_id);
     expect((await service.report(a.version_id)).state).toBe('candidate');
+  });
+
+  it('suspends a malformed checkout response through the production executor while search/detail remain callable', async () => {
+    const active = await generated(); await service.activate(tuple(active));
+    const owner = { kind: 'owner' as const, storeId: 'store', principalId: guest.identity.principalId };
+    await new PostgresPersistence(pool).createOrder(owner, 'checkout-drift');
+    // The test HTTP seam returns ProductOutput at /estimate, incompatible with its documented estimate schema.
+    await expect(service.execute(undefined, 'prepare_order', { local_order_id: 'checkout-drift', operation_key: 'checkout-drift-key',
+      items: [{ product_id: 'p', quantity: 1 }], fulfillment: { method: 'pickup' }, requested_ttl_seconds: 7200 }, owner)).rejects.toMatchObject({ code: 'upstream_invalid' });
+    expect((await service.report(active.version_id)).capabilities.find(c => c.name === 'prepare_order')?.status).toBe('suspended');
+    expect((await pool.query("SELECT status FROM operation_intents WHERE logical_order_id='checkout-drift'")).rows).toEqual([{ status: 'unknown' }]);
+    expect((await pool.query('SELECT id FROM order_versions')).rows).toEqual([]);
+    expect(await service.execute(undefined, 'search_products', { query: 'anything', limit: 1 }, owner)).toMatchObject({ products: [] });
+    expect(await service.execute(undefined, 'get_product', { product_id: 'p' }, owner)).toMatchObject({ product: { product_id: 'p' } });
+    expect(httpRequests).toEqual(['/estimate', '/catalogue', '/products/p']);
   });
 
   it('treats unrelated added routes as unaffected and local referenced-schema changes as affected', () => {
