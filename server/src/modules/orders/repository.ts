@@ -9,7 +9,7 @@ import type { LogicalOrder, OwnerContext } from '../../platform/persistence/port
 import { requireRevision, transaction, withLogicalOrder } from '../../platform/persistence/transaction.js';
 import type { SessionRepository } from '../sessions/repository.js';
 import type { Identity } from '../../platform/security/primitives.js';
-import { OrdersError, itemKey, requestPolicy, type RequestPolicy } from './policy.js';
+import { OrdersError, itemKey, requestPolicy, verifySnapshot, type RequestPolicy } from './policy.js';
 
 type Cart = components['schemas']['Cart'];
 export type CartSelection = { selected_snapshot_id: string; quantity: number };
@@ -51,7 +51,7 @@ export class OrdersRepository {
         FOREIGN KEY(order_id,result_version_id) REFERENCES order_versions(logical_order_id,id));
         CREATE TABLE IF NOT EXISTS orders_purchase_requests (
         store_id text NOT NULL, principal_id text NOT NULL, operation_key text NOT NULL, cart_id text NOT NULL,
-        logical_order_id text NOT NULL REFERENCES logical_orders(id), PRIMARY KEY(store_id,principal_id,operation_key));
+        logical_order_id text NOT NULL REFERENCES logical_orders(id), cart_revision bigint NOT NULL, PRIMARY KEY(store_id,principal_id,operation_key));
         CREATE OR REPLACE FUNCTION orders_guard_begin() RETURNS trigger LANGUAGE plpgsql AS $$
         DECLARE proof orders_version_proofs; decision text;
         BEGIN
@@ -94,6 +94,7 @@ export class OrdersRepository {
     return cart;
   }
   private async binding(owner: Identity, cartId: string) {
+    await this.sessions.assertOwned(owner, 'cart', cartId);
     const row = (await this.pool.query<{ logical_order_id: string; policy: RequestPolicy }>(`SELECT b.* FROM orders_cart_bindings b
       JOIN carts c ON c.id=b.cart_id WHERE c.id=$1 AND c.store_id=$2 AND c.principal_id=$3`, [cartId, owner.storeId, owner.principalId])).rows[0];
     if (!row) throw new OrdersError('request_incomplete');
@@ -103,12 +104,12 @@ export class OrdersRepository {
    * can never allocate another purchase to evade an existing payment barrier.
    */
   async startPurchase(owner: Identity, cartId: string, revision: number, intent: { kind: 'new_purchase'; operation_key: string }): Promise<string> {
-    if (intent?.kind !== 'new_purchase' || !intent.operation_key) conflict();
+    if (intent?.kind !== 'new_purchase' || typeof intent.operation_key !== 'string' || !intent.operation_key || !Number.isSafeInteger(revision) || revision < 0) conflict();
     return transaction(this.pool, async client => {
       await this.sessions.liveGuest(client, owner);
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [JSON.stringify(['orders-owner', owner.storeId, owner.principalId])]);
       const previous = (await client.query('SELECT * FROM orders_purchase_requests WHERE store_id=$1 AND principal_id=$2 AND operation_key=$3', [owner.storeId, owner.principalId, intent.operation_key])).rows[0];
-      if (previous) { if (previous.cart_id !== cartId) throw new DomainError('idempotency_conflict'); return previous.logical_order_id as string; }
+      if (previous) { if (previous.cart_id !== cartId || previous.cart_revision !== String(revision)) throw new DomainError('idempotency_conflict'); return previous.logical_order_id as string; }
       const bound = (await client.query('SELECT logical_order_id FROM orders_cart_bindings WHERE cart_id=$1', [cartId])).rows[0];
       if (bound) {
         const original = (await client.query('SELECT id FROM logical_orders WHERE id=$1 AND store_id=$2 AND principal_id=$3 FOR UPDATE', [bound.logical_order_id, owner.storeId, owner.principalId])).rows[0];
@@ -122,7 +123,7 @@ export class OrdersRepository {
       await client.query('DELETE FROM orders_cart_bindings WHERE cart_id=$1', [cart.id]);
       await client.query('INSERT INTO orders_cart_bindings(cart_id,logical_order_id,policy) VALUES ($1,$2,$3)', [cart.id, id, '{}']);
       await client.query('UPDATE carts SET items=\'[]\',fulfillment=NULL,revision=revision+1 WHERE id=$1', [cart.id]);
-      await client.query('INSERT INTO orders_purchase_requests VALUES ($1,$2,$3,$4,$5)', [owner.storeId, owner.principalId, intent.operation_key, cart.id, id]);
+      await client.query('INSERT INTO orders_purchase_requests VALUES ($1,$2,$3,$4,$5,$6)', [owner.storeId, owner.principalId, intent.operation_key, cart.id, id, revision]);
       return id;
     });
   }
@@ -205,6 +206,12 @@ export class OrdersRepository {
     if (prior) {
       await this.sessions.liveGuest(this.pool, owner);
       if (prior.request_fingerprint !== requestFingerprint) throw new DomainError('idempotency_conflict');
+      if (!prior.result_version_id) await withLogicalOrder(this.pool, ownerContext(owner), prior.order_id, async (client, order) => {
+        await this.noBarrier(client, order.id);
+        await this.cart(client, owner, prior.cart_id, prior.cart_revision);
+        const binding = (await client.query('SELECT logical_order_id FROM orders_cart_bindings WHERE cart_id=$1', [prior.cart_id])).rows[0];
+        if (binding?.logical_order_id !== order.id) stale();
+      });
       return prior;
     }
     const bound = await this.binding(owner, cartId);
@@ -222,7 +229,7 @@ export class OrdersRepository {
       if (fingerprint(fulfillment) !== fingerprint(policy.fulfillment)) throw new OrdersError('fulfillment_changed');
       if (!cart.items.length || policy.items.some(item => !cart.items.some(i => itemKey(i) === itemKey(item) && i.quantity === item.quantity))) throw new OrdersError('items_changed');
       await this.active(client, owner);
-      const input: PrepareInput = { local_order_id: order.id, operation_key: operationKey, items: policy.items, fulfillment, requested_ttl_seconds: ttl };
+      const input: PrepareInput = { local_order_id: order.id, operation_key: operationKey, items: policy.items as PrepareInput['items'], fulfillment, requested_ttl_seconds: ttl };
       return (await client.query<Preparation>(`INSERT INTO orders_preparations(store_id,principal_id,operation_key,order_id,cart_id,cart_revision,input,policy,request_fingerprint)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`, [owner.storeId, owner.principalId, operationKey, order.id, cart.id, cart.revision, JSON.stringify(input), JSON.stringify(policy), requestFingerprint])).rows[0];
     });
@@ -231,6 +238,7 @@ export class OrdersRepository {
    * SQL races against cart edits/current switches are rejected after external I/O.
    */
   async prepared(owner: Identity, prep: Preparation, snapshot: PrepareOutput, products: Product[]): Promise<void> {
+    verifySnapshot(requestPolicy(prep.policy), snapshot, products, Date.now());
     await withLogicalOrder(this.pool, ownerContext(owner), prep.order_id, async (client, order) => {
       await this.sessions.liveGuest(client, owner);
       if (order.current_version_id !== snapshot.version_id || snapshot.logical_order_id !== order.id || snapshot.local_order_id !== order.id) stale();
@@ -247,7 +255,10 @@ export class OrdersRepository {
   }
   async block(owner: Identity, saved: SavedOrder, reason: string): Promise<void> {
     await withLogicalOrder(this.pool, ownerContext(owner), saved.order.id, async (client, order) => {
+      await this.sessions.liveGuest(client, owner);
       if (order.current_version_id !== saved.snapshot.version_id || order.revision !== saved.order.revision) return;
+      await client.query("UPDATE logical_orders SET revision=revision+1,status=CASE WHEN paid_version_id IS NULL THEN 'awaiting_confirmation'::order_state ELSE status END WHERE id=$1", [order.id]);
+      await client.query("UPDATE reservations SET status='expired' WHERE logical_order_id=$1 AND order_version_id=$2 AND status='active' AND expires_at<=clock_timestamp()", [order.id, saved.snapshot.version_id]);
       await client.query('UPDATE orders_version_proofs SET checkout_block=$3 WHERE logical_order_id=$1 AND version_id=$2', [order.id, saved.snapshot.version_id, reason]);
     });
   }

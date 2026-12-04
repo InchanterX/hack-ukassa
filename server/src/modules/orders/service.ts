@@ -141,13 +141,13 @@ export class OrdersService {
   }
   async project(owner: Identity, orders: Order[]): Promise<Order[]> {
     await this.security.repository.liveGuest(this.repository.pool, owner);
-    const guards = (await this.repository.pool.query<{ id: string; version_id: string; checkout_block: string | null; decision: 'confirm' | 'decline' | null }>(`SELECT o.id,o.current_version_id AS version_id,p.checkout_block,
+    const guards = (await this.repository.pool.query<{ id: string; version_id: string; checkout_block: string | null; has_proof: boolean; decision: 'confirm' | 'decline' | null }>(`SELECT o.id,o.current_version_id AS version_id,p.checkout_block,p.version_id IS NOT NULL AS has_proof,
       (SELECT d.decision FROM orders_decisions d WHERE d.logical_order_id=o.id AND d.version_id=o.current_version_id ORDER BY sequence DESC LIMIT 1) AS decision
       FROM logical_orders o LEFT JOIN orders_version_proofs p ON (p.logical_order_id,p.version_id)=(o.id,o.current_version_id)
       WHERE o.store_id=$1 AND o.principal_id=$2`, [owner.storeId, owner.principalId])).rows;
     return orders.map(order => {
       const guard = guards.find(g => g.id === order.id && g.version_id === order.version_id);
-      return { ...order, consent: guard?.decision === 'decline' ? 'declined' : guard?.checkout_block ? 'none' : order.consent };
+      return { ...order, consent: guard?.decision === 'decline' ? 'declined' : guard?.has_proof && !guard.checkout_block && guard.decision === 'confirm' ? 'confirmed' : 'none' };
     });
   }
   async view(owner: Identity, orderId: string): Promise<Order> {
