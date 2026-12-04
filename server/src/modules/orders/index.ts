@@ -12,7 +12,7 @@ export { OrdersService } from './service.js';
 export { OrdersRepository } from './repository.js';
 export { consentAction, requestPolicy, OrdersError } from './policy.js';
 export type { RequestPolicy } from './policy.js';
-export type { CartSelection, SavedOrder } from './repository.js';
+export type { CartSelection, SavedOrder, UnpreparedVersion } from './repository.js';
 declare module 'fastify' { interface FastifyInstance { orders: OrdersService } }
 const id = { type: 'string', minLength: 1, maxLength: 200 };
 const fulfillment = { type: 'object', additionalProperties: false, required: ['method'], properties: { method: id, details: { type: 'object', additionalProperties: { type: 'string' } } } };
@@ -76,12 +76,18 @@ export function createOrdersModule(options: OrdersModuleOptions = {}): ServerMod
       const input = request.body as { version_id: string; decision: 'confirm' | 'decline' };
       return orders.consent(security.guest(request), (request.params as { order_id: string }).order_id, input.version_id, input.decision, tools(request).bind());
     }));
+    // Override an existing executor GET before it emits a historical idle card.
+    app.addHook('preValidation', safely(async (request, reply) => {
+      if (request.method !== 'GET' || request.routeOptions.url !== '/api/orders/:order_id') return;
+      request.securityIdentity = await security.repository.authenticate('guest', readCookie(request, GUEST_COOKIE));
+      return reply.send(await orders.view(security.guest(request), (request.params as { order_id: string }).order_id));
+    }));
     // Reload and existing executor read routes also expose durable decline/block
     // state, while retaining the shared projection's separate current/paid data.
     app.addHook('preSerialization', async (request, _reply, payload) => {
       const route = request.routeOptions.url;
       if (request.method !== 'GET' || !['/api/session/state', '/api/orders/:order_id'].includes(route ?? '') || !payload || typeof payload !== 'object') return payload;
-      if (route === '/api/session/state' && 'orders' in payload && Array.isArray(payload.orders)) return { ...payload, orders: await orders.project(security.guest(request), payload.orders) };
+      if (route === '/api/session/state' && 'orders' in payload && Array.isArray(payload.orders)) return orders.projectState(security.guest(request), payload as any);
       if (route === '/api/orders/:order_id' && 'snapshot' in payload) return (await orders.project(security.guest(request), [payload as any]))[0];
       return payload;
     });

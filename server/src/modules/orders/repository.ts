@@ -15,9 +15,12 @@ type Cart = components['schemas']['Cart'];
 export type CartSelection = { selected_snapshot_id: string; quantity: number };
 export const ownerContext = (owner: Identity): OwnerContext => ({ kind: 'owner', storeId: owner.storeId, principalId: owner.principalId });
 export interface VersionProof { policy: RequestPolicy; products: Product[]; checkout_block: string | null; consent_verified: boolean; cart_id: string | null; cart_revision: string | null }
-/** Content consent never grants a reserve or clears the financial checkout guard. */
-export const canConsent = (proof?: Pick<VersionProof, 'checkout_block' | 'consent_verified'>): boolean => !!proof
-  && (!proof.checkout_block || (proof.checkout_block === 'reprepare_required' && proof.consent_verified));
+export const canConsent = (proof?: Pick<VersionProof, 'checkout_block'>): boolean => !!proof && !proof.checkout_block;
+/** An immutable edited request, NOT a PrepareOutput or evidence of a reserve. */
+export interface UnpreparedVersion {
+  logical_order_id: string; version_id: string; previous_version_id: string | null;
+  cart_id: string; cart_revision: string; policy: RequestPolicy; preparation_required: true;
+}
 export interface SavedOrder { order: LogicalOrder; snapshot: PrepareOutput; fingerprint: string; proof?: VersionProof; decision?: 'confirm' | 'decline' }
 export interface Preparation { order_id: string; cart_id: string; cart_revision: string; input: PrepareInput; policy: RequestPolicy; request_fingerprint: string; result_version_id: string | null }
 const conflict = (): never => { throw new DomainError('state_conflict'); };
@@ -42,6 +45,13 @@ export class OrdersRepository {
         cart_id text REFERENCES carts(id) ON DELETE SET NULL, cart_revision bigint, checkout_block text,
         FOREIGN KEY (logical_order_id,version_id) REFERENCES order_versions(logical_order_id,id));
         ALTER TABLE orders_version_proofs ADD COLUMN IF NOT EXISTS consent_verified boolean NOT NULL DEFAULT false;
+        CREATE TABLE IF NOT EXISTS orders_cart_drafts (
+        version_id text PRIMARY KEY, logical_order_id text NOT NULL REFERENCES logical_orders(id),
+        previous_version_id text, cart_id text NOT NULL, cart_revision bigint NOT NULL,
+        policy jsonb NOT NULL, UNIQUE(cart_id,cart_revision),
+        FOREIGN KEY(logical_order_id,previous_version_id) REFERENCES order_versions(logical_order_id,id));
+        DROP TRIGGER IF EXISTS orders_immutable_draft ON orders_cart_drafts;
+        CREATE TRIGGER orders_immutable_draft BEFORE UPDATE OR DELETE ON orders_cart_drafts FOR EACH ROW EXECUTE FUNCTION immutable_record();
         CREATE TABLE IF NOT EXISTS orders_decisions (
         sequence bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, logical_order_id text NOT NULL, version_id text NOT NULL,
         decision text NOT NULL CHECK(decision IN ('confirm','decline')), decided_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -60,7 +70,12 @@ export class OrdersRepository {
         DECLARE proof orders_version_proofs; decision text;
         BEGIN
           SELECT * INTO proof FROM orders_version_proofs WHERE logical_order_id=NEW.logical_order_id AND version_id=NEW.order_version_id;
-          IF NOT FOUND OR proof.checkout_block IS NOT NULL THEN RAISE EXCEPTION 'checkout requires preparation' USING ERRCODE='23514'; END IF;
+          IF EXISTS (SELECT 1 FROM orders_cart_drafts d JOIN carts c ON (c.id,c.revision)=(d.cart_id,d.cart_revision)
+            JOIN orders_cart_bindings b ON (b.cart_id,b.logical_order_id)=(d.cart_id,d.logical_order_id)
+            WHERE d.logical_order_id=NEW.logical_order_id AND d.previous_version_id=NEW.order_version_id) THEN
+            RAISE EXCEPTION 'checkout requires preparation' USING ERRCODE='23514';
+          END IF;
+          IF proof.version_id IS NULL OR proof.checkout_block IS NOT NULL THEN RAISE EXCEPTION 'checkout requires preparation' USING ERRCODE='23514'; END IF;
           SELECT d.decision INTO decision FROM orders_decisions d WHERE d.logical_order_id=NEW.logical_order_id AND d.version_id=NEW.order_version_id ORDER BY sequence DESC LIMIT 1;
           IF decision IS DISTINCT FROM 'confirm' THEN RAISE EXCEPTION 'checkout requires consent' USING ERRCODE='23514'; END IF;
           IF proof.cart_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM carts WHERE id=proof.cart_id AND revision=proof.cart_revision) THEN
@@ -162,8 +177,7 @@ export class OrdersRepository {
           selected_snapshot_id: selection.selected_snapshot_id, name: product.name, quantity: selection.quantity, unit_price: product.price });
       }
       if (new Set(items.map(itemKey)).size !== items.length || policy.items.some(item => !items.some(i => itemKey(i) === itemKey(item) && i.quantity === item.quantity))) throw new OrdersError('items_changed');
-      if (order.current_version_id) await this.draft(client, order, cart.id, (BigInt(cart.revision) + 1n).toString(), policy);
-      else await client.query('UPDATE logical_orders SET revision=revision+1 WHERE id=$1', [order.id]);
+      await this.draft(client, order, cart.id, (BigInt(cart.revision) + 1n).toString(), policy);
       await client.query(`INSERT INTO orders_cart_bindings(cart_id,logical_order_id,policy) VALUES ($1,$2,$3)
         ON CONFLICT(cart_id) DO UPDATE SET policy=EXCLUDED.policy`, [cart.id, order.id, JSON.stringify(policy)]);
       const updated = (await client.query('UPDATE carts SET items=$2,fulfillment=$3,revision=revision+1 WHERE id=$1 RETURNING revision', [cart.id, JSON.stringify(items), JSON.stringify(policy.fulfillment)])).rows[0];
@@ -171,19 +185,33 @@ export class OrdersRepository {
     });
   }
   private async draft(client: PoolClient, order: LogicalOrder, cartId: string, revision: string, policy: RequestPolicy) {
-    // Carry forward the LAST STORE-CONFIRMED snapshot, never fabricate a new total
-    // from display cart prices. It is explicitly blocked until a fresh prepare.
-    const id = randomUUID();
-    await client.query(`INSERT INTO order_versions(id,logical_order_id,store_id,external_order_id,integration_version_id,lines,fulfillment,total_minor,currency,
-      charges,store_version,reservation_id,reservation_expires_at,fingerprint,prepared_at)
-      SELECT $3,logical_order_id,store_id,external_order_id,integration_version_id,lines,fulfillment,total_minor,currency,
-      charges,store_version,reservation_id,reservation_expires_at,fingerprint,prepared_at FROM order_versions WHERE logical_order_id=$1 AND id=$2`, [order.id, order.current_version_id, id]);
-    await client.query(`INSERT INTO reservations(logical_order_id,order_version_id,reservation_id,status,expires_at)
-      SELECT logical_order_id,$3,reservation_id,status,expires_at FROM reservations WHERE logical_order_id=$1 AND order_version_id=$2`, [order.id, order.current_version_id, id]);
-    await client.query(`INSERT INTO orders_version_proofs(logical_order_id,version_id,policy,products,cart_id,cart_revision,checkout_block)
-      VALUES ($1,$2,$3,COALESCE((SELECT products FROM orders_version_proofs WHERE logical_order_id=$1 AND version_id=$6),'[]'::jsonb),$4,$5,'reprepare_required')`,
-    [order.id, id, JSON.stringify(policy), cartId, revision, order.current_version_id]);
-    await client.query(`UPDATE logical_orders SET current_version_id=$2,revision=revision+1 WHERE id=$1`, [order.id, id]);
+    // B is only a request. A remains the last prepared immutable version; do not
+    // clone its lines, Money, fulfillment, proof or reservation under a new ID.
+    await client.query(`INSERT INTO orders_cart_drafts(version_id,logical_order_id,previous_version_id,cart_id,cart_revision,policy)
+      VALUES ($1,$2,$3,$4,$5,$6)`, [randomUUID(), order.id, order.current_version_id, cartId, revision, JSON.stringify(policy)]);
+    // Preserve awaiting_payment/paid states and all children of attempt A.
+    await client.query('UPDATE logical_orders SET revision=revision+1 WHERE id=$1', [order.id]);
+  }
+  async pendingLocked(client: PoolClient, order: LogicalOrder): Promise<UnpreparedVersion | undefined> {
+    const row = (await client.query<Omit<UnpreparedVersion, 'preparation_required'>>(`SELECT d.logical_order_id,d.version_id,d.previous_version_id,d.cart_id,d.cart_revision,d.policy FROM orders_cart_drafts d
+      JOIN carts c ON (c.id,c.revision)=(d.cart_id,d.cart_revision)
+      JOIN orders_cart_bindings b ON (b.cart_id,b.logical_order_id)=(d.cart_id,d.logical_order_id)
+      WHERE d.logical_order_id=$1 AND d.previous_version_id IS NOT DISTINCT FROM $2::text`, [order.id, order.current_version_id])).rows[0];
+    return row ? { ...row, preparation_required: true } : undefined;
+  }
+  async pendingVersion(owner: Identity, orderId: string): Promise<UnpreparedVersion | undefined> {
+    return withLogicalOrder(this.pool, ownerContext(owner), orderId, async (client, order) => {
+      await this.sessions.liveGuest(client, owner);
+      return this.pendingLocked(client, order);
+    });
+  }
+  async hasPending(owner: Identity): Promise<boolean> {
+    return !!(await this.pool.query(`SELECT 1 FROM orders_cart_drafts d
+      JOIN logical_orders o ON o.id=d.logical_order_id
+      JOIN carts c ON (c.id,c.revision)=(d.cart_id,d.cart_revision)
+      JOIN orders_cart_bindings b ON (b.cart_id,b.logical_order_id)=(d.cart_id,d.logical_order_id)
+      WHERE o.store_id=$1 AND o.principal_id=$2 AND d.previous_version_id IS NOT DISTINCT FROM o.current_version_id LIMIT 1`,
+    [owner.storeId, owner.principalId])).rowCount;
   }
   async read(owner: Identity, orderId: string): Promise<SavedOrder> {
     return withLogicalOrder(this.pool, ownerContext(owner), orderId, async (client, order) => {
@@ -266,34 +294,14 @@ export class OrdersRepository {
       await client.query('UPDATE orders_version_proofs SET checkout_block=$3,consent_verified=false WHERE logical_order_id=$1 AND version_id=$2', [order.id, saved.snapshot.version_id, reason]);
     });
   }
-  /** Read-only store evidence for the carried snapshot, fenced by the same guard
-   * as edits/settlement. The inherited reservation is NOT a fresh reserve for B.
-   * Keep checkout blocked even if A later becomes provably canceled/failed.
-   */
-  async verifiedForConsent(owner: Identity, saved: SavedOrder, products: Product[]): Promise<void> {
-    await withLogicalOrder(this.pool, ownerContext(owner), saved.order.id, async (client, order) => {
-      await this.sessions.liveGuest(client, owner);
-      requireRevision(order, saved.order.revision);
-      // Settlement preserves current B and may not advance the shared revision.
-      // Do not install evidence obtained before that financial state change.
-      if (order.paid_version_id !== saved.order.paid_version_id || order.status !== saved.order.status) stale();
-      if (order.current_version_id !== saved.snapshot.version_id || order.status === 'canceled') stale();
-      await this.noMutation(client, order.id);
-      const latest = await this.readLocked(client, order);
-      if (!latest.proof || latest.proof.checkout_block !== 'reprepare_required' || latest.fingerprint !== saved.fingerprint) throw new DomainError('stale_version');
-      if (latest.proof.cart_id) await this.cart(client, owner, latest.proof.cart_id, latest.proof.cart_revision!);
-      await this.active(client, owner, latest.snapshot.integration_version_id);
-      verifySnapshot(requestPolicy(latest.proof.policy), latest.snapshot, products, Date.now());
-      await client.query('UPDATE orders_version_proofs SET products=$3,consent_verified=true WHERE logical_order_id=$1 AND version_id=$2', [order.id, latest.snapshot.version_id, JSON.stringify(products)]);
-      await client.query('UPDATE logical_orders SET revision=revision+1 WHERE id=$1', [order.id]);
-    });
-  }
   async consent(owner: Identity, saved: SavedOrder, decision: 'confirm' | 'decline'): Promise<void> {
     await withLogicalOrder(this.pool, ownerContext(owner), saved.order.id, async (client, order) => {
       await this.sessions.liveGuest(client, owner);
       requireRevision(order, saved.order.revision);
+      if (order.paid_version_id !== saved.order.paid_version_id || order.status !== saved.order.status) stale();
       if (order.current_version_id !== saved.snapshot.version_id || order.status === 'canceled') stale();
       await this.noMutation(client, order.id);
+      if (await this.pendingLocked(client, order)) throw new OrdersError('reprepare_required');
       if (decision === 'confirm') {
         const latest = await this.readLocked(client, order);
         if (!latest.proof || !canConsent(latest.proof)) throw new OrdersError('confirmation_required');

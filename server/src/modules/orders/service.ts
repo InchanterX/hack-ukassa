@@ -35,6 +35,10 @@ export class OrdersService {
   editCart(owner: Identity, cartId: string, revision: number, selections: CartSelection[], policy: RequestPolicy) {
     return this.repository.editCart(owner, cartId, revision, selections, policy);
   }
+  /** Server-only request B; never use its display cart as checkout evidence. */
+  pendingVersion(owner: Identity, orderId: string) {
+    return this.repository.pendingVersion(owner, orderId);
+  }
   startPurchase(owner: Identity, cartId: string, revision: number, intent: { kind: 'new_purchase'; operation_key: string }) {
     return this.repository.startPurchase(owner, cartId, revision, intent);
   }
@@ -63,17 +67,21 @@ export class OrdersService {
     await this.repository.prepared(owner, prep, result, products);
     return this.view(owner, prep.order_id);
   }
-  private async checkLocal(owner: Identity, orderId: string, versionId: string, payment: boolean, verifyDraft = false): Promise<SavedOrder> {
+  private async checkLocal(owner: Identity, orderId: string, versionId: string, payment: boolean): Promise<SavedOrder> {
     return withLogicalOrder(this.repository.pool, ownerContext(owner), orderId, async (client, order) => {
       await this.security.repository.liveGuest(client, owner);
+      const draft = await this.repository.pendingLocked(client, order);
+      if (draft?.version_id === versionId) throw new OrdersError('reprepare_required');
       if (order.current_version_id !== versionId || order.status === 'canceled') throw new DomainError('stale_version');
-      // A B/current call against unknown A is rejected BEFORE even get_order.
-      if (payment) await this.repository.noBarrier(client, orderId);
+      // An edited request has no store snapshot and cannot authorize consent or
+      // payment, including an old A button. Check under the logical-order lock.
       await this.repository.noMutation(client, orderId);
+      if (draft) throw new OrdersError('reprepare_required');
+      if (payment) await this.repository.noBarrier(client, orderId);
       const saved = await this.repository.readLocked(client, order);
       if (!saved.proof) throw new OrdersError('reprepare_required');
       if (payment && saved.proof.checkout_block) throw new OrdersError('reprepare_required');
-      if (!payment && !canConsent(saved.proof) && !(verifyDraft && saved.proof.checkout_block === 'reprepare_required')) throw new OrdersError('reprepare_required');
+      if (!payment && !canConsent(saved.proof)) throw new OrdersError('reprepare_required');
       if (payment && saved.decision !== 'confirm') throw new OrdersError('confirmation_required');
       if (payment && !(await client.query('SELECT 1 FROM consents WHERE logical_order_id=$1 AND order_version_id=$2 AND store_id=$3 AND principal_id=$4 AND fingerprint=$5', [order.id, versionId, owner.storeId, owner.principalId, saved.fingerprint])).rowCount) throw new OrdersError('confirmation_required');
       if (saved.proof.cart_id && !(await client.query('SELECT 1 FROM carts WHERE id=$1 AND revision=$2 AND store_id=$3 AND principal_id=$4', [saved.proof.cart_id, saved.proof.cart_revision, owner.storeId, owner.principalId])).rowCount) throw new DomainError('stale_version');
@@ -81,29 +89,29 @@ export class OrdersService {
       return saved;
     });
   }
-  /** Verify content/price for consent without a mutating prepare. This can only
-   * accept requests matching the carried store-confirmed snapshot. Checkout stays
-   * blocked: these reads neither acquire a reserve for B nor authorize payment.
+  /** Compatibility port: the five store tools cannot quote a separate edited
+   * request without preparing its reserve. Never certify B using A's get_order.
    */
-  async verifyForConsent(owner: Identity, orderId: string, versionId: string, tools: BoundStoreTools, signal?: AbortSignal): Promise<Order> {
-    const saved = await this.checkLocal(owner, orderId, versionId, false, true);
-    if (saved.proof!.checkout_block !== 'reprepare_required') throw new OrdersError('reprepare_required');
-    const products = await this.checkStore(owner, saved, tools, 0, signal, true);
-    await this.repository.verifiedForConsent(owner, saved, products);
-    return this.view(owner, orderId);
+  async verifyForConsent(owner: Identity, orderId: string, versionId: string, _tools: BoundStoreTools, _signal?: AbortSignal): Promise<Order> {
+    return withLogicalOrder(this.repository.pool, ownerContext(owner), orderId, async (client, order) => {
+      await this.security.repository.liveGuest(client, owner);
+      await this.repository.noMutation(client, orderId);
+      const draft = await this.repository.pendingLocked(client, order);
+      if (versionId !== (draft?.version_id ?? order.current_version_id)) throw new DomainError('stale_version');
+      throw new OrdersError('reprepare_required');
+    });
   }
-  private async checkStore(owner: Identity, saved: SavedOrder, tools: BoundStoreTools, minimumReserveMs: number, signal?: AbortSignal, verifyDraft = false): Promise<Product[]> {
+  private async checkStore(owner: Identity, saved: SavedOrder, tools: BoundStoreTools, minimumReserveMs: number, signal?: AbortSignal): Promise<Product[]> {
     const policy = requestPolicy(saved.proof!.policy);
     try {
-      if (!verifyDraft) verifySnapshot(policy, saved.snapshot, saved.proof!.products, Date.now() + minimumReserveMs);
+      verifySnapshot(policy, saved.snapshot, saved.proof!.products, Date.now() + minimumReserveMs);
       const input = { external_order_id: saved.snapshot.external_order_id };
       const current = await tools.execute('get_order', input, signal) as OrderOutput;
       validateOutput('get_order', current, input, {}, saved.snapshot.integration_version_id);
       verifyUnchanged(saved.snapshot, current);
       const products = await this.products(policy, tools, saved.snapshot.integration_version_id, signal);
       verifySnapshot(policy, current, products, Date.now() + minimumReserveMs);
-      // Drafts retain the old composition only as a drift baseline, never as
-      // freshness proof. Missing get_order ingredients cannot hide product drift.
+      // Missing get_order ingredients cannot hide product drift.
       if (productComposition(products) !== productComposition(saved.proof!.products)) throw new OrdersError('store_changed');
       return products;
     } catch (error) {
@@ -124,7 +132,8 @@ export class OrdersService {
     // The logical guard is reacquired AFTER external I/O. Consent/edit/cancel,
     // integration drift and intent revision changes cannot accept a late reply.
     const latest = await this.checkLocal(owner, orderId, versionId, payment);
-    if (latest.order.revision !== saved.order.revision || latest.fingerprint !== saved.fingerprint) throw new DomainError('stale_version');
+    if (latest.order.revision !== saved.order.revision || latest.order.paid_version_id !== saved.order.paid_version_id
+      || latest.order.status !== saved.order.status || latest.fingerprint !== saved.fingerprint) throw new DomainError('stale_version');
     verifySnapshot(policy, latest.snapshot, latest.proof!.products, Date.now() + minimumReserveMs);
     return latest;
   }
@@ -153,6 +162,7 @@ export class OrdersService {
     const saved = await withLogicalOrder(this.repository.pool, ownerContext(owner), orderId, async (client, order) => {
       await this.security.repository.liveGuest(client, owner);
       await this.repository.noBarrier(client, orderId); await this.repository.noMutation(client, orderId);
+      if (await this.repository.pendingLocked(client, order)) throw new OrdersError('reprepare_required');
       return this.repository.readLocked(client, order);
     });
     // Executor persists/fences cancellation and rechecks the barrier before HTTP.
@@ -165,16 +175,26 @@ export class OrdersService {
       (SELECT d.decision FROM orders_decisions d WHERE d.logical_order_id=o.id AND d.version_id=o.current_version_id ORDER BY sequence DESC LIMIT 1) AS decision
       FROM logical_orders o LEFT JOIN orders_version_proofs p ON (p.logical_order_id,p.version_id)=(o.id,o.current_version_id)
       WHERE o.store_id=$1 AND o.principal_id=$2`, [owner.storeId, owner.principalId])).rows;
-    return orders.map(order => {
+    return Promise.all(orders.map(async order => {
       const guard = guards.find(g => g.id === order.id && g.version_id === order.version_id);
-      return { ...order, consent: guard?.decision === 'decline' ? 'declined' : guard?.has_proof && canConsent(guard) && guard.decision === 'confirm' ? 'confirmed' : 'none' };
-    });
+      const pending = await this.repository.pendingVersion(owner, order.id);
+      return { ...order, consent: pending ? 'none' : guard?.decision === 'decline' ? 'declined' : guard?.has_proof && canConsent(guard) && guard.decision === 'confirm' ? 'confirmed' : 'none' };
+    }));
+  }
+  async projectState(owner: Identity, state: components['schemas']['State']): Promise<components['schemas']['State']> {
+    const orders = await this.project(owner, state.orders);
+    const pending = await Promise.all(orders.map(order => this.repository.pendingVersion(owner, order.id)));
+    // Order has no unprepared wire variant. Retain financial history A under A's
+    // original IDs, hide idle historical cards, and expose B in the saved cart.
+    return { ...state, orders: orders.filter((order, i) => !pending[i] || order.attempt || order.paid_version_id),
+      capabilities: await this.repository.hasPending(owner) ? { ...state.capabilities, checkout_available: false, checkout_reason: 'reprepare_required' } : state.capabilities };
   }
   async view(owner: Identity, orderId: string): Promise<Order> {
     await this.security.repository.assertOwned(owner, 'order', orderId);
     const state = await readState(this.security.repository, owner, this.security.dialogueSeconds, this.security.checkoutReadiness);
     const order = (await this.project(owner, state.orders)).find(order => order.id === orderId);
     if (!order) throw new DomainError('not_found');
+    if (!order.attempt && !order.paid_version_id && await this.pendingVersion(owner, orderId)) throw new OrdersError('reprepare_required');
     return order;
   }
 }
