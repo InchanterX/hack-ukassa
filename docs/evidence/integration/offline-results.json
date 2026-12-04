@@ -9,7 +9,8 @@
     "database": "real PostgreSQL 17, isolated per-scenario schemas via executor testDatabase helper",
     "external_model": "scripted synthetic protocol responses only",
     "app_image_ref": null,
-    "published_image_digest": null
+    "published_image_digest": null,
+    "host_syntax_and_unconfigured_cli_runtime": "Node v22.23.5; behavioral runner tests executed on pinned Node 24"
   },
   "checks": [
     {
@@ -52,7 +53,10 @@
       "status": "pass",
       "exit_code": 2,
       "scope": "Expected refusal, not a successful Live run",
-      "observed_output": {"mandatory_live_status": "not_verified", "reason": "operator_bundle_required"}
+      "observed_output": {
+        "mandatory_live_status": "not_verified",
+        "reason": "operator_bundle_required"
+      }
     },
     {
       "command": "git diff --check dc8fe2b HEAD",
