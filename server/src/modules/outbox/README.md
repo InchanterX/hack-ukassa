@@ -42,12 +42,20 @@ Database deferred constraints reject financial success without an event. This
 function does not authenticate provider evidence or authorize settlement.
 
 Existing shared `PostgresPersistence.applyVerifiedSuccess/applyVerifiedRefund`
-atomically enqueue events consumed by this worker. `applyVerifiedRefund` includes the
-verified `providerOccurredAt` as UTC `occurred_at` **before** computing the hash
-and inserting the event in the same transaction. A pending refund's persisted
-time is retained if its successful observation omits the field. Duplicate success
-leaves the timestamp, event ID, payload and hash unchanged, even if a subsequent
-observation supplies a different time. Existing immutable events are never enriched.
+atomically enqueue events consumed by this worker. The shared refund enqueue path
+also needs to include verified `providerOccurredAt` as UTC `occurred_at` **before**
+hashing and inserting the immutable event. It must retain a pending refund's
+persisted time when the successful observation omits it, and keep the timestamp,
+event ID, payload and hash unchanged on duplicate success. Existing immutable
+events must never be enriched.
+
+That shared persistence fix is outside this task's technical `owned_files`.
+The inherited checkout contains it in `6fe07bd`, but the latest human answer to
+Q18 requires the persistence owner to apply it, or an actual ownership expansion,
+before this task may claim the blocker resolved. No shared persistence edit is
+authorized in this continuation. Root `HANDOFF.md` preserves the exact minimal
+patch and required regression for the Conductor to transfer. Passing checks on
+the inherited checkout do not resolve that ownership issue.
 
 The A/B shared-refund regression exercises direct success and pending-to-success
 with supplied or retained provider time, lost reply, retry and deduplication.
