@@ -49,8 +49,10 @@ export class IntegrationService {
     const state = await this.refresh();
     const snapshot = { openapi: state.openapi!, docs: state.docs! };
     const policy = await this.options.policy();
-    const raw = request.action === 'generate' ? await generatePlan(this.options.model(), owner, snapshot) : request.plan;
-    const report = validatePlan(JSON.stringify(raw), this.context(snapshot, policy));
+    const context = this.context(snapshot, policy);
+    const raw = request.action === 'generate' ? await generatePlan(this.options.model(), owner, snapshot,
+      { operationPolicy: context.operationPolicy, ...(context.dependencies ? { dependencies: context.dependencies } : {}) }) : request.plan;
+    const report = validatePlan(JSON.stringify(raw), context);
     const mappings: ValidationEvidence['mappings'] = [];
     if (report.canonical_plan) {
       try {
@@ -109,8 +111,10 @@ export class IntegrationService {
     const id = versionId ?? list.active_version_id;
     if (!id) throw new ExecutorError('dependency_unavailable');
     const candidate = await this.repository.get(id);
-    if (candidate.capabilities.find(c => c.name === operation)?.status !== 'healthy') throw new ExecutorError('unsupported_capability');
     const saved = await this.repository.validation(id);
+    // Explicit IDs are for retained order bindings, never a bypass of operator confirmation.
+    if (!saved.activated_at || candidate.state === 'rejected') throw new ExecutorError('dependency_unavailable');
+    if (candidate.capabilities.find(c => c.name === operation)?.status !== 'healthy') throw new ExecutorError('unsupported_capability');
     const source = saved.report as Partial<ValidationEvidence>;
     if (!candidate.plan || !source.source || !source.policy) throw new ExecutorError('dependency_unavailable');
     const snapshot = { openapi: Buffer.from(source.source.openapi, 'base64'), docs: Buffer.from(source.source.docs, 'base64') };

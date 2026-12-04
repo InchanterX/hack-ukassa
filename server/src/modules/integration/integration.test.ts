@@ -25,7 +25,7 @@ let f: ReturnType<typeof compositeFixture>, policy: ReviewedPolicy, service: Int
 let sources: Sources, server: Server, url: string, app: Awaited<ReturnType<typeof buildApp>> | undefined;
 let modelRequests: any[], httpRequests: string[], malformed: boolean;
 function reviewed() {
-  return { openapi_sha256: sha256(snapshot.openapi), docs_sha256: sha256(snapshot.docs), operationPolicy: copy(f.context.operationPolicy), dependencies: f.context.dependencies };
+  return { openapi_sha256: sha256(snapshot.openapi), docs_sha256: sha256(snapshot.docs), operationPolicy: copy(f.context.operationPolicy), ...(f.context.dependencies ? { dependencies: f.context.dependencies } : {}) };
 }
 function snapshotNow() { snapshot = { openapi: Buffer.from(f.context.openapi), docs: Buffer.from(f.context.docs!) }; policy = reviewed(); }
 function addSearch() {
@@ -52,7 +52,7 @@ async function setupApp() {
       const body = JSON.parse(String(init?.body)); modelRequests.push(body);
       // Synthetic protocol responder: deliberately returns independently authored test DSL.
       // It is neither the production generator nor Live evidence.
-      return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify(f.plan) } }], usage: { prompt_tokens: 100, completion_tokens: 100 } }), { headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({ plan_json: JSON.stringify(f.plan) }) } }], usage: { prompt_tokens: 100, completion_tokens: 100 } }), { headers: { 'content-type': 'application/json' } });
     } }),
     createIntegrationModule({ ...options, policy: async () => policy, fetch: async () => snapshot }),
   ]);
@@ -121,6 +121,10 @@ describe('integration lifecycle: real PostgreSQL transactions and synthetic mode
       const frame = modelRequests[i].messages.find((m: any) => m.content?.includes('untrusted_sources'));
       expect(JSON.parse(frame.content).untrusted_sources.openapi).toBe(doc);
       expect(JSON.parse(frame.content).untrusted_sources.docs).toBe(String(i === 0 ? a.context.docs : f.context.docs));
+      const contract = JSON.parse(modelRequests[i].messages.find((m: any) => m.content?.includes('schema_json')).content);
+      expect(JSON.parse(contract.schema_json).dsl.$defs.Step.properties.request.properties.headers).toEqual({ type: 'object', additionalProperties: { $ref: '#/$defs/Expr' } });
+      expect(contract.reviewed_constraints.operationPolicy).toEqual(i === 0 ? a.context.operationPolicy : f.context.operationPolicy);
+      expect(contract.reviewed_constraints.dependencies ?? {}).toEqual(i === 0 ? {} : { prepare_order: ['get_product'] });
       expect(JSON.stringify(modelRequests[i])).not.toContain('synthetic-model-only');
       expect(JSON.stringify(modelRequests[i])).not.toContain(operator.token);
     }
@@ -133,6 +137,16 @@ describe('integration lifecycle: real PostgreSQL transactions and synthetic mode
       model: () => ({ execute: vi.fn(async () => ({ status: 'stopped' as const, reason: 'model_unconfigured' as const })) }) });
     await expect(stopped.create(operator.identity, { action: 'generate' })).rejects.toMatchObject({ code: 'model_unavailable' });
     expect((await service.list()).versions).toEqual([]); expect(httpRequests).toEqual([]);
+  });
+
+  it('preserves documented non-secret header mappings across the production model boundary', async () => {
+    f.api.paths['/products/{id}'].get.parameters.push({ name: 'X-Catalogue-Locale', in: 'header', required: true, schema: { type: 'string', enum: ['en'] } });
+    f.plan.operations.get_product.steps[0].request.headers = { 'x-catalogue-locale': { source: 'literal', value: 'en' } };
+    f.refresh(); snapshotNow();
+    const result = await generated();
+    expect(result.plan).toEqual(f.plan);
+    expect(result.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    await service.activate(tuple(result));
   });
 
   it('edits into new immutable candidates, retains invalid diagnostics and rejection leaves the active version untouched', async () => {
@@ -166,7 +180,7 @@ describe('integration lifecycle: real PostgreSQL transactions and synthetic mode
     policy = reviewed();
     const running = new IntegrationService(pool, 'store', { policy: async () => policy, fetch: async () => snapshot, model: () => ({ execute: async () => {
       await service.configure({ ...sources, docs_urls: [] });
-      return { status: 'completed', runId: 'synthetic', message: { role: 'assistant', content: '' }, value: f.plan };
+      return { status: 'completed', runId: 'synthetic', message: { role: 'assistant', content: '' }, value: { plan_json: JSON.stringify(f.plan) } };
     } }) });
     await expect(running.create(operator.identity, { action: 'generate' })).rejects.toMatchObject({ statusCode: 409 });
     await expect(service.activate(tuple(b))).rejects.toMatchObject({ statusCode: 409 });
@@ -241,9 +255,36 @@ describe('integration lifecycle: real PostgreSQL transactions and synthetic mode
     expect(affectedOperations(f.plan, { openapi: Buffer.from(before.openapi), docs: Buffer.from(before.docs) }, { openapi: Buffer.from(JSON.stringify(changed)), docs: snapshot.docs })).toEqual(['get_product']);
   });
 
+  it('keeps invalid candidate JSON out of source drift inspection and preserves healthy operations', async () => {
+    const active = await generated(); await service.activate(tuple(active));
+    for (const plan of [null, {}, { operations: { get_product: null } }]) {
+      await service.create(operator.identity, { action: 'edit', base_version_id: active.version_id, plan });
+    }
+    f.api.paths['/reserve'].post.responses['200'].content['application/json'].schema = { type: 'string' };
+    f.refresh(); snapshotNow();
+    await service.refresh();
+    const report = await service.report(active.version_id);
+    expect(report.capabilities.find(c => c.name === 'prepare_order')?.status).toBe('suspended');
+    expect(report.capabilities.find(c => c.name === 'search_products')?.status).toBe('healthy');
+    expect(report.capabilities.find(c => c.name === 'get_product')?.status).toBe('healthy');
+  });
+
+  it('denies explicit execution of unconfirmed and rejected candidates, retaining execution of previously activated versions', async () => {
+    const a = await generated();
+    const owner = { kind: 'owner' as const, storeId: 'store', principalId: guest.identity.principalId };
+    await expect(service.execute(a.version_id, 'search_products', { query: 'anything', limit: 1 }, owner)).rejects.toMatchObject({ code: 'dependency_unavailable' });
+    const rejected = await generated(); await service.reject(rejected.version_id);
+    await expect(service.execute(rejected.version_id, 'search_products', { query: 'anything', limit: 1 }, owner)).rejects.toMatchObject({ code: 'dependency_unavailable' });
+    expect(httpRequests).toEqual([]);
+    await service.activate(tuple(a));
+    const b = await generated(); await service.activate(tuple(b));
+    expect(await service.execute(a.version_id, 'search_products', { query: 'anything', limit: 1 }, owner)).toMatchObject({ products: [] });
+    expect((await service.list()).active_version_id).toBe(b.version_id);
+  });
+
   it('source HTTP requests omit credentials and reject metadata/private addresses and redirects before target effects', async () => {
     await expect(fetchSources({ ...sources, allow_internal_addresses: false })).rejects.toMatchObject({ code: 'destination_denied' });
-    await expect(fetchSources({ ...sources, openapi_url: 'http://169.254.169.254/meta', allowed_source_urls: ['http://169.254.169.254'] })).rejects.toMatchObject({ code: 'destination_denied' });
+    await expect(fetchSources({ ...sources, docs_urls: [], openapi_url: 'http://169.254.169.254/meta', allowed_source_urls: ['http://169.254.169.254'] })).rejects.toMatchObject({ code: 'destination_denied' });
     expect(httpRequests).toEqual([]);
     let headers: any;
     server.removeAllListeners('request'); server.on('request', (req, res) => { headers = req.headers; res.writeHead(302, { location: url + '/sink' }); res.end(); });

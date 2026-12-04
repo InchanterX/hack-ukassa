@@ -12,6 +12,12 @@ candidate, including schema/semantic failures. Reports contain checksum, API
 version, canonical plan digest, field/step references in the plan, route mapping
 diagnostics, warnings, errors and unsupported/suspended capabilities. Source bytes,
 reviewed policy and validation details remain in protected persistence, not logs.
+The model protocol uses `{plan_json: "<integration DSL JSON>"}` and a `schema_json`
+string for the input schemas. This preserves legitimate DSL keys such as `headers`
+through the shared model boundary's credential-key filtering, while its text and
+known-secret sanitation still applies. Source-bound reviewed purposes, bindings
+and dependencies accompany the generation request. The stored/public candidate
+contains the decoded DSL, and the existing validator independently checks it.
 
 `INTEGRATION_POLICY_FILE` names a trusted operator mount, capped at 1 MiB. It is
 JSON containing `openapi_sha256`, `docs_sha256`, `operationPolicy` and optional
@@ -39,6 +45,12 @@ persisted validation and current source/policy revisions. It demotes/promotes in
 one transaction and never updates order rows. A failed promotion rolls back the
 old active demotion. Rejection cannot reject an active version. A fresh candidate
 is required after drift; an old confirmation never auto-recovers capabilities.
+Activation history is recorded atomically in `integration_validation.activated_at`.
+An explicit ID can execute only after activation; candidates and rejected versions
+cannot bypass confirmation. Retained healthy versions remain executable after a
+replacement is activated. Installation backfills history for the current active
+version only; an older unrecorded activation requires independent recovery evidence.
+Invalid candidates stay reportable without entering source-drift inspection.
 
 Module installation removes the scaffold's UNIQUE(store_id,plan_digest) constraint
 and creates a nonunique lookup index. Identical plans need distinct candidate IDs
@@ -76,3 +88,6 @@ The component tests exercise the production integration execution gate directly;
 they do not claim that the older mount-bound routes have been rewired. Healthy
 search remains callable during checkout suspension; chat is not globally disabled
 by this module and still needs its owning module's runtime integration evidence.
+
+Operator reproduction and mandatory evidence gaps are documented in
+[`docs/evidence/integration/README.md`](../../../../docs/evidence/integration/README.md).

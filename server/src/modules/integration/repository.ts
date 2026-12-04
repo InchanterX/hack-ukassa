@@ -9,7 +9,7 @@ import { affectedOperations, type Snapshot, type Sources } from './sources.js';
 export type Candidate = Omit<components['schemas']['Candidate'], 'plan'> & { plan?: Plan };
 export type Activation = components['schemas']['Activation'];
 export interface SourceState { config: Sources; revision: string; openapi: Buffer | null; docs: Buffer | null }
-export interface SavedValidation { source_revision: string; policy_digest: string; report: ValidationReport }
+export interface SavedValidation { source_revision: string; policy_digest: string; report: ValidationReport; activated_at: Date | null }
 export const conflict = () => new SecurityError(409, 'stale_version');
 const missing = () => new SecurityError(404, 'not_found');
 export const names: OperationName[] = ['search_products', 'get_product', 'prepare_order', 'get_order', 'cancel_order', 'deliver_event', 'price_history'];
@@ -27,6 +27,9 @@ export class IntegrationRepository {
         CREATE TABLE IF NOT EXISTS integration_validation (
         version_id text PRIMARY KEY REFERENCES integration_versions(id), source_revision bigint NOT NULL,
         policy_digest text NOT NULL, report jsonb NOT NULL);
+        ALTER TABLE integration_validation ADD COLUMN IF NOT EXISTS activated_at timestamptz;
+        UPDATE integration_validation m SET activated_at=now() FROM integration_versions v
+          WHERE m.version_id=v.id AND v.status='active' AND m.activated_at IS NULL;
         ALTER TABLE integration_versions DROP CONSTRAINT IF EXISTS integration_versions_store_id_plan_digest_key;
         CREATE INDEX IF NOT EXISTS integration_plan_lookup ON integration_versions(store_id,plan_digest)`);
     });
@@ -58,7 +61,9 @@ export class IntegrationRepository {
       if (state.revision !== expected.revision) throw conflict();
       if (state.openapi?.equals(snapshot.openapi) && state.docs?.equals(snapshot.docs)) return state;
       if (state.openapi && state.docs) {
-        const versions = (await client.query('SELECT id,plan FROM integration_versions WHERE store_id=$1', [this.storeId])).rows;
+        // Invalid JSON candidates remain reportable, but have no supported capabilities to inspect.
+        const versions = (await client.query(`SELECT v.id,v.plan FROM integration_versions v
+          JOIN integration_validation m ON m.version_id=v.id WHERE v.store_id=$1 AND m.report->>'valid'='true'`, [this.storeId])).rows;
         for (const version of versions) await this.suspend(client, version.id,
           affectedOperations(version.plan as Plan, { openapi: state.openapi, docs: state.docs }, snapshot), 'source_drift');
       }
@@ -83,7 +88,7 @@ export class IntegrationRepository {
     return this.get(id);
   }
   async validation(id: string): Promise<SavedValidation> {
-    const row = (await this.pool.query<SavedValidation>(`SELECT m.source_revision,m.policy_digest,m.report FROM integration_validation m
+    const row = (await this.pool.query<SavedValidation>(`SELECT m.source_revision,m.policy_digest,m.report,m.activated_at FROM integration_validation m
       JOIN integration_versions v ON v.id=m.version_id WHERE v.id=$1 AND v.store_id=$2`, [id, this.storeId])).rows[0];
     if (!row) throw missing();
     return row;
@@ -125,6 +130,7 @@ export class IntegrationRepository {
       // Demotion retains immutable plans and every old order's FK; no order rows are updated.
       await client.query("UPDATE integration_versions SET status='candidate' WHERE store_id=$1 AND status='active'", [this.storeId]);
       await client.query("UPDATE integration_versions SET status='active',validated_at=now() WHERE id=$1 AND store_id=$2", [tuple.version_id, this.storeId]);
+      await client.query('UPDATE integration_validation SET activated_at=COALESCE(activated_at,now()) WHERE version_id=$1', [tuple.version_id]);
       return this.get(tuple.version_id, client);
     });
   }
