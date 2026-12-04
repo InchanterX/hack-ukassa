@@ -10,7 +10,11 @@ import { DialogueError, type PendingCondition } from './request.js';
 
 type Run = components['schemas']['Run'];
 export type ProductView = NonNullable<components['schemas']['OwnerMessage']['product_view']>;
-export interface Reply { pending?: PendingCondition; text: string; product_view?: ProductView; card?: { order_id: string; version_id: string } }
+export interface Reply {
+  pending?: PendingCondition;
+  unresolved?: { text: string; reason: string; target?: string };
+  text: string; product_view?: ProductView; card?: { order_id: string; version_id: string };
+}
 interface Row { id: string; fingerprint: string; message_ids: string[]; status: 'running' | Run['status']; reason: string | null }
 const project = (row: Row): Run => ({ id: row.id, status: row.status === 'running' ? 'unknown' : row.status,
   message_ids: row.message_ids, ...(row.reason ? { reason: row.reason } : row.status === 'running' ? { reason: 'run_in_progress' } : {}) });
@@ -81,7 +85,7 @@ export class AgentRepository {
       return project(updated);
     });
   }
-  async context(owner: Identity, conversationId: string, maximumBytes: number): Promise<{ messages: Message[]; card?: Reply['card']; pending?: Reply['pending'] }> {
+  async context(owner: Identity, conversationId: string, maximumBytes: number): Promise<{ messages: Message[]; card?: Reply['card']; pending?: Reply['pending']; unresolved?: Reply['unresolved'] }> {
     await this.sessions.assertOwned(owner, 'conversation', conversationId);
     // Reject oversized histories in SQL before materializing them in the host.
     const size = (await this.sessions.pool.query<{ bytes: string }>(`SELECT COALESCE(sum(octet_length(content::text)),0)::text AS bytes
@@ -94,6 +98,7 @@ export class AgentRepository {
     return { messages: rows.map(row => ({ role: row.role, content: row.role === 'user' ? row.content.text : JSON.stringify({ text: row.content.text,
       ...(row.content.product_view ? { product_view: row.content.product_view } : {}) }) })),
     ...(previous?.role === 'assistant' && previous.content.card ? { card: previous.content.card } : {}),
+    ...(previous?.role === 'assistant' && previous.content.unresolved ? { unresolved: previous.content.unresolved } : {}),
     ...(previous?.role === 'assistant' && previous.content.pending ? { pending: previous.content.pending } : {}) };
   }
   async cart(owner: Identity, conversationId: string): Promise<components['schemas']['Cart']> {
