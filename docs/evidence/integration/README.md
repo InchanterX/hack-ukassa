@@ -22,7 +22,7 @@ For the focused suite after the wrapper installs locked dependencies:
 ```sh
 tar --exclude=.git --exclude=.orchestra --exclude=node_modules --exclude=dist --exclude='.env*' --exclude=HANDOFF.md -cf - . |
   docker compose -p ukassa-check --profile check run -T --rm --no-deps --entrypoint sh checks -c \
-  'tar -xf - -C /workspace && npx vitest run server/src/modules/integration/integration.test.ts'
+  'tar -xf - -C /workspace && npx vitest run server/src/modules/integration'
 ```
 
 The suite uses isolated real PostgreSQL 17 schemas and synthetic protocol responses.
@@ -33,6 +33,10 @@ races; concurrent activation and rollback after promotion failure; source/respon
 drift and transitive dependencies; retained order FKs; forbidden execution of
 unconfirmed/rejected versions; and source URL/address/redirect restrictions.
 Failures assert payloads, capability states and forbidden HTTP/DB effects.
+`runner.test.ts` additionally executes a copy of the exact operator runner against
+a deliberately scripted HTTP substitute. It checks A/B edit/reject/activation
+traces, credential redaction and `not_verified` status, including retained failure
+evidence with no activation after model failure. It provides no Live evidence.
 
 Tests added in this continuation observed behavioral failures before fixes for
 invalid-candidate drift inspection, unconfirmed execution, and stripped header

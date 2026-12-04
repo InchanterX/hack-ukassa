@@ -75,8 +75,9 @@ cannot edit shared migration paths, following the model module's install pattern
   selects the active version; for existing orders/events, pass the immutable
   persisted integration version explicitly. This gate checks durable capability
   health, invokes the existing PostgreSQL executor/orders policy, and suspends the
-  affected capability after incompatible responses. Transient transport failures
-  do not prove schema drift. Trusted auth/replay proof comes from deployment;
+  affected capability after incompatible responses. Socket timeout/loss does not
+  prove schema drift; the existing executor classifies non-2xx as `upstream_invalid`,
+  which conservatively suspends that operation. Trusted auth/replay proof comes from deployment;
   model/request arguments never choose it. Old settlement uses its original
   still-healthy binding or fails closed for durable retry/review.
 
