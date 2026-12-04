@@ -16,7 +16,7 @@ import { testDatabase } from '../executor/postgres-fixture.js';
 import { createSessionsModule } from '../sessions/index.js';
 import { createOrdersModule } from './index.js';
 import type { OrdersService, OrdersTools } from './service.js';
-import { ownerContext, type Preparation } from './repository.js';
+import { ownerContext } from './repository.js';
 import type { RequestPolicy } from './policy.js';
 
 const origin = 'https://app.test';
@@ -69,19 +69,6 @@ const prepare = (key = 'prepare-A') => service.prepare(owner, { cart_id: cartId,
 const confirm = (order: any) => service.consent(owner, order.id, order.version_id, 'confirm', bound());
 const edit = () => service.editCart(owner, cartId, 1, selected, policy());
 const rows = async (table: string) => (await pool.query(`SELECT * FROM ${table}`)).rows;
-async function seededB(orderId: string) {
-  const saved = await service.repository.read(owner, orderId), snapshot = structuredClone(saved.snapshot);
-  snapshot.version_id = 'B'; snapshot.external_order_id = 'external-B'; snapshot.reservation.reservation_id = 'reserve-B';
-  await persistence.saveVersion(ownerContext(owner), orderId, saved.order.revision, { id: 'B', externalOrderId: snapshot.external_order_id, integrationVersionId: 'integration', lines: snapshot.lines,
-    fulfillment: snapshot.fulfillment, total: snapshot.total, storeVersion: snapshot.store_version, reservationId: snapshot.reservation.reservation_id,
-    reservationExpiresAt: new Date(snapshot.reservation.expires_at), fingerprint: fingerprint(snapshot) });
-  const prep = (await rows('orders_preparations'))[0] as Preparation;
-  const latest = await service.repository.read(owner, orderId);
-  await service.repository.prepared(owner, prep, latest.snapshot, currentProducts);
-  storeOrder = { external_order_id: snapshot.external_order_id, store_status: 'reserved', lines: snapshot.lines, total: snapshot.total, fulfillment: snapshot.fulfillment,
-    reservation: snapshot.reservation, store_version: snapshot.store_version, checked_at: new Date().toISOString() };
-  return service.view(owner, orderId);
-}
 
 describe('orders authority with PostgreSQL 17 and substituted external tools; no live checkout', () => {
   beforeAll(async () => { db = await testDatabase(); admin = new pg.Pool({ connectionString: db.url }); }, 120000);
@@ -237,18 +224,131 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     await expect(prepare('edit-reprepare')).rejects.toMatchObject({ code: 'state_conflict' });
     expect(calls).toEqual(before);
   });
-  it('B consent preserves unknown attempt A; late success keeps current B / paid A and reserve/outbox A', async () => {
-    const a = await confirm(await prepare()), { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound()); await pool.query("UPDATE payment_attempts SET status='unknown' WHERE id=$1", [attempt.id]);
-    const original = (await rows('payment_attempts'))[0], b = await confirm(await seededB(a.id)); expect(b.version_id).toBe('B'); expect(b.consent).toBe('confirmed'); expect((await rows('payment_attempts'))[0]).toEqual(original);
-    const before = [...calls]; await expect(service.beginAttempt(owner, a.id, attemptInput('B', 'payment-B'), bound())).rejects.toMatchObject({ code: 'state_conflict' }); expect(calls).toEqual(before);
+  it('real edit/verify/confirm B preserves unknown A; begin has no HTTP and late success pays A', async () => {
+    const a = await confirm(await prepare()), { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound());
+    await pool.query("UPDATE payment_attempts SET status='unknown' WHERE id=$1", [attempt.id]);
+    const original = (await rows('payment_attempts'))[0];
+    const reserveA = (await rows('reservations')).find(r => r.order_version_id === a.version_id);
+    // The owner adds a dietary constraint and tightens the budget. The store can
+    // verify these against the existing composition/total without mutating A.
+    const revised = policy(); revised.excluded_ingredients.push('грибы'); revised.budget = money('175000');
+    await service.editCart(owner, cartId, 1, selected, revised);
+    const edited = await service.view(owner, a.id), versionB = edited.version_id;
+    expect(versionB).not.toBe(a.version_id);
+    expect(edited).toMatchObject({ id: a.id, status: 'awaiting_payment', paid_version_id: null, consent: 'none' });
+    await expect(confirm(edited)).rejects.toMatchObject({ reason: 'reprepare_required' });
+    const reserves = await rows('reservations'), beforeVerify = calls.length;
+    const verified = await service.verifyForConsent(owner, a.id, versionB, bound());
+    expect(calls.slice(beforeVerify)).toEqual(['get_order', 'get_product', 'get_product']);
+    expect(verified.consent).toBe('none');
+    expect(verified.snapshot).toEqual({ ...a.snapshot, version_id: versionB });
+    expect(await rows('reservations')).toEqual(reserves);
+    const proof = (await rows('orders_version_proofs')).find(p => p.version_id === versionB);
+    expect(proof).toMatchObject({ checkout_block: 'reprepare_required', consent_verified: true, policy: revised, products: currentProducts, cart_revision: '2' });
+    const beforeConfirm = calls.length, b = await confirm(verified);
+    expect(calls.slice(beforeConfirm)).toEqual(['get_order', 'get_product', 'get_product']);
+    expect(b).toMatchObject({ version_id: versionB, consent: 'confirmed', status: 'awaiting_payment', paid_version_id: null });
+    expect((await rows('consents')).map(c => c.order_version_id).sort()).toEqual([a.version_id, versionB].sort());
+    expect((await app.inject({ method: 'GET', url: '/api/session/state', headers: { cookie } })).json().orders[0].consent).toBe('confirmed');
+    expect((await rows('payment_attempts'))[0]).toEqual(original);
+    expect((await rows('reservations')).find(r => r.order_version_id === a.version_id)).toEqual(reserveA);
+    expect(effects).toBe(1);
+    const before = [...calls];
+    await expect(service.beginAttempt(owner, a.id, attemptInput(versionB, 'payment-B'), bound())).rejects.toMatchObject({ code: 'state_conflict' });
+    expect(calls).toEqual(before); expect(await rows('payment_attempts')).toEqual([original]);
     await persistence.applyVerifiedSuccess(ownerContext(owner), a.id, { attemptId: attempt.id, providerPaymentId: 'provider-A', correlation: attempt.correlation, amount: money('170000'), evidenceRef: 'synthetic' });
     const paid = await service.view(owner, a.id);
-    expect(paid).toMatchObject({ current_version_id: 'B', paid_version_id: a.version_id, status: 'paid_pending_business', snapshot: { version_id: 'B', external_order_id: 'external-B' }, paid_snapshot: { version_id: a.version_id, external_order_id: a.snapshot.external_order_id } });
+    expect(paid).toMatchObject({ current_version_id: versionB, paid_version_id: a.version_id, status: 'paid_pending_business',
+      snapshot: { version_id: versionB, external_order_id: a.snapshot.external_order_id }, paid_snapshot: a.snapshot });
     expect((await rows('outbox'))[0].payload).toMatchObject({ order_version_id: a.version_id, external_order_id: a.snapshot.external_order_id, amount: money('170000') });
-    expect((await rows('reservations')).find(r => r.order_version_id === a.version_id).reservation_id).toBe(a.snapshot.reservation.reservation_id);
-    await service.consent(owner, a.id, 'B', 'decline', bound()); await edit(); const after = await service.view(owner, a.id);
+    expect((await rows('reservations')).find(r => r.order_version_id === a.version_id)).toEqual(reserveA);
+    await service.consent(owner, a.id, versionB, 'decline', bound());
+    await service.editCart(owner, cartId, 2, selected, policy());
+    const after = await service.view(owner, a.id);
     expect(after.status).toBe('paid_pending_business'); expect(after.paid_snapshot).toEqual(paid.paid_snapshot); expect(after.paid_version_id).toBe(a.version_id);
     expect((await rows('payment_attempts'))[0]).toMatchObject({ operation_key: original.operation_key, expected_minor: original.expected_minor, order_version_id: a.version_id, status: 'succeeded' });
+  });
+  it.each(['quantity', 'fulfillment', 'budget', 'unknown', 'price', 'store_version', 'expiry'])('read-only B verification rejects %s without touching unknown A or its reserve', async change => {
+    const a = await confirm(await prepare()), { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound());
+    await pool.query("UPDATE payment_attempts SET status='unknown' WHERE id=$1", [attempt.id]);
+    const original = (await rows('payment_attempts'))[0], reserveA = (await rows('reservations')).find(r => r.order_version_id === a.version_id);
+    const revised = policy(), selection = structuredClone(selected);
+    if (change === 'quantity') { revised.items[0].quantity = 1; selection[0].quantity = 1; }
+    if (change === 'fulfillment') revised.fulfillment = { method: 'pickup' };
+    if (change === 'budget') revised.budget = money('169999');
+    await service.editCart(owner, cartId, 1, selection, revised);
+    const b = await service.view(owner, a.id);
+    if (change === 'unknown') currentProducts[0].ingredients = null;
+    if (change === 'price') currentProducts[0].price = money('40001');
+    if (change === 'store_version') storeOrder.store_version = '2';
+    if (change === 'expiry') storeOrder.reservation.expires_at = '2020-01-01T00:00:00.000Z';
+    const reason = { quantity: 'items_changed', fulfillment: 'fulfillment_changed', budget: 'over_budget', unknown: 'composition_unknown',
+      price: 'price_changed', store_version: 'store_changed', expiry: 'store_changed' }[change];
+    const before = calls.length;
+    await expect(service.verifyForConsent(owner, a.id, b.version_id, bound())).rejects.toMatchObject({ reason });
+    expect(calls.slice(before).every(call => ['get_order', 'get_product'].includes(call))).toBe(true);
+    await expect(confirm(b)).rejects.toMatchObject({ reason: 'reprepare_required' });
+    expect((await rows('orders_version_proofs')).find(p => p.version_id === b.version_id).consent_verified).toBe(false);
+    expect((await service.view(owner, a.id))).toMatchObject({ version_id: b.version_id, status: 'awaiting_payment', consent: 'none' });
+    expect(await rows('payment_attempts')).toEqual([original]);
+    expect((await rows('reservations')).find(r => r.order_version_id === a.version_id)).toEqual(reserveA);
+    expect(await rows('consents')).toHaveLength(1); expect(effects).toBe(1);
+  });
+  it('content consent cannot pay even after the financial barrier ends; SQL guard also rejects B', async () => {
+    const a = await confirm(await prepare()), { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound());
+    await edit(); const b = await service.view(owner, a.id);
+    await confirm(await service.verifyForConsent(owner, a.id, b.version_id, bound()));
+    // Substitute a trusted canceled observation at the external financial seam.
+    await pool.query("UPDATE payment_attempts SET status='canceled',evidence_ref='synthetic/canceled' WHERE id=$1", [attempt.id]);
+    const before = [...calls], saved = await service.repository.read(owner, a.id);
+    await expect(service.beginAttempt(owner, a.id, attemptInput(b.version_id, 'payment-B'), bound())).rejects.toMatchObject({ reason: 'reprepare_required' });
+    await expect(persistence.beginAttempt(ownerContext(owner), a.id, { ...attemptInput(b.version_id, 'direct-B'), revision: saved.order.revision, fingerprint: saved.fingerprint, total: saved.snapshot.total })).rejects.toMatchObject({ code: 'state_conflict' });
+    expect(calls).toEqual(before); expect(await rows('payment_attempts')).toHaveLength(1); expect(effects).toBe(1);
+  });
+  it.each(['price', 'composition'])('confirm B still detects %s drift after read-only verification', async change => {
+    const a = await confirm(await prepare()), { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound());
+    await pool.query("UPDATE payment_attempts SET status='unknown' WHERE id=$1", [attempt.id]);
+    const original = (await rows('payment_attempts'))[0];
+    await edit(); const b = await service.view(owner, a.id);
+    await service.verifyForConsent(owner, a.id, b.version_id, bound());
+    if (change === 'price') storeOrder.total.minor = '170001';
+    else currentProducts[0].ingredients = ['картофель', 'капуста'];
+    await expect(confirm(b)).rejects.toMatchObject({ reason: 'store_changed' });
+    expect((await rows('orders_version_proofs')).find(p => p.version_id === b.version_id)).toMatchObject({ consent_verified: false, checkout_block: 'store_changed' });
+    await expect(service.verifyForConsent(owner, a.id, b.version_id, bound())).rejects.toMatchObject({ reason: 'reprepare_required' });
+    expect((await service.view(owner, a.id))).toMatchObject({ status: 'awaiting_payment', consent: 'none' });
+    expect(await rows('payment_attempts')).toEqual([original]); expect(await rows('consents')).toHaveLength(1); expect(effects).toBe(1);
+  });
+  it.each(['edit', 'decline', 'intent', 'settlement'])('late read-only B verification is fenced by concurrent %s', async mutation => {
+    const a = await confirm(await prepare()), { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound());
+    await pool.query("UPDATE payment_attempts SET status='unknown' WHERE id=$1", [attempt.id]);
+    await edit(); const b = await service.view(owner, a.id);
+    const started = deferred(), release = deferred(); beforeRead = async () => { started.resolve(); await release.promise; };
+    const pending = service.verifyForConsent(owner, a.id, b.version_id, bound()); await started.promise;
+    try {
+      if (mutation === 'edit') await service.editCart(owner, cartId, 2, selected, policy());
+      if (mutation === 'decline') await service.consent(owner, a.id, b.version_id, 'decline', bound());
+      if (mutation === 'intent') {
+        const saved = await service.repository.read(owner, a.id);
+        await persistence.prepareIntent(ownerContext(owner), a.id, { id: randomUUID(), versionId: b.version_id, integrationVersionId: 'integration', tool: 'prepare_order',
+          operationKey: 'concurrent', argsFingerprint: 'synthetic', scope: 'prepare', mutates: true, revision: saved.order.revision });
+      }
+      if (mutation === 'settlement') await persistence.applyVerifiedSuccess(ownerContext(owner), a.id, { attemptId: attempt.id,
+        providerPaymentId: 'provider-A', correlation: attempt.correlation, amount: money('170000'), evidenceRef: 'synthetic' });
+    } finally { release.resolve(); }
+    await expect(pending).rejects.toBeDefined();
+    expect((await rows('orders_version_proofs')).find(p => p.version_id === b.version_id)).toMatchObject({ consent_verified: false, checkout_block: 'reprepare_required' });
+    expect((await rows('consents')).map(c => c.order_version_id)).toEqual([a.version_id]); expect(effects).toBe(1);
+  });
+  it('read-only verification checks owner/current version and durable intents before tool reads', async () => {
+    const a = await confirm(await prepare()); await edit(); const b = await service.view(owner, a.id), before = [...calls];
+    await expect(service.verifyForConsent(strangerOwner, a.id, b.version_id, bound())).rejects.toMatchObject({ code: 'not_found' });
+    await expect(service.verifyForConsent(owner, a.id, a.version_id, bound())).rejects.toMatchObject({ code: 'stale_version' });
+    const saved = await service.repository.read(owner, a.id);
+    await persistence.prepareIntent(ownerContext(owner), a.id, { id: randomUUID(), versionId: b.version_id, integrationVersionId: 'integration', tool: 'prepare_order',
+      operationKey: 'concurrent', argsFingerprint: 'synthetic', scope: 'prepare', mutates: true, revision: saved.order.revision });
+    await expect(service.verifyForConsent(owner, a.id, b.version_id, bound())).rejects.toMatchObject({ code: 'state_conflict' });
+    expect(calls).toEqual(before); expect((await rows('orders_version_proofs')).find(p => p.version_id === b.version_id).consent_verified).toBe(false);
   });
   it('decline and revalidation block do not regress an unresolved attempt', async () => {
     const a = await confirm(await prepare());

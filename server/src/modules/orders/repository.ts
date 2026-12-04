@@ -14,7 +14,10 @@ import { OrdersError, itemKey, requestPolicy, verifySnapshot, type RequestPolicy
 type Cart = components['schemas']['Cart'];
 export type CartSelection = { selected_snapshot_id: string; quantity: number };
 export const ownerContext = (owner: Identity): OwnerContext => ({ kind: 'owner', storeId: owner.storeId, principalId: owner.principalId });
-export interface VersionProof { policy: RequestPolicy; products: Product[]; checkout_block: string | null; cart_id: string | null; cart_revision: string | null }
+export interface VersionProof { policy: RequestPolicy; products: Product[]; checkout_block: string | null; consent_verified: boolean; cart_id: string | null; cart_revision: string | null }
+/** Content consent never grants a reserve or clears the financial checkout guard. */
+export const canConsent = (proof?: Pick<VersionProof, 'checkout_block' | 'consent_verified'>): boolean => !!proof
+  && (!proof.checkout_block || (proof.checkout_block === 'reprepare_required' && proof.consent_verified));
 export interface SavedOrder { order: LogicalOrder; snapshot: PrepareOutput; fingerprint: string; proof?: VersionProof; decision?: 'confirm' | 'decline' }
 export interface Preparation { order_id: string; cart_id: string; cart_revision: string; input: PrepareInput; policy: RequestPolicy; request_fingerprint: string; result_version_id: string | null }
 const conflict = (): never => { throw new DomainError('state_conflict'); };
@@ -38,6 +41,7 @@ export class OrdersRepository {
         logical_order_id text NOT NULL, version_id text PRIMARY KEY, policy jsonb NOT NULL, products jsonb NOT NULL,
         cart_id text REFERENCES carts(id) ON DELETE SET NULL, cart_revision bigint, checkout_block text,
         FOREIGN KEY (logical_order_id,version_id) REFERENCES order_versions(logical_order_id,id));
+        ALTER TABLE orders_version_proofs ADD COLUMN IF NOT EXISTS consent_verified boolean NOT NULL DEFAULT false;
         CREATE TABLE IF NOT EXISTS orders_decisions (
         sequence bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, logical_order_id text NOT NULL, version_id text NOT NULL,
         decision text NOT NULL CHECK(decision IN ('confirm','decline')), decided_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -258,7 +262,29 @@ export class OrdersRepository {
       if (order.current_version_id !== saved.snapshot.version_id || order.revision !== saved.order.revision) return;
       await client.query("UPDATE logical_orders SET revision=revision+1,status=CASE WHEN paid_version_id IS NOT NULL OR EXISTS (SELECT 1 FROM payment_attempts WHERE logical_order_id=$1 AND status IN ('created','pending','unknown','succeeded')) THEN status ELSE 'awaiting_confirmation'::order_state END WHERE id=$1", [order.id]);
       await client.query("UPDATE reservations SET status='expired' WHERE logical_order_id=$1 AND order_version_id=$2 AND status='active' AND expires_at<=clock_timestamp()", [order.id, saved.snapshot.version_id]);
-      await client.query('UPDATE orders_version_proofs SET checkout_block=$3 WHERE logical_order_id=$1 AND version_id=$2', [order.id, saved.snapshot.version_id, reason]);
+      await client.query('UPDATE orders_version_proofs SET checkout_block=$3,consent_verified=false WHERE logical_order_id=$1 AND version_id=$2', [order.id, saved.snapshot.version_id, reason]);
+    });
+  }
+  /** Read-only store evidence for the carried snapshot, fenced by the same guard
+   * as edits/settlement. The inherited reservation is NOT a fresh reserve for B.
+   * Keep checkout blocked even if A later becomes provably canceled/failed.
+   */
+  async verifiedForConsent(owner: Identity, saved: SavedOrder, products: Product[]): Promise<void> {
+    await withLogicalOrder(this.pool, ownerContext(owner), saved.order.id, async (client, order) => {
+      await this.sessions.liveGuest(client, owner);
+      requireRevision(order, saved.order.revision);
+      // Settlement preserves current B and may not advance the shared revision.
+      // Do not install evidence obtained before that financial state change.
+      if (order.paid_version_id !== saved.order.paid_version_id || order.status !== saved.order.status) stale();
+      if (order.current_version_id !== saved.snapshot.version_id || order.status === 'canceled') stale();
+      await this.noMutation(client, order.id);
+      const latest = await this.readLocked(client, order);
+      if (!latest.proof || latest.proof.checkout_block !== 'reprepare_required' || latest.fingerprint !== saved.fingerprint) throw new DomainError('stale_version');
+      if (latest.proof.cart_id) await this.cart(client, owner, latest.proof.cart_id, latest.proof.cart_revision!);
+      await this.active(client, owner, latest.snapshot.integration_version_id);
+      verifySnapshot(requestPolicy(latest.proof.policy), latest.snapshot, products, Date.now());
+      await client.query('UPDATE orders_version_proofs SET products=$3,consent_verified=true WHERE logical_order_id=$1 AND version_id=$2', [order.id, latest.snapshot.version_id, JSON.stringify(products)]);
+      await client.query('UPDATE logical_orders SET revision=revision+1 WHERE id=$1', [order.id]);
     });
   }
   async consent(owner: Identity, saved: SavedOrder, decision: 'confirm' | 'decline'): Promise<void> {
@@ -269,7 +295,7 @@ export class OrdersRepository {
       await this.noMutation(client, order.id);
       if (decision === 'confirm') {
         const latest = await this.readLocked(client, order);
-        if (!latest.proof || latest.proof.checkout_block) throw new OrdersError('confirmation_required');
+        if (!latest.proof || !canConsent(latest.proof)) throw new OrdersError('confirmation_required');
         if (latest.proof.cart_id) await this.cart(client, owner, latest.proof.cart_id, latest.proof.cart_revision!);
         await this.active(client, owner, latest.snapshot.integration_version_id);
         if (!(await client.query(`SELECT 1 FROM reservations WHERE logical_order_id=$1 AND order_version_id=$2 AND status='active' AND expires_at>clock_timestamp()`, [order.id, latest.snapshot.version_id])).rowCount) throw new OrdersError('reservation_invalid');
