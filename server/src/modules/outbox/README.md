@@ -155,3 +155,23 @@ Both wrappers ran sequentially with a private dependency volume, removed after
 completion. This continuation changes only this owned README and the excluded
 root handoff. The results include the inherited shared patch; the Q18 ownership
 resolution described above remains outstanding.
+
+Attempt-4 ownership-clean recheck of `2066259` on 2026-12-04:
+
+- `sh scripts/checks/run.sh validate`: passed, exit 0 (build/typecheck/schema).
+- `sh scripts/checks/run.sh component`: failed, exit 1; 33 files passed and one
+  failed, 838 tests passed and six failed out of 844, zero skips. All six failures
+  are the existing `retains provider time from shared refund settlement` A/B
+  cases: four expose missing event `occurred_at`, and two expose a pending
+  refund's persisted timestamp becoming null on success without a new timestamp.
+- The other 47 outbox repository/worker tests, all 14 A/B inventory tests and
+  all 36 shared PostgreSQL persistence tests passed. No test assertions were
+  changed, filtered or skipped. The remaining timestamp failures are behavioral
+  evidence of the shared persistence dependency, not an environment failure.
+
+Both wrappers ran sequentially in the pinned Node 24 Docker environment, with
+real PostgreSQL 17/HTTP and a private dependency volume removed afterward. The
+final branch diff against current task base `bf2c0e8` contains only owned outbox
+files; the shared persistence file has an identical blob to that base. The exact
+unapplied patch and regression handoff remain in `persistence-handoff.md`.
+S5 is blocked until the authorized persistence owner fixes atomic refund enqueue.
