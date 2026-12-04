@@ -8,6 +8,7 @@ import { installSecurity, sendSecurityError, type SecurityOptions } from '../../
 import { unauthorized } from '../../platform/security/primitives.js';
 import { buyerTools, executionError, type BuyerTool } from '../executor/service.js';
 import { ExecutorError } from '../executor/errors.js';
+import { compile, validateInput } from '../executor/runtime.js';
 
 const schema = JSON.parse(readFileSync(new URL('../../../../contracts/store-tools.schema.json', import.meta.url), 'utf8'));
 const pairs = ['Search', 'Product', 'Prepare', 'Order', 'Cancel'];
@@ -16,6 +17,7 @@ export const storeToolDefinitions: Tool[] = buyerTools.map((name, i) => ({
   inputSchema: { ...schema.$defs[`${pairs[i]}Input`], $defs: schema.$defs },
   outputSchema: { ...schema.$defs[`${pairs[i]}Output`], $defs: schema.$defs },
 }));
+const outputs = new Map(storeToolDefinitions.map(tool => [tool.name, compile(tool.outputSchema!)]));
 
 /** Official stateless Streamable HTTP. A fresh bearer check on every request
  * makes initialize/list/call subject to both session and credential revocation.
@@ -36,9 +38,14 @@ export function createMcpModule(options: SecurityOptions = {}): ServerModule {
       sdk.setRequestHandler(CallToolRequestSchema, async call => {
         try {
           if (!buyerTools.includes(call.params.name as BuyerTool)) throw new ExecutorError('unsupported_capability');
+          const input = call.params.arguments ?? {};
+          validateInput(call.params.name as BuyerTool, input);
           if (!app.hasDecorator('storeTools')) throw new ExecutorError('dependency_unavailable');
-          const value = await app.storeTools.forMachine(request).execute(call.params.name as BuyerTool, call.params.arguments ?? {});
-          if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ExecutorError('upstream_invalid');
+          const value = await app.storeTools.forMachine(request).execute(call.params.name as BuyerTool, input);
+          if (!outputs.get(call.params.name)!(value)) throw new ExecutorError('upstream_invalid');
+          const output = value as Record<string, unknown>;
+          if (call.params.name === 'prepare_order' && (output.local_order_id !== output.logical_order_id
+            || input.local_order_id !== undefined && output.local_order_id !== input.local_order_id)) throw new ExecutorError('upstream_invalid');
           return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value as Record<string, unknown> };
         } catch (error) {
           return { isError: true, content: [{ type: 'text', text: JSON.stringify(executionError(error, request.id).body) }] };
