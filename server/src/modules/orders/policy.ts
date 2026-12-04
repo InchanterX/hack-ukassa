@@ -5,7 +5,7 @@ import { compile } from '../executor/runtime.js';
 
 export type OrdersReason = 'request_incomplete' | 'composition_unknown' | 'ingredient_excluded' | 'items_changed'
   | 'fulfillment_changed' | 'over_budget' | 'product_unavailable' | 'price_changed' | 'store_changed'
-  | 'reservation_invalid' | 'confirmation_required' | 'integration_inactive';
+  | 'reservation_invalid' | 'confirmation_required' | 'reprepare_required' | 'integration_inactive';
 export class OrdersError extends Error {
   readonly code: string;
   constructor(readonly reason: OrdersReason, code = 'state_conflict') { super(reason); this.code = code; }

@@ -81,9 +81,8 @@ export function createOrdersModule(options: OrdersModuleOptions = {}): ServerMod
     app.addHook('preSerialization', async (request, _reply, payload) => {
       const route = request.routeOptions.url;
       if (request.method !== 'GET' || !['/api/session/state', '/api/orders/:order_id'].includes(route ?? '') || !payload || typeof payload !== 'object') return payload;
-      const owner = security.guest(request);
-      if (route === '/api/session/state' && 'orders' in payload && Array.isArray(payload.orders)) return { ...payload, orders: await orders.project(owner, payload.orders) };
-      if (route === '/api/orders/:order_id' && 'snapshot' in payload) return (await orders.project(owner, [payload as any]))[0];
+      if (route === '/api/session/state' && 'orders' in payload && Array.isArray(payload.orders)) return { ...payload, orders: await orders.project(security.guest(request), payload.orders) };
+      if (route === '/api/orders/:order_id' && 'snapshot' in payload) return (await orders.project(security.guest(request), [payload as any]))[0];
       return payload;
     });
   } };

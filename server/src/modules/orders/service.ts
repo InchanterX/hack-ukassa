@@ -71,7 +71,7 @@ export class OrdersService {
       if (payment) await this.repository.noBarrier(client, orderId);
       await this.repository.noMutation(client, orderId);
       const saved = await this.repository.readLocked(client, order);
-      if (!saved.proof || saved.proof.checkout_block) throw new OrdersError('confirmation_required');
+      if (!saved.proof || saved.proof.checkout_block) throw new OrdersError('reprepare_required');
       if (payment && saved.decision !== 'confirm') throw new OrdersError('confirmation_required');
       if (payment && !(await client.query('SELECT 1 FROM consents WHERE logical_order_id=$1 AND order_version_id=$2 AND store_id=$3 AND principal_id=$4 AND fingerprint=$5', [order.id, versionId, owner.storeId, owner.principalId, saved.fingerprint])).rowCount) throw new OrdersError('confirmation_required');
       if (saved.proof.cart_id && !(await client.query('SELECT 1 FROM carts WHERE id=$1 AND revision=$2 AND store_id=$3 AND principal_id=$4', [saved.proof.cart_id, saved.proof.cart_revision, owner.storeId, owner.principalId])).rowCount) throw new DomainError('stale_version');

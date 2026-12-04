@@ -151,7 +151,7 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     const order = await confirm(await prepare()); await edit(); const edited = await service.view(owner, order.id);
     expect(edited.version_id).not.toBe(order.version_id); expect(edited.consent).toBe('none'); expect(edited.snapshot.total).toEqual(money('170000'));
     await expect(service.consent(owner, order.id, order.version_id, 'confirm', bound())).rejects.toMatchObject({ code: 'stale_version' });
-    await expect(service.consent(owner, order.id, edited.version_id, 'confirm', bound())).rejects.toMatchObject({ reason: 'confirmation_required' });
+    await expect(service.consent(owner, order.id, edited.version_id, 'confirm', bound())).rejects.toMatchObject({ reason: 'reprepare_required' });
     const fresh = await service.prepare(owner, { cart_id: cartId, cart_revision: 2, operation_key: 'prepare-B', fulfillment: policy().fulfillment }, tools());
     expect(fresh.version_id).not.toBe(edited.version_id); expect((await confirm(fresh)).consent).toBe('confirmed');
   });
@@ -159,7 +159,7 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     const order = await prepare(); if (timing === 'after') await confirm(order); if (change === 'composition') storeOrder.lines[0].ingredients = ['картофель', 'капуста']; else storeOrder.total.minor = '170001';
     const invoke = () => timing === 'before' ? confirm(order) : service.beginAttempt(owner, order.id, attemptInput(order.version_id), bound());
     await expect(invoke()).rejects.toMatchObject({ reason: 'store_changed' }); storeOrder.lines[0].ingredients = ['картофель', 'морковь']; storeOrder.total.minor = '170000';
-    await expect(invoke()).rejects.toMatchObject({ reason: 'confirmation_required' }); expect(await rows('payment_attempts')).toEqual([]);
+    await expect(invoke()).rejects.toMatchObject({ reason: 'reprepare_required' }); expect(await rows('payment_attempts')).toEqual([]);
     const fresh = await prepare('new-key'); expect(fresh.version_id).not.toBe(order.version_id); expect(fresh.consent).toBe('none');
   });
   it.each(['price', 'store_version', 'ingredients', 'reserve'])('denies %s drift after consent', async drift => {
@@ -189,11 +189,14 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     release.resolve(); await expect(pending).rejects.toMatchObject({ code: 'stale_version' }); expect((await service.view(owner, order.id)).version_id).toBe(order.version_id);
   });
   it.each(['created', 'pending', 'unknown', 'succeeded'])('reserve A reprepare and cancel at %s conflict before any tool', async status => {
-    const order = await confirm(await prepare()), input = attemptInput(order.version_id); const { attempt } = await service.beginAttempt(owner, order.id, input, bound());
+    const order = await confirm(await prepare()), input = attemptInput(order.version_id);
+    await service.repository.preflight(owner, cartId, 1, 'staged', policy().fulfillment, 7200);
+    const { attempt } = await service.beginAttempt(owner, order.id, input, bound());
     if (status === 'succeeded') await persistence.applyVerifiedSuccess(ownerContext(owner), order.id, { attemptId: attempt.id, providerPaymentId: 'provider-A', correlation: attempt.correlation, amount: money('170000'), evidenceRef: 'synthetic' });
     else if (status !== 'created') await pool.query('UPDATE payment_attempts SET status=$2 WHERE id=$1', [attempt.id, status]);
     const before = [...calls], original = (await rows('payment_attempts'))[0];
     await expect(prepare('reprepare')).rejects.toMatchObject({ code: 'state_conflict' });
+    await expect(prepare('staged')).rejects.toMatchObject({ code: 'state_conflict' });
     await expect(service.cancel(owner, order.id, { operation_key: 'cancel', reason: 'buyer' }, bound())).rejects.toMatchObject({ code: 'state_conflict' });
     expect(calls).toEqual(before); expect((await rows('reservations'))[0].status).toBe('active'); expect((await rows('payment_attempts'))[0]).toEqual(original);
     expect((await service.beginAttempt(owner, order.id, input, bound())).inserted).toBe(false); expect(calls).toEqual(before);
@@ -223,6 +226,13 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
   it('verified unpaid cancel releases reserve', async () => {
     const order = await prepare(), canceled = await service.cancel(owner, order.id, { operation_key: 'cancel', reason: 'buyer' }, bound());
     expect(canceled.status).toBe('canceled'); expect(canceled.snapshot.reservation.status).toBe('released'); expect(await rows('payment_attempts')).toEqual([]);
+  });
+  it('read projection preserves unauthenticated and foreign-resource errors', async () => {
+    const order = await prepare();
+    expect((await app.inject({ method: 'GET', url: '/api/session/state' })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: `/api/orders/${order.id}` })).statusCode).toBe(401);
+    const foreign = await app.inject({ method: 'GET', url: `/api/orders/${order.id}`, headers: { cookie: otherCookie } });
+    expect(foreign.statusCode).toBe(404); expect(foreign.json()).not.toHaveProperty('snapshot');
   });
   it('browser routes enforce origin and owner before effects; decline never pays', async () => {
     const body = { cart_id: cartId, cart_revision: 1, operation_key: 'route-key', fulfillment: policy().fulfillment };
