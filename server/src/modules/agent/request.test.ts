@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conditions, continueRequest, groundedItems } from './request.js';
+import { checkRequestedProduct, conditions, continueRequest, groundedItems } from './request.js';
 export const pizzaRequest = 'Собери заказ на двоих до 1 200 ₽. Нужна пицца без грибов и по квасу каждому. Самовывоз.';
 export const soupRequest = 'Два овощных супа без сельдерея и три морса, доставка, до 1800 ₽';
 export const pizzaProposal = { items: [{ query: 'пицца', source: 'пицца без грибов', quantity: 1 }, { query: 'квас', source: 'по квасу каждому', quantity: 2 }] };
@@ -38,5 +38,23 @@ describe('current-request grounding without historical defaults', () => {
   it('keeps Money exact including decimal and grouped caps', () => {
     expect(conditions('Один суп, самовывоз, до 1 800,05 руб.').budget).toEqual({ minor: '180005', currency: 'RUB' });
     expect(() => conditions('Один суп, самовывоз, до 999999999999999999999 ₽')).toThrow();
+  });
+  it('requires every product clause including omitted uncounted products', () => {
+    const onlySoup = { items: [{ query: 'суп', source: 'два супа', quantity: 2 }] };
+    for (const suffix of [' и хлеб', ', хлеб', ' и сыр']) {
+      expect(() => groundedItems(`два супа${suffix}, самовывоз`, onlySoup)).toThrow('quantity_required');
+    }
+    expect(() => groundedItems('два супа и три морса, самовывоз', onlySoup)).toThrow('items_required');
+    expect(() => groundedItems('два супа, самовывоз', { items: [...onlySoup.items, ...onlySoup.items] })).toThrow('items_required');
+  });
+  it('verifies qualifiers from the entire request clause even if the model quotes only the noun', () => {
+    const item = groundedItems(soupRequest, { items: [{ query: 'суп', source: 'супа', quantity: 2 }, soupProposal.items[1]] })[0];
+    const product = { product_id: 'soup', name: 'Мясной суп', ingredients: ['говядина'], price: { minor: '10000', currency: 'RUB' }, availability: 'available' as const, url: 'https://store.invalid/soup' };
+    expect(() => checkRequestedProduct(item, { ...product, description: 'овощной суп' })).toThrow('attributes_unverified');
+    expect(() => checkRequestedProduct(item, { ...product, name: 'Овощной суп' })).not.toThrow();
+    expect(() => checkRequestedProduct(item, { ...product, name: 'Суп', characteristics: [{ name: 'Вид', value: 'овощной', value_type: 'string' }] })).not.toThrow();
+    const chicken = groundedItems('Два супа с курицей, самовывоз', { items: [{ query: 'суп', source: 'Два супа', quantity: 2 }] })[0];
+    expect(() => checkRequestedProduct(chicken, { ...product, name: 'Суп с курицей', ingredients: null })).toThrow('composition_unknown');
+    expect(() => checkRequestedProduct(chicken, { ...product, ingredients: ['курица'] })).not.toThrow();
   });
 });
