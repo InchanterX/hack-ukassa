@@ -64,7 +64,28 @@ safe error codes are persisted/logged, never upstream bodies or exception text.
 Shutdown aborts HTTP and drains claimed work before releasing an owned pool.
 Injected `DeliverEvent` collaborators must honor the supplied AbortSignal.
 
-Co-located tests use real PostgreSQL 17 and HTTP, with two independently mapped
-synthetic wire profiles through the production executor. These are component
-observations, not live provider/store evidence. No external payment prerequisite
-is claimed complete.
+Co-located tests use real PostgreSQL 17 and HTTP. `outbox.test.ts` exercises two
+independently mapped wire profiles through the production executor, all typed
+outcomes, current B / paid A, claim recovery, stale and late replies, atomic ack
+rollback, transaction-local enqueue, provider time and session-independent polling.
+`fixtures.test.ts` starts the existing store-a/store-b processes, prepares actual
+reserves (both B POSTs use the same key), and compares persisted outcomes with
+their event journals, stock units, available/reserved/committed inventory and
+effect counters after success, both refusals, duplicate delivery, outage and lost
+or contradictory replies. Fixture compilation uses a private temporary directory
+to avoid interference with other suites.
+
+These are component observations, not live provider/store evidence. No external
+payment prerequisite is claimed complete.
+
+Executed in the repository's pinned Node 24 Docker check environment:
+
+- `sh scripts/checks/run.sh validate`: passed on `6dbd4bc` (the implementation is
+  unchanged in subsequent test/documentation commits).
+- `sh scripts/checks/run.sh component`: passed on `897e360`, 34 files / 836 tests,
+  zero skips, including all 59 outbox checks.
+- Focused `vitest run server/src/modules/outbox/outbox.test.ts`: initially 41
+  passed; the final full run covers its expanded 45 cases. Focused
+  `vitest run server/src/modules/outbox/fixtures.test.ts`: 14 passed.
+
+Tests were added after implementation. No prior behavioral RED run is claimed.
