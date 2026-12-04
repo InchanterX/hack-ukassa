@@ -1,5 +1,65 @@
 # Local payment boundary checks — not real MCP evidence
 
+## Attempt 5 operator-channel continuation, 2026-12-04
+
+Tested task revision: `2bbc975bac143d2b7820221ae468a4d169860097`.
+The existing probe/seal/ingest/runner and adapter code are unchanged from
+`e6763335c831e213abff06e8456e9e08b4b3fc4f`. This continuation supplies operator
+commands and updates configuration/evidence status; no behavioral change or
+new application test is claimed. A later README wording clarification and this
+verification record do not change executable code.
+
+The human instruction supersedes the earlier missing-endpoint/profile assumption:
+operator `k8s-node1`, MCP `https://mcp.yookassa.ru`, test shop `1555147`, Bearer
+MCP token, `hack-ukassa/ukassa-yookassa:mcp-token`, backend `PAYMENT_MCP_TOKEN`.
+Only the operator can verify the named Secret/key, access and actual test scope.
+The authoring run made no Kubernetes or external payment calls and searched for
+no credentials. No actual operator bundle/receipt has been received. T03 remains
+OPEN, T16 BLOCKED, R04 blocker. Configured notification URL/events are not delivery
+or authenticity evidence. See [operator commands](../../../scripts/payment-probe/k8s-node1.md)
+and the T22 endpoint/Secret/origin/namespace handoff there.
+
+Compatibility uses the local main ref
+`f839069291e8b557fe77ed6fde78c38af5e6400c`. Shared contracts, SDK/package lock,
+module ports, app/config and configured checks have no diff against the task
+branch. Main does not yet include T03. A temporary archive of main was overlaid
+with **only** the owned T03 files for build/component verification; no merge,
+branch/config/remote mutation or changes to forbidden checkout paths occurred.
+This establishes compatibility with that SHA, not any later unobserved main.
+
+Verification used the configured Node 24.11.1 pinned check service and a fresh
+task-owned dependency volume (`t03-a5-check-xj71e2ds`). The COMPOSE_FILE override
+changes only that volume name. Runs were sequential to avoid concurrent npm ci.
+The historical shared-volume label warning and Fastify deprecation warning are
+non-failing; shared resources were left untouched. The task-owned volume and
+temporary archives/checkout/overlays/logs were removed after checks.
+
+| Executed command / procedure | Scope | Actual outcome |
+| --- | --- | --- |
+| `npx vitest run server/src/modules/payment-provider` after `npm ci` in the configured check service | Existing evidence/adapter regressions | PASS, exit 0: 2 files, 131 tests (105 evidence, 26 provider); start 12:26:37 UTC, duration 4.25s. |
+| `COMPOSE_FILE=<compose>:<volume-only-override> sh scripts/checks/run.sh validate` | Task revision, all workspace builds/types/schema compilation | PASS, exit 0. |
+| Same dispatcher with `component` | Task revision, full configured suite | PASS, exit 0: 10 files, 150 tests; start 12:27:48 UTC, duration 14.44s. |
+| Same dispatcher with `validate` in temporary main+T03 overlay | Compatibility build/types/schema compilation | PASS, exit 0. |
+| Same dispatcher with `component` in that overlay | Compatibility suite including other merged modules | PASS, exit 0: 20 files, 504 tests; start 12:29:14 UTC, duration 70.45s. |
+| Extract 7 Bash blocks from operator runbook and run `bash -n`; parse status JSON | Command syntax and machine-readable status | PASS. No operator/network commands executed. |
+| Execute documented `git bundle create/verify`, local fetch and detached checkout by full SHA in a temporary repository | Source transfer procedure | PASS: exact e676333 SHA, clean checkout, no configured remote. No branch/remotes/config changed in the task repository. |
+| Execute the runbook's credential conversion snippet using synthetic stdin on host Node 22 | Private token file handling, not Kubernetes/MCP | PASS: correct JSON and 0600 mode, exclusive creation rejects overwrite, empty/malformed/short/whitespace-token inputs fail without token output. Four invalid inputs tested. |
+| CLI startup with missing inputs under pinned Node24 SDK dependencies | Import/usage failure compatibility, no network | PASS: probe/seal/ingest each import pinned dependencies and return expected exit 2 with the generic usage failure, no stdout or network. |
+| `git diff --check` | Owned documentation diff | PASS. |
+
+No local pass establishes actual MCP correlation/idempotency/recovery, upstream
+retry behavior, status/refund authentication, callback authenticity or payment
+expiry. Obtain the actual operator artifacts and separate trusted receiver
+receipt, ingest, then review and bind only proven mapping. Missing guarantees
+remain specific required observations in [status.json](status.json). No alternate
+payment path or new approval gate is added; independent tasks continue.
+
+The following report is historical. Its statements about missing endpoint/profile
+and access questions describe the prior run and are superseded by the attempt-5
+human instruction and operator-channel status above.
+
+## Historical 2026-12-03 implementation checks
+
 Recorded 2026-12-03. Current implementation revision:
 `eed63f9f20bdf34913612ec6712534b0681bb608`.
 These checks validate local code and deliberate fake seams. No real provider

@@ -29,7 +29,7 @@ operator's private profile JSON must contain:
 
 | Field | Required meaning |
 | --- | --- |
-| `endpoint` | Explicit authorized HTTPS MCP endpoint, no credentials/query/fragment. Never published. |
+| `endpoint` | Explicit authorized HTTPS MCP endpoint, no credentials/query/fragment. The capture records only its nonsecret label. |
 | `endpointLabel` | Nonsecret service label, no URL or credentials. |
 | `profile` | `{mode:"test", id:<permitted profile>, storeId:<test store>}`. The label alone is not proof that credentials are test-scoped. |
 | `origin` | `{kind:"operator-run" or "authorized-runner", runnerId, authorizationRef}`. Reference existing runner/operator authorization, never its secret. |
