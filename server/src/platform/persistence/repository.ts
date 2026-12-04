@@ -218,13 +218,14 @@ export class PostgresPersistence implements PersistencePort {
       if (attempt.status !== 'succeeded') throw new DomainError('state_conflict');
       amount.sameCurrency(Money.fromMinor(attempt.expected_minor, attempt.currency));
       const previous = (await client.query(`SELECT * FROM refunds WHERE store_id=$1 AND provider=$2 AND provider_refund_id=$3 FOR UPDATE`, [ctx.storeId, attempt.provider, verified.providerRefundId])).rows[0];
+      const providerOccurredAt: Date | null = verified.providerOccurredAt ?? previous?.provider_occurred_at ?? null;
       if (previous) {
         if (previous.logical_order_id !== orderId || previous.payment_attempt_id !== attempt.id || previous.amount_minor !== amount.minor.toString() || previous.currency !== amount.currency) throw new DomainError('idempotency_conflict');
         if (previous.status === verified.status) return;
-        await client.query('UPDATE refunds SET status=$2,evidence_ref=$3,provider_occurred_at=$4 WHERE id=$1', [previous.id, verified.status, verified.evidenceRef, verified.providerOccurredAt ?? null]);
+        await client.query('UPDATE refunds SET status=$2,evidence_ref=$3,provider_occurred_at=$4 WHERE id=$1', [previous.id, verified.status, verified.evidenceRef, providerOccurredAt]);
       } else {
         await client.query(`INSERT INTO refunds(id,logical_order_id,payment_attempt_id,store_id,provider,provider_refund_id,amount_minor,currency,status,evidence_ref,provider_occurred_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [verified.id, orderId, attempt.id, ctx.storeId, attempt.provider, verified.providerRefundId, amount.minor.toString(), amount.currency, verified.status, verified.evidenceRef, verified.providerOccurredAt ?? null]);
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [verified.id, orderId, attempt.id, ctx.storeId, attempt.provider, verified.providerRefundId, amount.minor.toString(), amount.currency, verified.status, verified.evidenceRef, providerOccurredAt]);
       }
       const refundId = previous?.id ?? verified.id;
       await client.query("INSERT INTO reconciliation_jobs(id,logical_order_id,payment_attempt_id,refund_id,kind) VALUES ($1,$2,$3,$4,'refund') ON CONFLICT DO NOTHING", [randomUUID(), orderId, attempt.id, refundId]);
@@ -233,7 +234,8 @@ export class PostgresPersistence implements PersistencePort {
       const eventId = randomUUID();
       const payload = { event_id: eventId, type: 'refund.succeeded', local_order_id: orderId, logical_order_id: orderId,
         order_version_id: version.id, external_order_id: version.external_order_id, payment_id: attempt.provider_payment_id,
-        refund_id: verified.providerRefundId, amount: amount.toJSON() };
+        refund_id: verified.providerRefundId, amount: amount.toJSON(),
+        ...(providerOccurredAt ? { occurred_at: providerOccurredAt.toISOString() } : {}) };
       await client.query(`INSERT INTO outbox(event_id,logical_order_id,order_version_id,payment_attempt_id,refund_id,type,payload,payload_hash)
         VALUES ($1,$2,$3,$4,$5,'refund.succeeded',$6,$7)`, [eventId, orderId, version.id, attempt.id, refundId, JSON.stringify(payload), fingerprint(payload)]);
     });

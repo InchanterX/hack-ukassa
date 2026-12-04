@@ -7,6 +7,7 @@ import { createConnection, createServer, type AddressInfo, type Socket } from 'n
 import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
+import { fingerprint } from '../../domain/fingerprint.js';
 import { PostgresPersistence } from './repository.js';
 import { MIGRATION_LOCK, runMigrations } from './migrations.js';
 import { transaction, withLogicalOrder } from './transaction.js';
@@ -566,6 +567,39 @@ describe('PostgreSQL durable state contracts', () => {
     expect((await pool.query('SELECT status FROM payment_attempts')).rows[0].status).toBe('succeeded');
     await expect(repo.applyVerifiedRefund(worker,'order',{...refund('bad-currency','1'),amount:{minor:'1',currency:'USD'}})).rejects.toMatchObject({code:'currency_mismatch'});
     await expect(repo.applyVerifiedRefund(worker,'order',{...refund('stale','600'),providerRefundId:`REF/${winner}`,status:'canceled'})).rejects.toMatchObject({code:'state_conflict'});
+  });
+
+  it.each([
+    { label: 'a known provider time', providerOccurredAt: new Date('2026-01-03T06:04:05.123+03:00') },
+    { label: 'no provider time', providerOccurredAt: undefined },
+  ])('settles a pending refund with $label and keeps its outbox event stable on replay', async ({ providerOccurredAt }) => {
+    await successful();
+    const refund = {
+      id: 'timed-refund', attemptId: 'attempt', providerRefundId: 'REF/timed',
+      amount: money('300'), evidenceRef: 'verified/refund',
+    };
+    await repo.applyVerifiedRefund(worker, 'order', { ...refund, status: 'pending', providerOccurredAt });
+    expect((await pool.query("SELECT event_id FROM outbox WHERE type='refund.succeeded'")).rows).toEqual([]);
+
+    const settled = { ...refund, status: 'succeeded' as const };
+    await repo.applyVerifiedRefund(worker, 'order', settled);
+    const refundRow = await pool.query('SELECT status,provider_occurred_at FROM refunds WHERE id=$1', [refund.id]);
+    expect(refundRow.rows).toEqual([{ status: 'succeeded', provider_occurred_at: providerOccurredAt ?? null }]);
+
+    const eventQuery = "SELECT event_id,payload,payload_hash FROM outbox WHERE type='refund.succeeded'";
+    const { rows } = await pool.query(eventQuery);
+    expect(rows).toHaveLength(1);
+    const [{ payload, payload_hash: payloadHash }] = rows;
+    if (providerOccurredAt) {
+      expect(payload.occurred_at).toBe('2026-01-03T03:04:05.123Z');
+    } else {
+      expect(payload).not.toHaveProperty('occurred_at');
+    }
+    expect(payloadHash).toBe(fingerprint(payload));
+
+    await repo.applyVerifiedRefund(worker, 'order', { ...settled, providerOccurredAt: new Date('2026-01-04T00:00:00Z') });
+    expect((await pool.query(eventQuery)).rows).toEqual(rows);
+    expect((await pool.query('SELECT status,provider_occurred_at FROM refunds WHERE id=$1', [refund.id])).rows).toEqual(refundRow.rows);
   });
 
   it('keeps finances and unfinished jobs through credential/dialogue cleanup and pool restart', async () => {
