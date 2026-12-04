@@ -3,11 +3,17 @@ import type { RequestPolicy } from '../orders/policy.js';
 import { compile } from '../executor/runtime.js';
 import type { Product } from '../../generated/store-tools.js';
 
-export class DialogueError extends Error { constructor(readonly reason: string) { super(reason); } }
+export class DialogueError extends Error { constructor(readonly reason: string, readonly target?: string) { super(reason); } }
 export const normalize = (text: string) => text.normalize('NFKC').toLocaleLowerCase('ru').replaceAll('ё', 'е');
 export interface RequestedItem { query: string; quantity: number; source: string }
 export interface ShoppingProposal { items: RequestedItem[] }
 export interface GroundedItem extends RequestedItem { required_terms: string[]; ingredient_terms: string[] }
+export interface PendingCondition { text: string; field: 'fulfillment' | 'quantity' | 'budget' | 'composition'; target?: string }
+export function pendingCondition(text: string, reason: string, target?: string): PendingCondition | undefined {
+  const fields: Record<string, PendingCondition['field']> = { fulfillment_required: 'fulfillment', quantity_required: 'quantity', budget_required: 'budget', composition_required: 'composition' };
+  const field = fields[reason];
+  return field ? { text, field, ...(target ? { target } : {}) } : undefined;
+}
 export const proposalSchema = { type: 'object', additionalProperties: false, required: ['items'], properties: {
   items: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', additionalProperties: false,
     required: ['query', 'quantity', 'source'], properties: {
@@ -24,6 +30,7 @@ function count(text: string): number | undefined {
   return values.length === 1 ? values[0] : undefined;
 }
 const exclusions = () => /(?:без\s+|without\s+)([^.;!?]+?)(?=\s+(?:и|and)\s+(?:по\s|\d|один|одна|одну|два|две|три|четыре|пять|one|two|three|нуж)|,\s*(?:самовывоз|доставк|pickup|delivery|до|бюджет|\d|один|одна|два|две|три|one|two|three)|[.;!?]|$)/gu;
+const emptyComposition = () => /(?:без|without)(?=\s*[,.;!?]|\s*$|\s+(?:и|and)\s)/giu;
 const cap = () => /(?:до|бюджет(?:ом)?|under|budget)\s*\d[\d \u00a0]*(?:[.,]\d{1,2})?\s*(?:₽|руб[\p{L}]*\.?|rub)/gu;
 function productClauses(text: string): string[] {
   return normalize(text).replace(exclusions(), '').replace(cap(), '')
@@ -53,6 +60,7 @@ export function conditions(text: string): Omit<RequestPolicy, 'items'> {
   const value = normalize(text);
   const pickup = /самовывоз|pickup|pick.up/u.test(value), delivery = /доставк|delivery/u.test(value);
   if (pickup === delivery) throw new DialogueError('fulfillment_required');
+  if (emptyComposition().test(value)) throw new DialogueError('composition_required');
   const excluded = [...value.matchAll(exclusions())]
     .flatMap(match => match[1].split(/\s+(?:и|and)\s+|\s*[,/]\s*/)).map(term => term.trim()).filter(Boolean);
   if (/(?:^|[^\p{L}])(?:без|without)(?=[^\p{L}]|$)/u.test(value) && !excluded.length) throw new DialogueError('composition_required');
@@ -90,7 +98,7 @@ export function groundedItems(text: string, proposal: ShoppingProposal): Grounde
       quantity = count(value.match(/(?:на|for)\s+(\S+)/u)?.[1] ?? '');
     }
     if (quantity === undefined && !(phrase.match(/[\p{L}]+|\d+/gu) ?? []).some(word => counts[word] !== undefined || /^\d+$/.test(word)) && /^(?:(?:нужна|нужен|нужно|хочу|закажи|купи|добавь|мне|пожалуйста|a)\s+)*(?:пицц[ау]|суп|морс|квас[ау]?|pizza|soup|drink)(?:$|[^\p{L}])/u.test(phrase.trim())) quantity = 1;
-    if (quantity !== item.quantity) throw new DialogueError('quantity_required');
+    if (quantity !== item.quantity) throw new DialogueError('quantity_required', clause);
     const [attributes, ingredients = ''] = clause.split(/\s+(?:с|со|with)\s+/u);
     return { ...item, quantity, required_terms: itemWords(attributes), ingredient_terms: itemWords(ingredients) };
   });
@@ -98,7 +106,7 @@ export function groundedItems(text: string, proposal: ShoppingProposal): Grounde
   // a request prefix. An omitted uncounted bread is a missing quantity, not assent
   // to preparing just the soups. Unsupported clauses also fail closed.
   for (const clause of clauses) {
-    if (!used.has(clause)) throw new DialogueError(count(clause) === undefined ? 'quantity_required' : 'items_required');
+    if (!used.has(clause)) throw new DialogueError(count(clause) === undefined ? 'quantity_required' : 'items_required', clause);
   }
   return grounded;
 }
@@ -116,16 +124,40 @@ export const reasonText: Record<string, string> = {
   confirmation_required: 'Для оплаты нужно отдельно подтвердить текущую карточку заказа.',
   reprepare_required: 'Заказ изменился. Подготовьте новую карточку перед подтверждением.',
 };
-export function failureText(reason: string): string {
-  return (reasonText[reason] ?? (/limit|session_tokens|session_cost/.test(reason)
+export function failureText(reason: string, target?: string): string {
+  return ((reason === 'quantity_required' && target ? `Уточните количество товара «${target}».` : reasonText[reason]) ?? (/limit|session_tokens|session_cost/.test(reason)
     ? `Обработка остановлена: ${reason}. Новые действия не выполняются.`
     : 'Не удалось проверить результат операции. Обновите состояние заказа и попробуйте позже.')) + ' Оплата не запускалась.';
 }
 
 /** A short answer fills only the condition explicitly requested by the last turn. */
-export function continueRequest(text: string, pending?: { text: string; field: 'fulfillment' }): string {
+export function continueRequest(text: string, pending?: PendingCondition): string {
   const value = normalize(text).trim().replace(/[.!]+$/u, '').trim();
-  if (!pending || !['самовывоз', 'доставка', 'pickup', 'delivery'].includes(value)) return text;
-  const previous = pending.text.replace(/самовывоз[\p{L}]*|доставк[\p{L}]*|pickup|delivery/giu, '');
-  return `${previous}. ${text}`;
+  if (!pending) return text;
+  if (pending.field === 'fulfillment' && ['самовывоз', 'доставка', 'pickup', 'delivery'].includes(value)) {
+    const previous = pending.text.replace(/самовывоз[\p{L}]*|доставк[\p{L}]*|pickup|delivery/giu, '');
+    return `${previous}. ${text}`;
+  }
+  if (pending.field === 'quantity' && pending.target) {
+    const quantity = count(value);
+    if (quantity === undefined || quantity < 1 || quantity > 1000 || words(value).some(word => counts[word] === undefined && !/^\d+$/.test(word)
+      && !/^(?:штук[аи]?|шт|pieces?)$/u.test(word))) return text;
+    const previous = normalize(pending.text), at = previous.indexOf(pending.target);
+    if (at < 0 || previous.indexOf(pending.target, at + 1) >= 0) return text;
+    const target = words(pending.target).filter(word => counts[word] === undefined && !/^\d+$/.test(word)).join(' ');
+    return `${previous.slice(0, at)}${quantity} ${target}${previous.slice(at + pending.target.length)}`;
+  }
+  if (pending.field === 'budget' && /^(?:(?:до|бюджет|under|budget)\s*)?\d[\d \u00a0]*(?:[.,]\d{1,2})?\s*(?:₽|руб(?:лей|ля|ль)?\.?|rub)?$/u.test(value)) {
+    const amount = value.match(/\d[\d \u00a0]*(?:[.,]\d{1,2})?/u)![0].trim();
+    const previous = pending.text.replace(/(?<![\p{L}])(?:до|бюджет(?:ом)?|under|budget)(?![\p{L}])\s*(?:\d[\d \u00a0]*(?:[.,]\d+)?\s*(?:₽|(?!самовывоз|доставк|pickup|delivery)[\p{L}$€]+)?|[^\s,.;!?]*)/giu, '');
+    return `${previous}. До ${amount} RUB`;
+  }
+  if (pending.field === 'composition') {
+    const ingredients = value.replace(/^(?:без|without)\s+/u, '');
+    // A compact ingredient answer cannot supply new products/actions or conditions.
+    if (!/^[\p{L} -]{2,120}$/u.test(ingredients) || /самовывоз|доставк|pickup|delivery|подтвер|купи|закаж|нуж|бюджет|суп|пицц|морс|квас/u.test(ingredients)
+      || words(ingredients).some(word => counts[word] !== undefined)) return text;
+    return pending.text.replace(emptyComposition(), `без ${ingredients}`);
+  }
+  return text;
 }

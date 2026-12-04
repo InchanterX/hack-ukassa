@@ -6,11 +6,11 @@ import { transaction } from '../../platform/persistence/transaction.js';
 import type { SessionRepository } from '../sessions/repository.js';
 import type { Message } from '../model/messages.js';
 import type { ChatInput } from './input.js';
-import { DialogueError } from './request.js';
+import { DialogueError, type PendingCondition } from './request.js';
 
 type Run = components['schemas']['Run'];
 export type ProductView = NonNullable<components['schemas']['OwnerMessage']['product_view']>;
-export interface Reply { pending?: { text: string; field: 'fulfillment' }; text: string; product_view?: ProductView; card?: { order_id: string; version_id: string } }
+export interface Reply { pending?: PendingCondition; text: string; product_view?: ProductView; card?: { order_id: string; version_id: string } }
 interface Row { id: string; fingerprint: string; message_ids: string[]; status: 'running' | Run['status']; reason: string | null }
 const project = (row: Row): Run => ({ id: row.id, status: row.status === 'running' ? 'unknown' : row.status,
   message_ids: row.message_ids, ...(row.reason ? { reason: row.reason } : row.status === 'running' ? { reason: 'run_in_progress' } : {}) });
