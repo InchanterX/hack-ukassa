@@ -218,6 +218,25 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     expect(calls).toEqual(before); expect((await rows('reservations'))[0].status).toBe('active'); expect((await rows('payment_attempts'))[0]).toEqual(original);
     expect((await service.beginAttempt(owner, order.id, input, bound())).inserted).toBe(false); expect(calls).toEqual(before);
   });
+  it.each(['created', 'pending', 'unknown'])('cart edit preserves awaiting_payment and attempt A at %s', async status => {
+    const a = await confirm(await prepare());
+    const { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound());
+    if (status !== 'created') await pool.query('UPDATE payment_attempts SET status=$2 WHERE id=$1', [attempt.id, status]);
+    const original = (await rows('payment_attempts'))[0];
+    const reserve = (await rows('reservations')).find(r => r.order_version_id === a.version_id);
+    expect((await service.view(owner, a.id)).status).toBe('awaiting_payment');
+    await edit();
+    const edited = await service.view(owner, a.id);
+    expect(edited.status).toBe('awaiting_payment');
+    expect(edited.version_id).not.toBe(a.version_id);
+    expect(edited.consent).toBe('none');
+    expect((await rows('payment_attempts'))[0]).toEqual(original);
+    expect((await rows('reservations')).find(r => r.order_version_id === a.version_id)).toEqual(reserve);
+    const before = [...calls];
+    await expect(service.consent(owner, a.id, a.version_id, 'confirm', bound())).rejects.toBeDefined();
+    await expect(prepare('edit-reprepare')).rejects.toMatchObject({ code: 'state_conflict' });
+    expect(calls).toEqual(before);
+  });
   it('B consent preserves unknown attempt A; late success keeps current B / paid A and reserve/outbox A', async () => {
     const a = await confirm(await prepare()), { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound()); await pool.query("UPDATE payment_attempts SET status='unknown' WHERE id=$1", [attempt.id]);
     const original = (await rows('payment_attempts'))[0], b = await confirm(await seededB(a.id)); expect(b.version_id).toBe('B'); expect(b.consent).toBe('confirmed'); expect((await rows('payment_attempts'))[0]).toEqual(original);

@@ -178,8 +178,7 @@ export class OrdersRepository {
       SELECT logical_order_id,$3,reservation_id,status,expires_at FROM reservations WHERE logical_order_id=$1 AND order_version_id=$2`, [order.id, order.current_version_id, id]);
     await client.query(`INSERT INTO orders_version_proofs(logical_order_id,version_id,policy,products,cart_id,cart_revision,checkout_block)
       VALUES ($1,$2,$3,'[]',$4,$5,'reprepare_required')`, [order.id, id, JSON.stringify(policy), cartId, revision]);
-    await client.query(`UPDATE logical_orders SET current_version_id=$2,revision=revision+1,
-      status=CASE WHEN paid_version_id IS NULL THEN 'awaiting_confirmation'::order_state ELSE status END WHERE id=$1`, [order.id, id]);
+    await client.query(`UPDATE logical_orders SET current_version_id=$2,revision=revision+1 WHERE id=$1`, [order.id, id]);
   }
   async read(owner: Identity, orderId: string): Promise<SavedOrder> {
     return withLogicalOrder(this.pool, ownerContext(owner), orderId, async (client, order) => {
