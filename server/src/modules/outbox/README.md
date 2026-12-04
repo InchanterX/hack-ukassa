@@ -42,23 +42,18 @@ Database deferred constraints reject financial success without an event. This
 function does not authenticate provider evidence or authorize settlement.
 
 Existing shared `PostgresPersistence.applyVerifiedSuccess/applyVerifiedRefund`
-atomically enqueue events consumed by this worker. The shared refund enqueue path
-also needs to include verified `providerOccurredAt` as UTC `occurred_at` **before**
-hashing and inserting the immutable event. It must retain a pending refund's
-persisted time when the successful observation omits it, and keep the timestamp,
-event ID, payload and hash unchanged on duplicate success. Existing immutable
-events must never be enriched.
+atomically enqueue events consumed by this worker. Main commit
+`2f847aa06d5db64f7aeba7d33638303d900423aa` fixes shared refund enqueue: it includes
+available provider time as UTC `occurred_at` before hashing/inserting the immutable
+event, retains pending provider time when success omits it, and preserves the
+original time/event/payload/hash on duplicate success.
 
-That shared persistence fix is outside this task's technical `owned_files`.
-Attempt 4 removed only the inherited `6fe07bd` patch, as explicitly instructed by
-the human, preserving the accepted persistence code in task base `bf2c0e8`.
-The shared file now has no net diff against that base. The exact proposed patch
-and required regression are preserved in [persistence-handoff.md](persistence-handoff.md)
-and the excluded root `HANDOFF.md`; the patch is **not applied**. Its authorized
-owner must supply the fix, or technical ownership must actually expand before
-this task may edit it. S5 remains blocked on this provider timestamp dependency.
-Historical passing checks below include the removed patch and do not establish
-passing checks for the ownership-clean branch.
+Attempt 6 starts from the instructed rebased T15 commit `bb8c628`, whose base is
+that main commit. The shared persistence file is identical to main; this task
+has not reapplied the patch. All seven net changed paths are owned outbox files.
+[persistence-handoff.md](persistence-handoff.md) preserves the historical patch
+and regression description, with the dependency marked resolved in the base.
+The earlier blocker and failed-check reports below describe older revisions.
 
 The A/B shared-refund regression exercises direct success and pending-to-success
 with supplied or retained provider time, lost reply, retry and deduplication.
@@ -96,6 +91,8 @@ to avoid interference with other suites.
 
 These are component observations, not live provider/store evidence. No external
 payment prerequisite is claimed complete.
+
+## Historical evidence before the updated base
 
 Historical checks before the attempt-2 shared-refund regressions, executed in the
 repository's pinned Node 24 Docker check environment:
@@ -174,4 +171,5 @@ real PostgreSQL 17/HTTP and a private dependency volume removed afterward. The
 final branch diff against current task base `bf2c0e8` contains only owned outbox
 files; the shared persistence file has an identical blob to that base. The exact
 unapplied patch and regression handoff remain in `persistence-handoff.md`.
-S5 is blocked until the authorized persistence owner fixes atomic refund enqueue.
+At that revision, S5 was blocked until the authorized persistence owner fixed atomic
+refund enqueue. The fix is now included in the attempt-6 base as described above.
