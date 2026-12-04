@@ -21,10 +21,17 @@ No request, headers, cookies, credentials, or payment authority enter model tool
 The model proposes search queries and literal current-request quantity evidence.
 The server parses RUB caps with exact integer arithmetic, exclusions and explicit
 pickup/delivery. It refuses missing/ambiguous conditions rather than inheriting
-historical defaults. A short fulfillment answer may complete only the immediately
-persisted missing-fulfillment question, including after reload. Counted product
-clauses cannot disappear from a cheaper model proposal. Current detail proves ingredients; search names cannot prove
-composition. Candidate exploration and basket size are bounded. The cheapest
+historical defaults. A short answer may complete only the immediately persisted
+missing fulfillment, quantity, RUB budget or excluded-composition condition,
+including after reload. Quantity questions retain the particular unresolved clause;
+the other requested products and conditions remain intact. A fresh complete request
+replaces pending context. Every product clause, including uncounted products, must
+be represented before preparing. Required product terms come from the full request
+clause even if the model quotes only its noun. Current detail name/typed string
+characteristics must confirm product qualifiers; explicit positive ingredients and
+exclusions require the ingredient array. Descriptions cannot prove attributes or
+composition. Matching uses conservative inflections, not model semantic inference;
+unsupported wording fails closed. Candidate exploration and basket size are bounded. The cheapest
 verified candidate for each requested item is tried; if no basket fits, the user
 can change the request. This is not an exhaustive catalogue/knapsack optimizer.
 Final store total (including delivery) and reserve are validated by orders.
