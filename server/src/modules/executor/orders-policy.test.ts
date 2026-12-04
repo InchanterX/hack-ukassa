@@ -442,6 +442,102 @@ describe('production shared orders policy with PostgreSQL 17 and HTTP', () => {
       expect(journal).toEqual([]); expect(await intents()).toEqual([]);
     });
 
+    it('forAgent rejects another authenticated owner before prepare/read/cancel or saved-result disclosure', async () => {
+      const ownerAgent = agent;
+      const other = await app.security.repository.create('guest', 3600, 3600);
+      const bound = await app.inject({ method: 'GET', url: '/api/agent-probe', headers: { cookie: `${GUEST_COOKIE}=${other.token}` } });
+      expect(bound.statusCode).toBe(200);
+      const foreignAgent = agent;
+      await expect(foreignAgent.execute('prepare_order', input)).rejects.toMatchObject({ code: 'not_found' });
+      expect(journal).toEqual([]); expect(await intents()).toEqual([]);
+
+      const result = await ownerAgent.execute('prepare_order', input) as any;
+      const originalOrder = await repo.readOrder(owner, 'order');
+      const originalIntents = await intents();
+      // These tool arguments enter after authentication, as model outputs do;
+      // the request hook has never seen these foreign order references.
+      await expect(foreignAgent.execute('prepare_order', input)).rejects.toMatchObject({ code: 'not_found' });
+      await expect(foreignAgent.execute('prepare_order', { ...input, operation_key: 'foreign-key' })).rejects.toMatchObject({ code: 'not_found' });
+      await expect(foreignAgent.execute('get_order', { external_order_id: result.external_order_id })).rejects.toMatchObject({ code: 'not_found' });
+      await expect(foreignAgent.execute('cancel_order', { external_order_id: result.external_order_id, operation_key: 'foreign-cancel', reason: 'buyer request' })).rejects.toMatchObject({ code: 'not_found' });
+      expect(journal.map(j => j.path)).toEqual(['/estimate', '/reserve']);
+      expect([...effects]).toEqual([['/estimate', 1], ['/reserve', 1]]);
+      expect(await intents()).toEqual(originalIntents);
+      expect(await repo.readOrder(owner, 'order')).toEqual(originalOrder);
+    });
+
+    it.each(['expired', 'revoked'].flatMap(state => [false, true].map(completed => [state, completed] as const)))('forAgent rejects a cached %s session, including completed replay=%s', async (state, completed) => {
+      if (completed) await agent.execute('prepare_order', input);
+      const originalIntents = await intents();
+      const originalOrder = await repo.readOrder(owner, 'order');
+      if (state === 'expired') await pool.query("UPDATE guest_sessions SET issued_at=clock_timestamp()-interval '2 seconds',expires_at=clock_timestamp()-interval '1 second' WHERE id='session'");
+      else await app.security.repository.revoke({ kind: 'guest', storeId: 'store', principalId: 'guest', sessionId: 'session', expiresAt: new Date('2100-01-01') });
+      for (const [tool, args] of [
+        ['prepare_order', input],
+        ['get_order', { external_order_id: ' 00/order ' }],
+        ['cancel_order', { external_order_id: ' 00/order ', operation_key: 'cancel', reason: 'buyer request' }],
+      ] as const) await expect(agent.execute(tool, args)).rejects.toMatchObject({ code: 'unauthenticated' });
+      expect((await app.inject({ method: 'GET', url: '/api/agent-probe', headers: headers() })).statusCode).toBe(401);
+      expect(journal.map(j => j.path)).toEqual(completed ? ['/estimate', '/reserve'] : []);
+      expect([...effects]).toEqual(completed ? [['/estimate', 1], ['/reserve', 1]] : []);
+      expect(await intents()).toEqual(originalIntents);
+      expect(await repo.readOrder(owner, 'order')).toEqual(originalOrder);
+    });
+
+    it('forAgent rejects a conflicting reserve-A reprepare while the original intent is in HTTP', async () => {
+      await repo.saveVersion(owner, 'order', '0', version('A'));
+      let entered!: () => void, release!: () => void;
+      const reached = new Promise<void>(resolve => { entered = resolve; });
+      const blocked = new Promise<void>(resolve => { release = resolve; });
+      beforeReply = async path => { if (path === '/estimate') { entered(); await blocked; } };
+      const pending = agent.execute('prepare_order', input);
+      try {
+        await Promise.race([reached, pending.then(() => { throw new Error('Prepare finished before the controlled HTTP boundary'); })]);
+        const originalIntents = await intents();
+        expect(originalIntents).toHaveLength(1);
+        expect(originalIntents[0]).toMatchObject({ scope: 'reprepare', reservation_version_id: 'A', status: 'processing', operation_key: input.operation_key });
+        await expect(agent.execute('prepare_order', { ...input, operation_key: 'conflicting-reprepare' })).rejects.toMatchObject({ code: 'state_conflict' });
+        await expect(agent.execute('prepare_order', { ...input, requested_ttl_seconds: 30 })).rejects.toMatchObject({ code: 'idempotency_conflict' });
+        expect(await intents()).toEqual(originalIntents);
+        expect(journal.map(j => j.path)).toEqual(['/estimate']);
+        expect((await repo.readOrder(owner, 'order')).current_version_id).toBe('A');
+      } finally { release(); await pending.catch(() => undefined); }
+      const result = await pending as any;
+      expect((await repo.readOrder(owner, 'order')).current_version_id).toBe(result.version_id);
+      expect(journal.map(j => j.body)).toEqual([{ items: input.items, request_key: input.operation_key }, { estimate_id: ' 00/estimate ', request_key: input.operation_key }]);
+      expect([...effects]).toEqual([['/estimate', 1], ['/reserve', 1]]);
+    });
+
+    it('forAgent replays the original immutable result after module restart and conflicts on changed arguments before HTTP', async () => {
+      const result = await agent.execute('prepare_order', input) as any;
+      await repo.saveVersion(owner, 'order', (await repo.readOrder(owner, 'order')).revision, version('B'));
+      await start();
+      const originalIntents = await intents();
+      expect(await agent.execute('prepare_order', structuredClone(input))).toEqual(result);
+      for (const changed of [{ ...input, requested_ttl_seconds: 30 }, { ...input, items: [{ product_id: ' 001 ', quantity: 3 }] }]) {
+        await expect(agent.execute('prepare_order', changed)).rejects.toMatchObject({ code: 'idempotency_conflict' });
+      }
+      expect(await intents()).toEqual(originalIntents);
+      expect((await repo.readOrder(owner, 'order')).current_version_id).toBe('B');
+      expect((await pool.query('SELECT id FROM order_versions')).rows.map(row => row.id).sort()).toEqual(['B', result.version_id].sort());
+      expect(journal.map(j => j.body)).toEqual([{ items: input.items, request_key: input.operation_key }, { estimate_id: ' 00/estimate ', request_key: input.operation_key }]);
+      expect([...effects]).toEqual([['/estimate', 1], ['/reserve', 1]]);
+    });
+
+    it('forAgent never blindly retries an unknown mutation without operator replay proof', async () => {
+      config.replay = {}; await start(); lostReply = true;
+      await expect(agent.execute('prepare_order', input)).rejects.toMatchObject({ code: 'operation_unknown' });
+      await start();
+      await expect(agent.execute('prepare_order', input)).rejects.toMatchObject({ code: 'operation_unknown' });
+      await expect(agent.execute('prepare_order', { ...input, operation_key: 'replacement-key' })).rejects.toMatchObject({ code: 'state_conflict' });
+      await expect(agent.execute('prepare_order', { ...input, requested_ttl_seconds: 30 })).rejects.toMatchObject({ code: 'idempotency_conflict' });
+      expect((await intents()).map(intent => ({ key: intent.operation_key, status: intent.status, result: intent.result }))).toEqual([{ key: input.operation_key, status: 'unknown', result: { code: 'operation_unknown' } }]);
+      expect((await pool.query('SELECT id FROM order_versions')).rows).toEqual([]);
+      expect((await pool.query('SELECT order_version_id FROM reservations')).rows).toEqual([]);
+      expect(journal.map(j => j.path)).toEqual(['/estimate', '/reserve']);
+      expect([...effects]).toEqual([['/estimate', 1], ['/reserve', 1]]);
+    });
+
     it('MCP never accepts a guest cookie, revoked bearer, owner injection or worker effects', async () => {
       expect((await app.inject({ method: 'POST', url: '/mcp', headers: { cookie: headers().cookie }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' } })).statusCode).toBe(401);
       const sdk = await mcp();
