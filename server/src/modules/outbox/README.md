@@ -42,24 +42,19 @@ Database deferred constraints reject financial success without an event. This
 function does not authenticate provider evidence or authorize settlement.
 
 Existing shared `PostgresPersistence.applyVerifiedSuccess/applyVerifiedRefund`
-already atomically enqueue events consumed by this worker. They currently omit
-provider time. In particular, `applyVerifiedRefund` persists the supplied
-`providerOccurredAt` and then inserts a refund payload without `occurred_at`.
-The transaction-local port above does **not** fix that existing settlement path:
-the shared method never calls it. This is an open acceptance blocker, reproduced
-by the A/B shared-refund regression in `outbox.test.ts` (direct success and
-pending-to-success, including lost reply, retry and deduplication).
+atomically enqueue events consumed by this worker. `applyVerifiedRefund` includes the
+verified `providerOccurredAt` as UTC `occurred_at` **before** computing the hash
+and inserting the event in the same transaction. A pending refund's persisted
+time is retained if its successful observation omits the field. Duplicate success
+leaves the timestamp, event ID, payload and hash unchanged, even if a subsequent
+observation supplies a different time. Existing immutable events are never enriched.
 
-The shared persistence owner must include the verified provider timestamp in the
-refund event **before** computing its hash and inserting it, in the same settlement
-transaction. The existing provider-time schema/contract need no change. Both
-logical/local IDs, paid version A at current B, Money and provider IDs must stay
-unchanged. A regression also checks refund/job/event rollback on enqueue failure.
-`VerifiedPayment` currently has no provider timestamp field; extending that
-shared interface is a separate ownership concern. These shared files are outside
-this module's allowed paths; no fix to their settlement behavior is claimed.
-Do not try to enrich a payload after enqueue: hashes and event identity are
-immutable.
+The A/B shared-refund regression exercises direct success and pending-to-success
+with supplied or retained provider time, lost reply, retry and deduplication.
+It checks equal logical/local IDs, paid version A at current B, exact Money and
+provider IDs; a separate failure injection checks refund/job/event rollback if
+enqueue fails. `VerifiedPayment` currently has no provider timestamp field;
+extending that shared interface remains a separate ownership concern.
 
 Configuration (positive integers, validated at startup):
 
@@ -102,4 +97,28 @@ repository's pinned Node 24 Docker check environment:
   passed; the final full run covers its expanded 45 cases. Focused
   `vitest run server/src/modules/outbox/fixtures.test.ts`: 14 passed.
 
-Tests were added after implementation. No prior behavioral RED run is claimed.
+The original worker tests were added after its implementation; no earlier RED
+run is claimed for that implementation. The provider-time regression below was
+reproduced before its fix.
+
+Attempt-2 provider-time fix, checked on `6fe07bd` in the same pinned Node 24
+environment with real PostgreSQL 17:
+
+- Before the fix, filtering `outbox.test.ts` to `retains provider time from shared
+  refund settlement` reproduced four failures on missing `occurred_at` (A/B,
+  direct success and pending-to-success; other cases excluded by the filter).
+- After the fix, `vitest run server/src/modules/outbox/outbox.test.ts
+  server/src/modules/outbox/fixtures.test.ts
+  server/src/platform/persistence/postgres.test.ts`: 103 passed, zero skips.
+  This includes six supplied/retained-time refund cases and two atomic refund
+  enqueue rollback cases across A/B.
+- `sh scripts/checks/run.sh validate`: passed, including typecheck/build/schema.
+- `sh scripts/checks/run.sh component`: passed, 34 files / 844 tests, zero skips;
+  all 67 outbox checks passed.
+
+The initial concurrent wrapper checks encountered disappearing dependencies in
+their shared `check_node_modules` volume; neither interrupted run is a pass.
+The subsequent wrapper checks run sequentially with a temporary `COMPOSE_FILE`
+override assigning that volume a private name, without changing repository
+configuration. Use isolated dependency volumes when other jobs run checks on the
+same Docker daemon.
