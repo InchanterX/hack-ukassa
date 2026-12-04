@@ -212,6 +212,8 @@ describe('normalized store and standard bearer HTTP MCP, PostgreSQL 17', () => {
   });
   afterAll(async () => { await admin?.end(); await db?.stop(); });
 
+  // Each profile exercises a full SDK session and multiple durable HTTP effects.
+  // Allow for the one-CPU component runner without changing per-request limits.
   for (const profile of ['A', 'B'] as const) it(`${profile}: initializes, lists exactly five typed tools, calls all five and deduplicates reserves/cancel`, async () => {
     await activate(profile); const token = await issued(); const client = await connect(token);
     const listed = await client.listTools();
@@ -250,7 +252,7 @@ describe('normalized store and standard bearer HTTP MCP, PostgreSQL 17', () => {
     code(await client.callTool({ name: 'deliver_event', arguments: {} }), 'unsupported_capability');
     code(await client.callTool({ name: 'price_history', arguments: { product_id: '001' } }), 'unsupported_capability');
     expect((await pool.query('SELECT credential_hash FROM mcp_credentials')).rows).toEqual([{ credential_hash: credentialHash(token) }]);
-  });
+  }, 15000);
 
   it('rejects foreign results/products/cursors and unmapped search filters before HTTP; retains selected detail independently', async () => {
     await activate(); const client = await connect(await issued()); const foreign = await connect(await issued(other));
