@@ -1,0 +1,97 @@
+# Runtime probes, traces and termination
+
+PostgreSQL owns orders, attempts, immutable versions, intents and fenced leases.
+Runtime owns dependency observations, technical stdout metadata and process drain.
+Trace context is never authorization or financial state.
+
+`/health/live` remains the app's process-only handler. Runtime readiness checks
+all migration markers in PostgreSQL and consumes a synthetic bounded-TTL bucket
+through the **existing distributed limiter**. This exercises Redis Lua, TIME,
+HMGET, HSET and PEXPIRE without consuming a guest's quota. Database connect/query
+and Redis connect/handshake/command waits are bounded. Concurrent probes share
+one observation; a failed observation is not cached. Idle PG errors are handled
+without printing connection details. No probe invokes model, store or payment.
+The app also runs registered module ready hooks; future hooks must stay local.
+
+Migration discovery is relative to the runtime module, independently of cwd.
+Both `server/src/platform/runtime/index.ts` and
+`server/dist/platform/runtime/index.js` resolve `../../../db/migrations/` to
+`server/db/migrations/`. The Dockerfile copies that directory. Discovery now runs
+inside readiness, so missing files make the app unready rather than preventing
+its liveness endpoint from listening. The earlier compiled-path finding does not
+match this tree; the compiled App8080 smoke below checks the actual built module.
+
+Runtime installs tracing after service registration, using existing public ports:
+
+| Observation | Correlation source |
+| --- | --- |
+| HTTP completion | Generated Fastify request ID and status |
+| Successful order/attempt HTTP response | Explicit fields from owner-scoped order/payment routes |
+| Browser/agent/official MCP store tools | Request-bound tool result and transport kind |
+| Integration execution | Validated output and explicit integration version |
+| Provider create/reconcile | Adapter-accepted persisted attempt/order/version |
+| Outbox integration delivery | Immutable event/order/version and its retained integration version |
+
+Use `request_id`, `order_id`, `order_version_id`, `attempt_id`, `event_id` and
+`integration_version_id` to join JSON stdout. Not every event has every field:
+background work has no invented originating request ID. Attempt/order-version
+links join reconciliation to the event's order/version. Current B and original
+attempt A are emitted separately, so B's integration is never attached to A.
+Identifiers are restricted to single-line technical strings (maximum 256 chars).
+External identifiers outside that alphabet are omitted, never transformed.
+
+Projection excludes headers, URLs, request arguments, session/principal IDs,
+operation/idempotency keys, provider correlation values, full objects, errors,
+model dialogue and protected operator reports. Error text is never serialized.
+The observer preserves service arguments/results/errors and adds no network call,
+retry, transaction or payment authority. A logger failure cannot fail an already
+completed action. Protected operator reports retain their existing auth path.
+
+SIGTERM marks the process stopping before calling the registered outbox worker's
+`stop()`. New HTTP work gets 503; worker polling/claims stop and its active work
+settles before app close drains HTTP and dependency resources. A positive integer
+`SHUTDOWN_GRACE_MS` sets the hard deadline (default 25000 ms); a stuck drain exits
+with failure at that deadline. A failed close retains the deadline. Remaining
+intents/jobs recover through existing PostgreSQL revisions and lease fences.
+Runtime never marks an interrupted payment failed or creates a replacement.
+
+## Component evidence (attempt 2)
+
+Tests were added after the implementation; no prior behavioral RED is claimed.
+The focused command is `npx vitest run server/src/platform/runtime` inside the
+pinned Compose checks container. Eleven checks cover:
+
+- Source/compiled migration layouts and missing-file failure.
+- PG query/schema and Redis limiter/connect failure followed by recovery, while
+  process liveness stays 200 and business service counters stay zero. These
+  deliberately substitute external client seams; they are not an operational
+  PG/Redis restart or production ACL test.
+- A stalled Redis handshake bounded by the probe deadline, then reconnect.
+- Concurrent request isolation and stdout canaries across HTTP/MCP tool,
+  provider create/reconcile and durable delivery observations; protected report
+  contents, denied-order data and arbitrary errors stay absent.
+- SIGTERM while a **real PostgreSQL 17 claim is committed but not returned**:
+  reject new HTTP, zero delivery calls from stopped work, leave the event durable
+  when retry persistence fails, recover the same event/hash under a new fence,
+  reject old ack/retry, preserve succeeded payment and paid version.
+- A configured hard drain deadline and idempotent repeated SIGTERM.
+
+The compiled smoke builds the server, imports `server/dist/platform/runtime`,
+loads the real migration names, and listens on 127.0.0.1:8080 with unreachable
+local PG/Redis: live 200, ready 503, live still 200, then clean close. This is a
+runtime-only smoke, not proof of all application modules or image packaging.
+
+## Evidence boundaries
+
+The payment adapter remains intentionally unavailable pending actual MCP evidence;
+there is no registered reconciliation worker in this base. Its public reconcile
+port is instrumented and component-tested; a real financial end-to-end trace is
+not claimed. Production integration delivery is observed at integration.execute;
+standalone outbox binding execution without the integration module is outside
+that trace seam. Legacy executor objects closed over before runtime are covered
+by successful HTTP projections or the production integration dispatcher, not by
+replacing the official request-bound facade alone. Any future worker must expose
+its stop lifecycle to runtime before it starts claiming.
+
+No existing target Loki/access was supplied. Collection/search is not verified;
+no separate Loki was installed. Stdout canary evidence is independent of Loki.

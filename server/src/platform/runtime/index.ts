@@ -1,9 +1,11 @@
 import { readdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { createClient } from 'redis';
 import type { FastifyInstance } from 'fastify';
 import type { ServerModule } from '../../ports.js';
 import { installCorrelation } from './logging.js';
+import { DistributedLimiter } from '../security/limiter.js';
 
 /** Both src/platform/runtime and dist/platform/runtime sit three levels below
  * server/. Production images retain server/db separately from the build. */
@@ -27,6 +29,9 @@ export function createRuntimeModule(): ServerModule {
       pool.on('error', () => {});
       const redis = createClient({ url: config.redisUrl, disableOfflineQueue: true, socket: { connectTimeout: 1000, reconnectStrategy: false } });
       redis.on('error', () => { /* Connection errors can contain credentials. */ });
+      const limiter = new DistributedLimiter(redis, 1000);
+      const probeId = randomUUID(); // Synthetic bucket; never consumes a shopper's quota.
+      const storeId = app.hasDecorator('security') ? app.security.storeId : process.env.STORE_ID ?? 'default';
       let connecting: Promise<unknown> | undefined;
       let probing: Promise<void> | undefined;
       check = async () => {
@@ -46,8 +51,9 @@ export function createRuntimeModule(): ServerModule {
                     connecting ??= redis.connect().finally(() => { connecting = undefined; });
                     await connecting;
                   }
-                  // The limiter needs Lua and Redis TIME, not just PING.
-                  if (await redis.eval("redis.call('TIME'); return 1", { keys: [], arguments: [] }) !== 1) throw new Error('Limiter unavailable');
+                  // Exercise the real limiter's Lua/TIME/hash/expiry capability,
+                  // with a bounded-TTL synthetic bucket unique to this replica.
+                  await limiter.consume('runtime-readiness', storeId, probeId, 60000, 10000);
                 })(),
                 new Promise<never>((_resolve, reject) => {
                   timer = setTimeout(() => {
