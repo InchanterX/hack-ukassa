@@ -376,6 +376,22 @@ describe('shopping dialogue against PostgreSQL 17; substituted model/store HTTP,
     expect(journal).toEqual([]); expect(effects).toBe(0); expect((await state()).cart.items).toEqual([]);
     expect(await rows('order_versions')).toEqual([]); expect(await rows('payment_attempts')).toEqual([]);
   });
+  it('clarifies the scope of an unmarked singular item in a per-person list before preparing', async () => {
+    await setup();
+    catalogue.push({ product_id: 'drink', name: 'Напиток', ingredients: ['вода'], price: money('10000'), availability: 'available', url: 'https://store.invalid/drink' });
+    responder = body => {
+      if (body.messages.at(-1).role === 'tool') return completion();
+      const current = body.messages.filter((m: any) => m.role === 'user').at(-1).content;
+      const resolved = current.includes('по 1 напиток');
+      return call({ items: [{ query: 'суп', source: 'по два супа', quantity: 6 },
+        { query: 'напит', source: resolved ? 'по 1 напиток' : 'напиток', quantity: resolved ? 3 : 1 }] });
+    };
+    expect((await chat('На троих по два супа и напиток, самовывоз')).json()).toMatchObject({ status: 'stopped', reason: 'quantity_scope_required' });
+    expect(journal).toEqual([]); expect(await rows('order_versions')).toEqual([]); await state();
+    expect((await chat('по 1')).json()).toMatchObject({ status: 'completed' });
+    expect((await state()).orders[0].snapshot.lines.map((line: any) => [line.product_id, line.quantity])).toEqual([['soup', 6], ['drink', 3]]);
+    expect(effects).toBe(1); expect(await rows('consents')).toEqual([]); expect(await rows('payment_attempts')).toEqual([]);
+  });
   it('cannot prepare an incomplete model basket that omits an uncounted product', async () => {
     await setup();
     responder = body => body.messages.at(-1).role === 'tool' ? completion() : call({ items: [{ query: 'суп', source: 'два супа', quantity: 2 }] });
