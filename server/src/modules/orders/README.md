@@ -29,6 +29,15 @@ The available operations are:
   the module's HTTP adapter supplies them. The requested reserve TTL defaults to
   7200 seconds. A store-confirmed expiry is authoritative; payment expiry belongs
   to the payment adapter and is never substituted for the reserve deadline.
+- `verifyForConsent(owner: Identity, orderId: string, versionId: string,
+  tools: BoundStoreTools, signal?: AbortSignal): Promise<Order>` is a server-only,
+  read-only store verification for an edited version. It verifies `get_order` and
+  current `get_product` evidence against the saved lines, Money, fulfillment,
+  store version, actual expiry and **new** request policy. Under the logical-order
+  guard it persists products and `consent_verified`, fencing late responses by
+  current version/revision, cart revision, active integration, pending mutation
+  and financial state. It retains `checkout_block=reprepare_required` and does
+  not create, refresh or release any reserve. It does not record consent itself.
 - `consent(owner, orderId, versionId, decision, tools)` records confirm/decline
   independently of payment. Confirm revalidates current store data; decline makes
   no external call. Decisions are append-only and preserve old consent history.
@@ -53,8 +62,28 @@ Until prepare completes, that version carries the last store-confirmed snapshot
 and is blocked by `reprepare_required`. It does not invent a total from cart
 prices or claim that a changed cart has a fresh reserve. Reprepare cannot touch a
 reserve under created/pending/unknown/succeeded. Local edits/consent never change
-attempt A, paid_version A or paid reserve A. A separately saved verified B can
-receive consent while the logical payment barrier still prevents begin B.
+attempt A, paid_version A or paid reserve A.
+
+The reachable same-order flow is `editCart` → `verifyForConsent` → `consent`
+(confirm), while A stays unknown. For example, an owner tightens the budget or
+adds an excluded ingredient that the existing store-confirmed order satisfies.
+Verification and confirm each read fresh store evidence. Drafts retain the
+previous verified product composition only to detect drift, including when order
+lines omit ingredients; those saved products never authorize consent or checkout.
+B retains the same external order/reservation reference as historical evidence,
+not a newly allocated reserve. Confirmation represents consent to the checked contents and price;
+`beginAttempt` still rejects A's financial barrier **before any tool call**.
+Even after a verified canceled/failed A, B's retained checkout block requires a
+fresh mutating prepare and consent before payment. The SQL insert guard enforces
+that block for direct shared-persistence callers as well.
+
+Read-only verification cannot price a different set of quantities, invent delivery
+charges or confirm unsupported fulfillment. If the edited request does not match
+the store-confirmed snapshot, verification fails with a specific reason and new
+prepare is required. Under A's barrier that prepare remains forbidden. The five
+store tools expose no independent quote-without-reserve capability; this method
+never assumes one. T13 can use the server port above with owner-bound tools; no
+new browser endpoint or financial barrier bypass is introduced.
 
 The PostgreSQL insert trigger also rejects declined, unprepared and cart-stale
 versions when a consumer calls shared persistence directly. Begin consumers must
@@ -77,9 +106,4 @@ late A success, durable mutation guards and fenced late responses. These tests
 were added after implementation. No live checkout or rendered browser evidence
 is claimed by this module.
 
-Executed checks for this implementation: `sh scripts/checks/run.sh validate`
-passed on final application source; `sh scripts/checks/run.sh component` passed
-32 files / 754 tests. After the final GET-error projection regression and recovery
-message change, `npx vitest run server/src/modules/orders --reporter=dot` passed
-52 tests against PostgreSQL 17 in the configured check container. No production
-source changed after that focused run.
+Verification results for attempt 4 are recorded after running the checks below.
