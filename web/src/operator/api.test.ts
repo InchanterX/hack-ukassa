@@ -3,7 +3,7 @@ import { activationTuple, call, lines, OperatorError, versionPath, type Candidat
 
 afterEach(() => vi.unstubAllGlobals());
 describe('operator browser boundary', () => {
-  it('sends login with same-origin credentials and does not persist the password', async () => {
+  it('sends login with same-origin credentials', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ role: 'operator', expires_at: '2030-01-01T00:00:00Z' }), { status: 200 }));
     vi.stubGlobal('fetch', fetch);
     await call('/api/operator/login', 'POST', { password: 'example' });
@@ -30,5 +30,17 @@ describe('operator browser boundary', () => {
   });
   it('parses newline allowlists without inventing entries', () => {
     expect(lines(' https://one.example\r\n\nhttps://two.example ')).toEqual(['https://one.example', 'https://two.example']);
+  });
+  it('does not parse unsuccessful response bodies or leak credentials from network exceptions', async () => {
+    const json = vi.fn();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 502, json }));
+    await expect(call('/api/operator/integration/versions')).rejects.toMatchObject({ status: 502 });
+    expect(json).not.toHaveBeenCalled();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('credential=do-not-display')));
+    await expect(call('/api/operator/integration/activate', 'POST', {})).rejects.toMatchObject({ status: 0, message: 'Результат неизвестен. Обновите данные перед повтором.' });
+  });
+  it('treats an unreadable success as unknown instead of reporting a successful mutation', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('credential=do-not-display', { status: 200 })));
+    await expect(call('/api/operator/integration/activate', 'POST', {})).rejects.toMatchObject({ status: 0, message: 'Результат неизвестен. Обновите данные перед повтором.' });
   });
 });
