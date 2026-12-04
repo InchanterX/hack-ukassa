@@ -34,7 +34,7 @@ export function conditions(text: string): Omit<RequestPolicy, 'items'> {
   const budgets = [...value.matchAll(/(?:до|бюджет(?:ом)?|under|budget)\s*(\d[\d \u00a0]*(?:[.,]\d{1,2})?)\s*(₽|руб(?:лей|ля|ль)?\.?|rub)/gu)];
   if (budgets.length > 1) throw new DialogueError('budget_required');
   // An unrecognized stated cap must not silently become an unlimited request.
-  if (!budgets.length && /(?:до|бюджет|under|budget)\s*\d/u.test(value)) throw new DialogueError('budget_required');
+  if (!budgets.length && /(?:^|[^\p{L}])(?:до|бюджет[\p{L}]*|under|budget)(?=[^\p{L}]|$)/u.test(value)) throw new DialogueError('budget_required');
   let budget: RequestPolicy['budget'];
   if (budgets.length) {
     const [whole, fraction = ''] = budgets[0][1].replace(/[ \u00a0]/g, '').replace(',', '.').split('.');

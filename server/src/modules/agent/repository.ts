@@ -81,8 +81,12 @@ export class AgentRepository {
       return project(updated);
     });
   }
-  async context(owner: Identity, conversationId: string): Promise<{ messages: Message[]; card?: Reply['card']; pending?: Reply['pending'] }> {
+  async context(owner: Identity, conversationId: string, maximumBytes: number): Promise<{ messages: Message[]; card?: Reply['card']; pending?: Reply['pending'] }> {
     await this.sessions.assertOwned(owner, 'conversation', conversationId);
+    // Reject oversized histories in SQL before materializing them in the host.
+    const size = (await this.sessions.pool.query<{ bytes: string }>(`SELECT COALESCE(sum(octet_length(content::text)),0)::text AS bytes
+      FROM messages WHERE conversation_id=$1 AND role IN ('user','assistant')`, [conversationId])).rows[0];
+    if (BigInt(size.bytes) > BigInt(maximumBytes)) throw new DialogueError('context_limit');
     const rows = (await this.sessions.pool.query<{ role: 'user' | 'assistant'; content: Reply }>(`SELECT role,content FROM messages
       WHERE conversation_id=$1 AND role IN ('user','assistant') ORDER BY created_at,id`, [conversationId])).rows;
     // Only the immediately preceding assistant turn may disambiguate a short yes.
