@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import type { ProductOutput, SearchInput, SearchOutput } from '../../generated/store-tools.js';
+import type { Product, ProductOutput, SearchInput, SearchOutput } from '../../generated/store-tools.js';
 import type { Identity } from '../../platform/security/primitives.js';
 import { notFound } from '../../platform/security/primitives.js';
 import { transaction } from '../../platform/persistence/transaction.js';
@@ -11,7 +11,7 @@ import { canonicalPlan } from '../plan/index.js';
 export interface SavedResult {
   output: SearchOutput;
   input: SearchInput;
-  continuation?: { token: string; upstream: string };
+  continuation?: { token: string; products: Product[]; offset: number };
 }
 export interface ResultRecord { integration_version_id: string; result: SavedResult }
 
@@ -32,9 +32,9 @@ export class StoreRepository {
     return row;
   }
 
-  async continuation(owner: Identity, input: SearchInput): Promise<{ integrationId: string; upstream: string }> {
+  async continuation(owner: Identity, input: SearchInput): Promise<{ integrationId: string; products: Product[]; offset: number; expiresAt: Date }> {
     await this.sessions.liveGuest(this.pool, owner);
-    const row = (await this.pool.query<ResultRecord>(`SELECT r.integration_version_id,r.result FROM tool_results r
+    const row = (await this.pool.query<ResultRecord & { expires_at: Date }>(`SELECT r.integration_version_id,r.result,r.expires_at FROM tool_results r
       JOIN conversations c ON (c.store_id,c.principal_id,c.id)=(r.store_id,r.principal_id,r.conversation_id)
       WHERE r.store_id=$1 AND r.principal_id=$2 AND r.result->'continuation'->>'token'=$3
       AND r.expires_at>clock_timestamp() AND c.expires_at>clock_timestamp()`, [owner.storeId, owner.principalId, input.cursor])).rows[0];
@@ -42,19 +42,22 @@ export class StoreRepository {
     if (row.result.input.query !== input.query || canonicalPlan(row.result.input.filters ?? {}) !== canonicalPlan(input.filters ?? {})) {
       throw new ExecutorError('invalid_request');
     }
-    return { integrationId: row.integration_version_id, upstream: row.result.continuation.upstream };
+    return { integrationId: row.integration_version_id, products: row.result.continuation.products,
+      offset: row.result.continuation.offset, expiresAt: row.expires_at };
   }
 
-  async saveResult(owner: Identity, integrationId: string, input: SearchInput, upstream: SearchOutput, ttlSeconds: number): Promise<SearchOutput> {
+  async saveResult(owner: Identity, integrationId: string, input: SearchInput, products: Product[], ttlSeconds: number, offset = 0, expiresAt?: Date): Promise<SearchOutput> {
     return transaction(this.pool, async client => {
       await this.sessions.ensureDialogue(client, owner, this.dialogueSeconds);
       const conversation = (await client.query<{ id: string }>(`SELECT id FROM conversations
         WHERE store_id=$1 AND principal_id=$2 AND expires_at>clock_timestamp() ORDER BY created_at DESC,id LIMIT 1`, [owner.storeId, owner.principalId])).rows[0];
       const id = randomUUID();
-      const deadline = (await client.query<{ expires_at: Date }>(`SELECT clock_timestamp()+($1::bigint*interval '1 second') AS expires_at`, [ttlSeconds])).rows[0].expires_at;
-      const continuation = upstream.next_cursor ? { token: randomUUID(), upstream: upstream.next_cursor } : undefined;
+      const deadline = (await client.query<{ expires_at: Date }>(`SELECT COALESCE($2::timestamptz,clock_timestamp()+($1::bigint*interval '1 second')) AS expires_at`, [ttlSeconds, expiresAt ?? null])).rows[0].expires_at;
+      if (!(await client.query('SELECT 1 WHERE $1::timestamptz>clock_timestamp()', [deadline])).rowCount) throw notFound();
+      const next = offset + input.limit;
+      const continuation = next < products.length ? { token: randomUUID(), products, offset: next } : undefined;
       const output: SearchOutput = {
-        result_id: id, products: upstream.products, expires_at: deadline.toISOString(),
+        result_id: id, products: products.slice(offset, next), expires_at: deadline.toISOString(),
         ...(continuation ? { next_cursor: continuation.token } : {}),
       };
       const saved: SavedResult = { output, input, ...(continuation ? { continuation } : {}) };

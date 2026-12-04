@@ -47,17 +47,13 @@ function fixture(profile: 'A' | 'B') {
   f.api.paths['/catalogue'] = { get: { operationId: 'find', parameters: [
     { name: 'q', in: 'query', required: true, schema: str },
     { name: 'limit', in: 'query', required: true, schema: { type: 'integer', minimum: 1, maximum: 100 } },
-    { name: 'available', in: 'query', schema: { type: 'boolean' } },
-    { name: 'cursor', in: 'query', schema: str },
-  ], responses: { '200': { content: { 'application/json': { schema: { $ref: '#/components/schemas/SearchOutput' } } } } } } };
+  ],
+  responses: { '200': { content: { 'application/json': { schema: { $ref: '#/components/schemas/SearchOutput' } } } } } } };
   f.context.operationPolicy.find = { purposes: ['search'] };
   f.plan.operations.search_products = { steps: [{ id: 'find', operation_id: 'find', request: { query: {
-    q: input('/query'), limit: input('/limit'), available: input('/filters/available'), cursor: input('/cursor'),
+    q: input('/query'), limit: input('/limit'),
   } } }], output: ref('find') };
   f.plan.capabilities.search_products = { enabled: true, depends_on: [] };
-  // The runtime treats omitted optional mapped fields as absent.
-  f.plan.operations.get_product.steps[0].request.query = { variant: input('/variant_id') };
-  f.api.paths['/products/{id}'].get.parameters.push({ name: 'variant', in: 'query', schema: str });
   f.api.paths['/history/{id}'] = { get: { operationId: 'history', parameters: [{ name: 'id', in: 'path', required: true, schema: str }],
     responses: { '200': { content: { 'application/json': { schema: { $ref: '#/components/schemas/PriceHistory' } } } } } } };
   f.context.operationPolicy.history = { purposes: ['history'] };
@@ -75,6 +71,7 @@ function fixture(profile: 'A' | 'B') {
     local_order_id: ctx('local_order_id'), logical_order_id: ctx('logical_order_id'), version_id: ctx('order_version_id'),
     integration_version_id: { source: 'literal', value: 'integration' },
   } };
+  f.api.components.schemas.PrepareOutput.required.push('store_version');
   if (profile === 'A') {
     f.api.paths['/prepare'] = { post: { ...structuredClone(f.api.paths['/estimate'].post), operationId: 'prepare_one',
       responses: structuredClone(f.api.paths['/reserve'].post.responses) } };
@@ -104,7 +101,7 @@ async function setupApp(enabled = true) {
     { evidence: 'synthetic reviewed replay', originalKey: true as const, sameResult: true as const, concurrentSafe: true as const }])) };
   app = await buildApp(config, [createExecutorModule(options), createIntegrationModule({ ...options, execution,
     policy: async () => policy, fetch: async () => source }), createMcpModule(options), createSessionsModule(options),
-  createStoreModule({ ...options, execution, priceHistoryEnabled: enabled, resultTtlSeconds: 300 }),
+  createStoreModule({ ...options, execution, supportedFilters: ['available'], priceHistoryEnabled: enabled, resultTtlSeconds: 300 }),
   { name: 'agent-consumer', async register(server) {
     server.get('/api/agent-probe', request => { agent = server.storeTools.forAgent(request); return { bound: true }; });
   } }]);
@@ -137,7 +134,7 @@ async function connect(token: string) {
   return client;
 }
 const search = (client: Client, args: Data = {}) => client.callTool({ name: 'search_products', arguments: { query: 'pizza', limit: 1, ...args } });
-const data = (result: any): Data => { expect(result.isError).not.toBe(true); expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent); return result.structuredContent; };
+const data = (result: any): Data => { expect(result.isError, result.content?.[0]?.text).not.toBe(true); expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent); return result.structuredContent; };
 const code = (result: any, expected: string) => { expect(result.isError).toBe(true); expect(JSON.parse(result.content[0].text).error).toMatchObject({ code: expected, request_id: expect.any(String), retryable: expect.any(Boolean) }); };
 const get = (path: string, owner = guest) => app!.inject({ method: 'GET', url: path, headers: { cookie: `${GUEST_COOKIE}=${owner.token}` } });
 
@@ -156,8 +153,8 @@ describe('normalized store and standard bearer HTTP MCP, PostgreSQL 17', () => {
       const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
       journal.push({ path: target.pathname, query: Object.fromEntries(target.searchParams), body, key: body.request_key });
       let output: Data;
-      if (target.pathname === '/catalogue') output = { result_id: 'upstream-must-not-be-trusted', products: [baseProduct()], expires_at: '2100-01-01T00:00:00Z', ...(!target.searchParams.has('cursor') ? { next_cursor: 'store-cursor' } : {}) };
-      else if (target.pathname === '/products/001') output = { product: { ...baseProduct(), ...(target.searchParams.has('variant') ? { variant_id: target.searchParams.get('variant') } : {}) }, checked_at: stamp };
+      if (target.pathname === '/catalogue') output = { result_id: 'upstream-must-not-be-trusted', products: [baseProduct(), { ...baseProduct(), product_id: '002' }], expires_at: '2100-01-01T00:00:00Z' };
+      else if (target.pathname === '/products/001') output = { product: baseProduct(), checked_at: stamp };
       else if (target.pathname === '/history/001') output = { product_id: '001', points: [{ date: malformed === 'date' ? '2026-02-30T00:00:00Z' : stamp,
         price: { ...money, ...(malformed === 'history-currency' ? { currency: 'USD' } : {}) } }] };
       else if (target.pathname === '/order') output = { ...savedOrder!, store_status: 'reserved', checked_at: stamp };
@@ -205,9 +202,14 @@ describe('normalized store and standard bearer HTTP MCP, PostgreSQL 17', () => {
     expect(Date.parse(first.expires_at) - Date.now()).toBeGreaterThan(290000);
     const second = data(await search(client, { filters: { available: true }, cursor: first.next_cursor }));
     expect(second.next_cursor).toBeUndefined();
-    expect(journal.slice(0, 2).map(j => j.query)).toEqual([{ q: 'pizza', limit: '1', available: 'true' }, { q: 'pizza', limit: '1', available: 'true', cursor: 'store-cursor' }]);
+    expect(second.products[0].product_id).toBe('002');
+    expect(second.expires_at).toBe(first.expires_at);
+    expect(journal.map(j => j.query)).toEqual([{ q: 'pizza', limit: '100' }]);
+    const base = data(await client.callTool({ name: 'get_product', arguments: { product_id: '001' } }));
+    expect(base.product.characteristics).toEqual(baseProduct().characteristics);
     const detail = data(await client.callTool({ name: 'get_product', arguments: { product_id: '001', variant_id: 'large' } }));
-    expect(detail.product).toMatchObject({ variant_id: 'large', ingredients: null, characteristics: baseProduct().characteristics, variants: baseProduct().variants });
+    expect(detail.product).toMatchObject({ variant_id: 'large', ingredients: null, variants: baseProduct().variants });
+    expect(detail.product.characteristics).toBeUndefined();
     const prepared = data(await client.callTool({ name: 'prepare_order', arguments: prepareInput }));
     expect(prepared.local_order_id).toBe(prepared.logical_order_id);
     expect(prepared).toMatchObject({ total: money, external_order_id: ' 00/order ', reservation: { reservation_id: ' 00/reserve ', status: 'active' }, store_version: ' 007 ' });
@@ -248,7 +250,7 @@ describe('normalized store and standard bearer HTTP MCP, PostgreSQL 17', () => {
     code(await search(client, { cursor: result.next_cursor }), 'not_found');
     expect((await pool.query('SELECT detail FROM selected_snapshots')).rows).toEqual(snapshots);
     data(await client.callTool({ name: 'get_product', arguments: { product_id: '001' } }));
-    await client.close(); clients = []; await app!.close(); await setupApp();
+    await Promise.all(clients.map(client => client.close())); clients = []; await app!.close(); await setupApp();
     expect((await get(path)).statusCode).toBe(404);
     expect((await pool.query('SELECT count(*)::int AS n FROM selected_snapshots')).rows[0].n).toBe(2);
   });
@@ -261,7 +263,7 @@ describe('normalized store and standard bearer HTTP MCP, PostgreSQL 17', () => {
     expect((await get(path, other)).statusCode).toBe(404);
     expect((await get(`/api/results/${result.result_id}/products/foreign/price-history`)).statusCode).toBe(404);
     expect(journal).toHaveLength(count);
-    await client.close(); clients = []; await app!.close(); await setupApp(false);
+    await Promise.all(clients.map(client => client.close())); clients = []; await app!.close(); await setupApp(false);
     expect((await get(path)).json().error.code).toBe('unsupported_capability'); expect(journal).toHaveLength(count);
     await app!.close(); await setupApp();
     await pool.query("UPDATE integration_capabilities SET status='unsupported' WHERE capability='price_history'");
