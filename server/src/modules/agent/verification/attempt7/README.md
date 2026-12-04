@@ -83,6 +83,17 @@ The complete original output and exit file also remain at
 workspace. `checksums.sha256` records artifact hashes; `raw-logs.sha256` records
 hashes of decompressed bytes.
 
+## Validate result
+
+The exact `sh scripts/checks/run.sh validate` also completed on the same merged
+source snapshot with exit code **0**, after component finished. It passed
+contract generation, TypeScript checks, all workspace builds and contract-schema
+compilation (`Contract schemas compile`). No concurrent installer was started
+by this task. [validate.exit](validate.exit) retains the real exit code;
+[validate.stdout-stderr.log.gz](validate.stdout-stderr.log.gz) preserves the full
+stdout/stderr byte stream. The original files remain at
+`/tmp/agent-attempt7-validate.log` and `/tmp/agent-attempt7-validate.exit`.
+
 ## Preserved boundaries
 
 The existing source quantity ledger, ingredient matching, ambiguity handling,
