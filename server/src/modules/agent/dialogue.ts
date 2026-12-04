@@ -30,7 +30,7 @@ export class Dialogue {
     if (!this.app.hasDecorator('model') || !this.app.hasDecorator('orders') || !this.app.hasDecorator('store') || !this.app.hasDecorator('storeTools')) {
       return { replies: [{ text: failureText('dependency_unavailable') }], reason: 'dependency_unavailable' };
     }
-    const context = await this.repository.context(owner, input.conversation_id);
+    const context = await this.repository.context(owner, input.conversation_id, this.limits.contextTokens);
     const cart = await this.repository.cart(owner, input.conversation_id);
     const requestText = continueRequest(input.text, context.pending);
     // The persisted user text stays unchanged; only an explicit answer to the

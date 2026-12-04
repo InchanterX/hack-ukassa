@@ -243,6 +243,12 @@ describe('shopping dialogue against PostgreSQL 17; substituted model/store HTTP,
     await setup(limits); expect((await chat(soupRequest)).json()).toMatchObject({ status: 'stopped', reason });
     expect(journal).toEqual([]); expect(effects).toBe(0); expect(await rows('payment_attempts')).toEqual([]);
   });
+  it('rejects oversized persisted context before model transport or new store work', async () => {
+    await setup();
+    await pool.query(`INSERT INTO messages(id,conversation_id,role,content) VALUES ($1,$2,'assistant',$3)`, [randomUUID(), conversation, { text: 'synthetic '.repeat(4000) }]);
+    expect((await chat(soupRequest)).json()).toMatchObject({ status: 'stopped', reason: 'context_limit' });
+    expect(modelBodies).toEqual([]); expect(journal).toEqual([]); expect(effects).toBe(0);
+  });
   it('stops nested order effects when the host step allowance is exhausted', async () => {
     await setup({ TURN_MAX_STEPS: '7' });
     expect((await chat(soupRequest)).json()).toMatchObject({ status: 'stopped', reason: 'step_limit' });
