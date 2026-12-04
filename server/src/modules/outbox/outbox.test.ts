@@ -330,6 +330,57 @@ describe.each(['A', 'B'])('outbox with PostgreSQL 17 and HTTP store %s', profile
     await repository.acknowledge(context, paymentLease, good(paymentLease.id));
   });
 
+  it.each(['succeeded', 'pending'] as const)('retains provider time from shared refund settlement (%s) through lost reply and duplicate delivery', async initialStatus => {
+    // Keep payment delivery claimed so this scenario observes only the refund.
+    await repository.claim(context, 1, 60000);
+    const verified = { id: 'timed-refund', attemptId: 'attempt', providerRefundId: 'provider/timed-refund',
+      amount: { minor: '300', currency: 'RUB' }, status: initialStatus, evidenceRef: 'synthetic/timed-refund',
+      providerOccurredAt: new Date('2026-01-03T06:04:05.123+03:00') };
+    await persistence.applyVerifiedRefund(context, 'order', verified);
+    if (initialStatus === 'pending') {
+      expect((await pool.query("SELECT count(*) FROM outbox WHERE type='refund.succeeded'")).rows[0].count).toBe('0');
+      await persistence.applyVerifiedRefund(context, 'order', { ...verified, status: 'succeeded' });
+    }
+    expect((await pool.query('SELECT status,provider_occurred_at FROM refunds WHERE id=$1', [verified.id])).rows).toEqual([
+      { status: 'succeeded', provider_occurred_at: new Date('2026-01-03T03:04:05.123Z') },
+    ]);
+    const saved = (await pool.query("SELECT * FROM outbox WHERE type='refund.succeeded'")).rows[0];
+    await persistence.applyVerifiedRefund(context, 'order', { ...verified, status: 'succeeded' });
+    expect((await pool.query("SELECT event_id,payload,payload_hash FROM outbox WHERE type='refund.succeeded'")).rows).toEqual([
+      { event_id: saved.event_id, payload: saved.payload, payload_hash: saved.payload_hash },
+    ]);
+    mode = 'lost';
+    expect(await worker().runOnce()).toEqual(['needs_retry']);
+    await due();
+    expect(await worker().runOnce()).toEqual(['delivered']);
+    await assertState('paid_pending_business', 'active', 'processing');
+    const delivered = (await pool.query("SELECT * FROM outbox WHERE type='refund.succeeded'")).rows[0];
+    expect(delivered).toMatchObject({ event_id: saved.event_id, payload: saved.payload, payload_hash: saved.payload_hash,
+      status: 'delivered', attempts: 2, ack: { event_id: saved.event_id, result: 'already_processed' } });
+    expect(effects).toBe(1); expect(commits).toBe(0);
+    expect((await pool.query('SELECT count(*),sum(amount_minor) FROM refunds WHERE status=\'succeeded\'')).rows).toEqual([{ count: '1', sum: '300' }]);
+    const expected: BusinessEvent = { event_id: saved.event_id, type: 'refund.succeeded', local_order_id: 'order', logical_order_id: 'order',
+      order_version_id: 'A', external_order_id: ' 000/A ', payment_id: ' pay/0001 ', refund_id: 'provider/timed-refund',
+      amount: { minor: '300', currency: 'RUB' }, occurred_at: '2026-01-03T03:04:05.123Z' };
+    expect(journal).toEqual(Array(2).fill({ key: saved.event_id, event: expected }));
+    expect(delivered.payload_hash).toBe(fingerprint(expected));
+  });
+
+  it('rolls back shared refund settlement and its provider time if atomic enqueue fails', async () => {
+    await pool.query(`CREATE FUNCTION fail_refund_enqueue() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.type='refund.succeeded' THEN RAISE EXCEPTION 'injected_refund_enqueue_failure'; END IF;
+      RETURN NEW; END $$;
+      CREATE TRIGGER fail_refund_enqueue BEFORE INSERT ON outbox FOR EACH ROW EXECUTE FUNCTION fail_refund_enqueue()`);
+    const verified = { id: 'rollback-refund', attemptId: 'attempt', providerRefundId: 'provider/rollback-refund',
+      amount: { minor: '300', currency: 'RUB' }, status: 'succeeded' as const, evidenceRef: 'synthetic/refund',
+      providerOccurredAt: new Date('2026-01-03T03:04:05.123Z') };
+    await expect(persistence.applyVerifiedRefund(context, 'order', verified)).rejects.toThrow('injected_refund_enqueue_failure');
+    expect((await pool.query('SELECT count(*) FROM refunds')).rows[0].count).toBe('0');
+    expect((await pool.query("SELECT count(*) FROM outbox WHERE type='refund.succeeded'")).rows[0].count).toBe('0');
+    expect((await pool.query("SELECT count(*) FROM reconciliation_jobs WHERE kind='refund'")).rows[0].count).toBe('0');
+    await assertState('paid_pending_business', 'active', 'pending');
+  });
+
   it('continues after session/dialogue deletion and pool restart without Redis or payment services', async () => {
     await pool.query("INSERT INTO guest_sessions(id,store_id,principal_id,credential_hash,expires_at) VALUES ('session','store','guest','hash','2100-01-01'); DELETE FROM guest_sessions; DELETE FROM conversations");
     const original = await row();
