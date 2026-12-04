@@ -28,7 +28,7 @@
     "secretScope": "operator_to_verify_test_shop_1555147",
     "musicianSecretAccess": false,
     "tokenValueSupplied": false,
-    "runbook": "scripts/payment-probe/k8s-node1.md"
+    "runbook": "scripts/payment-probe/README.md"
   },
   "notifications": {
     "configurationSource": "human task instruction, attempt 5",
@@ -66,7 +66,7 @@
   ],
   "liveGuarantees": "not_verified",
   "localTestsAreLiveEvidence": false,
-  "runbook": "scripts/payment-probe/k8s-node1.md",
+  "runbook": "scripts/payment-probe/README.md",
   "T22Handoff": "Align runtime/chart endpoint, PAYMENT_MCP_TOKEN Secret ref, public origin/callback route and namespace against operatorChannel and notifications; deployment is not verified by these references",
   "mapping": "docs/contracts/payment-observed.md",
   "localChecks": {
@@ -98,6 +98,15 @@
     "component": "pass",
     "componentTests": 504,
     "componentFiles": 20,
-    "cliStartup": "pass_expected_usage_exit_2_no_network"
+    "cliStartup": "pass_expected_usage_exit_2_no_network",
+    "historicalNote": "Historical pre-merge overlay at mainRevision; T03 was subsequently merged at mergeRevision. These checks do not verify a later revision or live behavior."
+  },
+  "mergeRevision": "d61c589b89bbebf5fd227559e17c974475f34105",
+  "decisionQ20": {
+    "t03Merged": true,
+    "operatorLiveProbe": "not_executed",
+    "verifiedBundleProvided": false,
+    "t16Prerequisite": "open",
+    "operatorInstructions": "scripts/payment-probe/README.md in current main"
   }
 }
