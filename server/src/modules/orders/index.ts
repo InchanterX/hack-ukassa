@@ -80,7 +80,7 @@ export function createOrdersModule(options: OrdersModuleOptions = {}): ServerMod
     app.addHook('preValidation', safely(async (request, reply) => {
       if (request.method !== 'GET' || request.routeOptions.url !== '/api/orders/:order_id') return;
       request.securityIdentity = await security.repository.authenticate('guest', readCookie(request, GUEST_COOKIE));
-      return reply.send(await orders.view(security.guest(request), (request.params as { order_id: string }).order_id));
+      return reply.header('cache-control', 'no-store').send(await orders.view(security.guest(request), (request.params as { order_id: string }).order_id));
     }));
     // Reload and existing executor read routes also expose durable decline/block
     // state, while retaining the shared projection's separate current/paid data.

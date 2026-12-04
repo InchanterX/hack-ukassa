@@ -120,7 +120,7 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     const result = await service.editCart(owner, cartId, 1, selection, revised);
     expect(result.revision).toBe(2);
     expect(result.items.map(item => item.quantity)).toEqual([1, 3]);
-    const tables = ['carts', 'logical_orders', 'orders_cart_bindings', 'order_versions', 'orders_decisions', 'payment_attempts'];
+    const tables = ['carts', 'logical_orders', 'orders_cart_bindings', 'orders_cart_drafts', 'order_versions', 'orders_version_proofs', 'reservations', 'orders_decisions', 'payment_attempts'];
     const snapshot = async () => Promise.all(tables.map(rows));
     const before = await snapshot();
     await expect(service.editCart(strangerOwner, cartId, 2, selection, revised)).rejects.toMatchObject({ code: 'not_found' });
@@ -367,6 +367,22 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     await expect(pending).rejects.toBeDefined();
     expect((await rows('consents')).map(c => c.order_version_id)).toEqual([a.version_id]); expect(effects).toBe(1);
   });
+  it('a stale drift reply cannot block paid A or change its reserve after settlement', async () => {
+    const a = await confirm(await prepare()), { attempt } = await service.beginAttempt(owner, a.id, attemptInput(a.version_id), bound());
+    await pool.query("UPDATE payment_attempts SET status='unknown' WHERE id=$1", [attempt.id]);
+    const proofs = await rows('orders_version_proofs'), reserves = await rows('reservations');
+    storeOrder.total = money('170001');
+    const started = deferred(), release = deferred(); beforeRead = async () => { started.resolve(); await release.promise; };
+    const pending = service.consent(owner, a.id, a.version_id, 'confirm', bound()); await started.promise;
+    try {
+      await persistence.applyVerifiedSuccess(ownerContext(owner), a.id, { attemptId: attempt.id,
+        providerPaymentId: 'provider-A', correlation: attempt.correlation, amount: money('170000'), evidenceRef: 'synthetic' });
+    } finally { release.resolve(); }
+    await expect(pending).rejects.toMatchObject({ reason: 'store_changed' });
+    expect(await rows('orders_version_proofs')).toEqual(proofs); expect(await rows('reservations')).toEqual(reserves);
+    expect((await service.view(owner, a.id))).toMatchObject({ status: 'paid_pending_business', paid_version_id: a.version_id, paid_snapshot: a.snapshot });
+    expect((await rows('orders_decisions')).map(d => d.decision)).toEqual(['confirm']);
+  });
   it('unprepared requests and verification enforce owner/current/intents, and drafts are immutable', async () => {
     const a = await confirm(await prepare()); await edit(); const b = (await service.pendingVersion(owner, a.id))!, before = [...calls];
     await expect(service.pendingVersion(strangerOwner, a.id)).rejects.toMatchObject({ code: 'not_found' });
@@ -419,6 +435,8 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     const order = await prepare();
     expect((await app.inject({ method: 'GET', url: '/api/session/state' })).statusCode).toBe(401);
     expect((await app.inject({ method: 'GET', url: `/api/orders/${order.id}` })).statusCode).toBe(401);
+    const own = await app.inject({ method: 'GET', url: `/api/orders/${order.id}`, headers: { cookie } });
+    expect(own.statusCode).toBe(200); expect(own.headers['cache-control']).toBe('no-store');
     const foreign = await app.inject({ method: 'GET', url: `/api/orders/${order.id}`, headers: { cookie: otherCookie } });
     expect(foreign.statusCode).toBe(404); expect(foreign.json()).not.toHaveProperty('snapshot');
   });
