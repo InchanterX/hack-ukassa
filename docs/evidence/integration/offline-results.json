@@ -1,6 +1,7 @@
 {
   "task_id": "9580b11d-c30a-59b1-90f9-b5b057f7fced",
   "owner": "T09 integration lifecycle",
+  "latest_continuation_evidence": "attempt-2-results.json",
   "observed_date_utc": "2026-12-04",
   "implementation_revision": "7e7cf65",
   "evidence_and_runner_revision": "e08a561d28745cbfc81e53d04edf0fa6e2ffd6fe",

@@ -67,6 +67,8 @@ cannot edit shared migration paths, following the model module's install pattern
 - `refresh()`: fetch current sources, atomically compare observed revisions and
   suspend changed operations plus transitive dependencies. Called by candidate
   creation and activation. A scheduler may call it for proactive source polling.
+  Operation comparison includes routes, resolved schemas and documented success
+  status-to-schema bindings, so a status-only checkout change is suspended before execution.
 - `repository.drift(versionId, [operation])`: server-only runtime fault seam;
   suspends the capability and transitive dependencies, invalidates pending tuples,
   never overwrites an immutable plan or updates an order reference.

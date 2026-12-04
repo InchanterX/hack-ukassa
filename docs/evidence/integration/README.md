@@ -8,6 +8,21 @@ credential access is assumed. Synthetic component results establish local behavi
 only. This runbook implements the human Q12 instruction to prepare an operator run
 without stopping independent implementation.
 
+Attempt 2 results are recorded separately in
+[`attempt-2-results.json`](attempt-2-results.json); the earlier
+[`offline-results.json`](offline-results.json) preserves the prior run's history.
+The continuation adds a regression for checkout success-status drift: changing
+`200` to `201` with the same response schema suspends checkout before HTTP,
+rejects pending activation tuples, and leaves healthy search/detail available.
+This regression failed before the fix because the shared normalized OpenAPI index
+retains schemas but omits their status codes. A second regression covers reassignment
+of one status code to another already-present response schema. Drift comparison
+now preserves each success status's resolved schema, including `2XX`/`default` rules.
+Final required `validate` and `component` commands passed; component ran 655 tests
+across 26 files. The four fixture timeouts from the supplied earlier failure did
+not reproduce on either the untouched baseline or final code. Fixtures, assertions
+and global timeouts were unchanged; the original timing failure's cause is unverified.
+
 ## Local checks and observable contracts
 
 From the repository root, using the checked-in pinned Node 24 Docker runner:
