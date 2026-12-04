@@ -36,15 +36,17 @@ export interface ItemQuantity {
   problem?: 'quantity_required' | 'people_required' | 'quantity_scope_required';
 }
 export function extractQuantities(clauses: readonly string[], people: Headcount): ItemQuantity[] {
-  const coordinatedEach = clauses.some(clause => /кажд|each|per\s+person/u.test(clause));
+  const coordinatedPerPerson = clauses.some(perPerson);
   return clauses.map(clause => {
     const per = perPerson(clause), total = explicitTotal(clause);
     const numeric = words(clause).some(word => counts[word] !== undefined || /^\d+$/u.test(word));
+    const declaredSingular = /^(?:нужна|нужен|нужно|хочу|закажи|купи|добавь|мне|a|an|the)\s/u.test(clause);
     const units = numeric ? count(clause) : singular(clause) ? 1 : undefined;
     const fact: ItemQuantity = { clause, mode: per ? 'per_person' : 'total', units };
-    // A final «каждому» must not silently change a preceding unmarked count's
-    // scope; coordinated «по» clauses and explicit totals remain unambiguous.
-    if ((per && total) || (!per && !total && (coordinatedEach || people.sources.length > 0) && numeric)) {
+    // Neither a final «каждому» nor an initial «по» may silently choose scope
+    // for an unmarked list item, including a bare singular noun. An explicit
+    // singular declaration («нужна пицца») still states one total item.
+    if ((per && total) || (!per && !total && (coordinatedPerPerson || people.sources.length > 0) && (numeric || !declaredSingular))) {
       fact.problem = 'quantity_scope_required';
     } else if (per && people.value === undefined) fact.problem = 'people_required';
     else if (units === undefined || units < 1 || units > 1000) fact.problem = 'quantity_required';

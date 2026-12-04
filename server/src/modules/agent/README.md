@@ -28,6 +28,8 @@ Its quantity ledger keeps headcount, units per person and total scope separate.
 «На троих по два супа каждому» requires six soups; «на троих всего два супа»
 requires two. Each coordinated «по» item is multiplied independently. The entire
 source clause supplies this evidence even if the model quotes only the noun.
+An unmarked singular noun in a per-person list also needs scope clarification;
+an explicit singular declaration such as «нужна пицца» retains one total item.
 Missing/conflicting headcount, unclear per-person units or scope requires a
 targeted clarification before any catalogue/cart/prepare work. Short headcount
 answers (e.g. «троих») and scope answers («всего 2»/«по 2») complete the persisted
