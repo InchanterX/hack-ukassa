@@ -3,15 +3,16 @@ import type { RequestPolicy } from '../orders/policy.js';
 import { compile } from '../executor/runtime.js';
 import type { Product } from '../../generated/store-tools.js';
 import { exclusionContinuation } from './composition.js';
+import { count, counts, extractHeadcount, extractQuantities, type Headcount, type ItemQuantity } from './quantities.js';
 
 export class DialogueError extends Error { constructor(readonly reason: string, readonly target?: string) { super(reason); } }
 export const normalize = (text: string) => text.normalize('NFKC').toLocaleLowerCase('ru').replaceAll('ё', 'е');
 export interface RequestedItem { query: string; quantity: number; source: string }
 export interface ShoppingProposal { items: RequestedItem[] }
 export interface GroundedItem extends RequestedItem { required_terms: string[]; ingredient_terms: string[] }
-export interface PendingCondition { text: string; field: 'fulfillment' | 'quantity' | 'budget' | 'composition' | 'scope'; target?: string }
+export interface PendingCondition { text: string; field: 'fulfillment' | 'quantity' | 'budget' | 'composition' | 'scope' | 'people' | 'quantity_scope'; target?: string }
 export function pendingCondition(text: string, reason: string, target?: string): PendingCondition | undefined {
-  const fields: Record<string, PendingCondition['field']> = { fulfillment_required: 'fulfillment', quantity_required: 'quantity', budget_required: 'budget', composition_required: 'composition', composition_ambiguous: 'scope' };
+  const fields: Record<string, PendingCondition['field']> = { fulfillment_required: 'fulfillment', quantity_required: 'quantity', budget_required: 'budget', composition_required: 'composition', composition_ambiguous: 'scope', people_required: 'people', quantity_scope_required: 'quantity_scope' };
   const field = fields[reason];
   return field ? { text, field, ...(target ? { target } : {}) } : undefined;
 }
@@ -23,13 +24,6 @@ export const proposalSchema = { type: 'object', additionalProperties: false, req
     } } },
 } };
 export const validateProposal = compile(proposalSchema);
-const counts: Record<string, number> = { один: 1, одна: 1, одну: 1, одно: 1, два: 2, две: 2, двоих: 2, двое: 2,
-  три: 3, троих: 3, четыре: 4, пятеро: 5, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9, десять: 10, six: 6, one: 1, two: 2, three: 3, four: 4, five: 5 };
-function count(text: string): number | undefined {
-  const words = text.match(/[\p{L}]+|\d+/gu) ?? [];
-  const values = words.map(word => counts[word] ?? (/^\d+$/.test(word) ? Number(word) : undefined)).filter((v): v is number => v !== undefined);
-  return values.length === 1 ? values[0] : undefined;
-}
 const emptyComposition = () => /(?:без|without)(?=\s*[,.;!?]|\s*$|\s+(?:и|and)\s)/giu;
 const cap = () => /(?:до|бюджет(?:ом)?|under|budget)\s*\d[\d \u00a0]*(?:[.,]\d{1,2})?\s*(?:₽|руб[\p{L}]*\.?|rub)/gu;
 export interface ExtractedRequest {
@@ -38,6 +32,8 @@ export interface ExtractedRequest {
   readonly excluded: readonly string[];
   readonly ambiguities: readonly string[];
   readonly incompleteComposition: boolean;
+  readonly people: Headcount;
+  readonly quantities: readonly ItemQuantity[];
 }
 /** Extract a source ledger before inspecting any model proposal. Only explicit
  * exclusions and supported list grammar are removed from product clauses. An
@@ -46,8 +42,8 @@ export interface ExtractedRequest {
  */
 export function extractRequest(text: string): ExtractedRequest {
   const value = normalize(text);
-  const content = value.replace(cap(), '')
-    .replace(/(?:на|for)\s+(?:\d+|двоих|троих|двое|четверых|two|three)(?:\s+(?:человек|people))?/gu, '')
+  const { content: withoutPeople, people } = extractHeadcount(value);
+  const content = withoutPeople.replace(cap(), '')
     .replace(/самовывоз[\p{L}]*|доставк[\p{L}]*|pickup|delivery/gu, '')
     .replace(/(?:собери|собрать|оформи)\s+заказ/gu, '');
   const clauses: string[] = [], excluded: string[] = [], ambiguities: string[] = [];
@@ -74,11 +70,11 @@ export function extractRequest(text: string): ExtractedRequest {
       }
     }
   }
-  return { text: value, clauses, excluded, ambiguities, incompleteComposition };
+  return { text: value, clauses, excluded, ambiguities, incompleteComposition, people, quantities: extractQuantities(clauses, people) };
 }
 const words = (value: string) => value.match(/[\p{L}]+|\d+/gu) ?? [];
 const itemWords = (value: string) => words(value).filter(word => counts[word] === undefined && !/^\d+$/.test(word)
-  && !/^(?:нужна|нужен|нужно|нужны|хочу|закажи|купи|добавь|мне|пожалуйста|по|кажд[\p{L}]*|each|a|an|the|с|со|with)$/u.test(word));
+  && !/^(?:нужна|нужен|нужно|нужны|хочу|закажи|купи|добавь|мне|пожалуйста|по|кажд[\p{L}]*|each|per|person|всего|итого|total|a|an|the|с|со|with)$/u.test(word));
 // Conservative inflection matching for request terms, not semantic model guesses.
 const stem = (word: string) => word.replace(/(?:ыми|ими|ого|его|ому|ему|ых|их|ая|яя|ое|ее|ые|ие|ой|ий|ый|ую|юю|ом|ем|ам|ям|ах|ях|ов|ев|а|я|ы|и|у|ю|е|о)$/u, '').slice(0, 4);
 export function checkRequestedProduct(item: GroundedItem, product: Product): void {
@@ -100,6 +96,7 @@ export function conditions(source: string | ExtractedRequest): Omit<RequestPolic
   if (pickup === delivery) throw new DialogueError('fulfillment_required');
   if (request.incompleteComposition) throw new DialogueError('composition_required');
   if (request.ambiguities.length) throw new DialogueError('composition_ambiguous', request.ambiguities[0]);
+  if (request.people.sources.length && request.people.value === undefined) throw new DialogueError('people_required');
   const excluded = [...request.excluded];
   if (/(?:^|[^\p{L}])(?:без|without)(?=[^\p{L}]|$)/u.test(value) && !excluded.length) throw new DialogueError('composition_required');
   const budgets = [...value.matchAll(/(?:до|бюджет(?:ом)?|under|budget)\s*(\d[\d \u00a0]*(?:[.,]\d{1,2})?)\s*(₽|руб(?:лей|ля|ль)?\.?|rub)/gu)];
@@ -122,6 +119,10 @@ export function groundedItems(sourceRequest: string | ExtractedRequest, proposal
   const request = typeof sourceRequest === 'string' ? extractRequest(sourceRequest) : sourceRequest;
   if (request.incompleteComposition) throw new DialogueError('composition_required');
   if (request.ambiguities.length) throw new DialogueError('composition_ambiguous', request.ambiguities[0]);
+  if (request.people.sources.length && request.people.value === undefined) throw new DialogueError('people_required');
+  for (const fact of request.quantities) {
+    if (fact.problem) throw new DialogueError(fact.problem, fact.clause);
+  }
   const value = request.text, clauses = request.clauses;
   const used = new Set<string>();
   const grounded = proposal.items.map(item => {
@@ -135,13 +136,11 @@ export function groundedItems(sourceRequest: string | ExtractedRequest, proposal
     const matches = clauses.filter(clause => clause.includes(core) || core.includes(clause));
     if (matches.length !== 1 || used.has(matches[0])) throw new DialogueError('items_required');
     const clause = matches[0]; used.add(clause);
-    // Include a preceding number even if the model omitted it from its quote.
-    const phrase = clause;
-    let quantity = count(phrase);
-    if (/кажд|each/u.test(source)) {
-      quantity = count(value.match(/(?:на|for)\s+(\S+)/u)?.[1] ?? '');
-    }
-    if (quantity === undefined && !(phrase.match(/[\p{L}]+|\d+/gu) ?? []).some(word => counts[word] !== undefined || /^\d+$/.test(word)) && /^(?:(?:нужна|нужен|нужно|хочу|закажи|купи|добавь|мне|пожалуйста|a)\s+)*(?:пицц[ау]|суп|морс|квас[ау]?|pizza|soup|drink)(?:$|[^\p{L}])/u.test(phrase.trim())) quantity = 1;
+    // The full independent clause ledger, never the model's shorter quote,
+    // supplies headcount, per-person units and the scope of multiplication.
+    const evidence = request.quantities.find(fact => fact.clause === clause)!;
+    if (evidence.problem) throw new DialogueError(evidence.problem, clause);
+    const quantity = evidence.total;
     if (quantity !== item.quantity) throw new DialogueError('quantity_required', clause);
     const [attributes, ingredients = ''] = clause.split(/\s+(?:с|со|with)\s+/u);
     return { ...item, quantity, required_terms: itemWords(attributes), ingredient_terms: itemWords(ingredients) };
@@ -158,6 +157,8 @@ export const reasonText: Record<string, string> = {
   fulfillment_required: 'Уточните способ получения: самовывоз или доставка.',
   budget_required: 'Уточните бюджет в рублях.', items_required: 'Уточните, какие товары нужны.',
   quantity_required: 'Уточните количество каждого товара.', composition_required: 'Уточните, какие ингредиенты нужно исключить.', composition_unknown: 'Магазин не подтвердил состав. Без проверки исключённых ингредиентов оформить заказ нельзя.',
+  people_required: 'Уточните точное число людей. Остальные товары и условия запроса сохранены.',
+  quantity_scope_required: 'Уточните, количество указано всего или на каждого человека. Ответьте, например, «всего 2» или «по 2». Остальной запрос сохранён.',
   composition_ambiguous: 'Уточните, где заканчивается список исключённых ингредиентов и начинается следующий товар, и укажите его количество.',
   ingredient_excluded: 'Подходящих товаров без указанных ингредиентов не найдено.', no_basket: 'Подходящей корзины из доступных товаров не найдено.',
   attributes_unverified: 'Магазин не подтвердил запрошенный вид или характеристики товара. Подходящий товар не выбран.',
@@ -172,7 +173,8 @@ export const reasonText: Record<string, string> = {
 export function failureText(reason: string, target?: string): string {
   return ((reason === 'composition_ambiguous' && target
     ? `Уточните смысл «${target}» после списка исключений: это отдельный товар? Если да, укажите количество, например «3 ${target}»; если это исключение, ответьте «без ${target}». Остальной запрос сохранён.`
-    : reason === 'quantity_required' && target ? `Уточните количество товара «${target}».` : reasonText[reason]) ?? (/limit|session_tokens|session_cost/.test(reason)
+    : reason === 'quantity_scope_required' && target ? `Для товара «${target}» уточните, количество указано всего или на каждого человека. Ответьте «всего 2» или «по 2», указав нужное число. Остальной запрос сохранён.`
+    : reason === 'quantity_required' && target ? `Уточните количество товара «${target}».${/(?:по|кажд|each)/u.test(target) ? ' Укажите количество на одного человека.' : ''}` : reasonText[reason]) ?? (/limit|session_tokens|session_cost/.test(reason)
     ? `Обработка остановлена: ${reason}. Новые действия не выполняются.`
     : 'Не удалось проверить результат операции. Обновите состояние заказа и попробуйте позже.')) + ' Оплата не запускалась.';
 }
@@ -181,11 +183,23 @@ export function failureText(reason: string, target?: string): string {
 export function continueRequest(text: string, pending?: PendingCondition): string {
   const value = normalize(text).trim().replace(/[.!]+$/u, '').trim();
   if (!pending) return text;
+  if (pending.field === 'people') {
+    const answer = value.replace(/^(?:на|for)\s+/u, '').replace(/\s+(?:человек[\p{L}]*|людей|people|persons?)$/u, '');
+    const quantity = count(answer);
+    if (words(answer).length !== 1 || quantity === undefined || quantity < 1 || quantity > 1000) return text;
+    const previous = normalize(pending.text), { people } = extractHeadcount(previous);
+    let replaced = false;
+    const resolved = people.sources.reduce((result, source) => result.replace(source, () => {
+      if (replaced) return '';
+      replaced = true; return `на ${quantity} человек`;
+    }), previous);
+    return replaced ? resolved : `На ${quantity} человек. ${previous}`;
+  }
   if (pending.field === 'fulfillment' && ['самовывоз', 'доставка', 'pickup', 'delivery'].includes(value)) {
     const previous = pending.text.replace(/самовывоз[\p{L}]*|доставк[\p{L}]*|pickup|delivery/giu, '');
     return `${previous}. ${text}`;
   }
-  if ((pending.field === 'quantity' || pending.field === 'scope') && pending.target) {
+  if ((pending.field === 'quantity' || pending.field === 'scope' || pending.field === 'quantity_scope') && pending.target) {
     const previous = normalize(pending.text), at = previous.indexOf(pending.target);
     if (at < 0 || previous.indexOf(pending.target, at + 1) >= 0) return text;
     const matchesTarget = (answer: string) => {
@@ -197,11 +211,19 @@ export function continueRequest(text: string, pending?: PendingCondition): strin
       if (!matchesTarget(ingredient)) return text;
       return `${previous.slice(0, at)}без ${ingredient}${previous.slice(at + pending.target.length)}`;
     }
+    const scope = /^(?:всего|по)\s+/u.exec(value)?.[0].trim();
+    if (pending.field === 'quantity_scope' && !scope) return text;
     const quantity = count(value);
-    const remainder = words(value).filter(word => counts[word] === undefined && !/^\d+$/.test(word) && !/^(?:штук[аи]?|шт|pieces?)$/u.test(word)).join(' ');
+    const remainder = words(value.replace(/^(?:всего|по)\s+/u, '')).filter(word => counts[word] === undefined && !/^\d+$/.test(word) && !/^(?:штук[аи]?|шт|pieces?)$/u.test(word)).join(' ');
     if (quantity === undefined || quantity < 1 || quantity > 1000 || (remainder && !matchesTarget(remainder))) return text;
-    const target = words(pending.target).filter(word => counts[word] === undefined && !/^\d+$/.test(word)).join(' ');
-    return `${previous.slice(0, at)}${quantity} ${target}${previous.slice(at + pending.target.length)}`;
+    const targetWords = words(pending.target);
+    const isNumber = (word: string) => counts[word] !== undefined || /^\d+$/.test(word);
+    const target = targetWords.filter((word, index) => !isNumber(word)
+      && !/^(?:по|кажд[\p{L}]*|each|per|person|всего|итого|total)$/u.test(word)
+      && !(/^(?:или|or)$/u.test(word) && isNumber(targetWords[index - 1] ?? '') && isNumber(targetWords[index + 1] ?? ''))).join(' ');
+    const mode = scope ?? (/(?<![\p{L}])(?:по|кажд[\p{L}]*|each)(?![\p{L}])/u.test(pending.target) ? 'по'
+      : /(?<![\p{L}])(?:всего|итого|total)(?![\p{L}])/u.test(pending.target) ? 'всего' : '');
+    return `${previous.slice(0, at)}${mode ? `${mode} ` : ''}${quantity} ${target}${previous.slice(at + pending.target.length)}`;
   }
   if (pending.field === 'budget' && /^(?:(?:до|бюджет|under|budget)\s*)?\d[\d \u00a0]*(?:[.,]\d{1,2})?\s*(?:₽|руб(?:лей|ля|ль)?\.?|rub)?$/u.test(value)) {
     const amount = value.match(/\d[\d \u00a0]*(?:[.,]\d{1,2})?/u)![0].trim();
