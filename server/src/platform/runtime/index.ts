@@ -3,6 +3,16 @@ import pg from 'pg';
 import { createClient } from 'redis';
 import type { FastifyInstance } from 'fastify';
 import type { ServerModule } from '../../ports.js';
+import { installCorrelation } from './logging.js';
+
+/** Both src/platform/runtime and dist/platform/runtime sit three levels below
+ * server/. Production images retain server/db separately from the build. */
+export async function migrationNames(moduleUrl = import.meta.url): Promise<string[]> {
+  const names = (await readdir(new URL('../../../db/migrations/', moduleUrl)))
+    .filter(name => /^\d+[-_][a-zA-Z0-9_-]+\.sql$/.test(name)).sort();
+  if (!names.length) throw new Error('Migration files unavailable');
+  return names;
+}
 
 /** Infrastructure probes never invoke external business integrations. */
 export function createRuntimeModule(): ServerModule {
@@ -11,34 +21,54 @@ export function createRuntimeModule(): ServerModule {
     name: 'infrastructure',
     async register(app, config) {
       if (!config.databaseUrl || !config.redisUrl) throw new Error('Infrastructure configuration unavailable');
-      const pool = new pg.Pool({ connectionString: config.databaseUrl, connectionTimeoutMillis: 1000, statement_timeout: 1000 });
+      const pool = new pg.Pool({ connectionString: config.databaseUrl, connectionTimeoutMillis: 1000, statement_timeout: 1000, query_timeout: 1000 });
+      // pg emits errors for idle connections on dependency loss. These must
+      // remove readiness, never crash the process or disclose the database URL.
+      pool.on('error', () => {});
       const redis = createClient({ url: config.redisUrl, disableOfflineQueue: true, socket: { connectTimeout: 1000, reconnectStrategy: false } });
       redis.on('error', () => { /* Connection errors can contain credentials. */ });
       let connecting: Promise<unknown> | undefined;
-      const migrations = (await readdir(new URL('../../../db/migrations/', import.meta.url)))
-        .filter(name => /^\d+[-_][a-zA-Z0-9_-]+\.sql$/.test(name));
-      if (!migrations.length) throw new Error('Migration files unavailable');
+      let probing: Promise<void> | undefined;
       check = async () => {
-        await Promise.all([
+        probing ??= Promise.allSettled([
           (async () => {
+            // A broken/missing schema deployment is unready, but still live.
+            const migrations = await migrationNames();
             const result = await pool.query<{ name: string }>('SELECT name FROM schema_migrations WHERE name = ANY($1::text[])', [migrations]);
             if (new Set(result.rows.map(row => row.name)).size !== migrations.length) throw new Error('Schema unavailable');
           })(),
           (async () => {
-            if (!redis.isReady) {
-              connecting ??= redis.connect().finally(() => { connecting = undefined; });
-              await connecting;
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+              await Promise.race([
+                (async () => {
+                  if (!redis.isReady) {
+                    connecting ??= redis.connect().finally(() => { connecting = undefined; });
+                    await connecting;
+                  }
+                  // The limiter needs Lua and Redis TIME, not just PING.
+                  if (await redis.eval("redis.call('TIME'); return 1", { keys: [], arguments: [] }) !== 1) throw new Error('Limiter unavailable');
+                })(),
+                new Promise<never>((_resolve, reject) => {
+                  timer = setTimeout(() => {
+                    // Bound handshake/command stalls too, and allow a fresh
+                    // connection after dependency recovery on the next probe.
+                    if (redis.isOpen) redis.destroy();
+                    reject(new Error('Limiter unavailable'));
+                  }, 1000);
+                }),
+              ]);
+            } finally {
+              clearTimeout(timer);
             }
-            // The limiter requires Lua execution and Redis TIME, not just PING.
-            if (await redis.eval("redis.call('TIME'); return 1", { keys: [], arguments: [] }) !== 1) throw new Error('Limiter unavailable');
           })(),
-        ]);
+        ]).then(results => {
+          if (results.some(result => result.status === 'rejected')) throw new Error('Infrastructure unavailable');
+        }).finally(() => { probing = undefined; });
+        await probing;
       };
       installLifecycle(app);
-      app.addHook('onResponse', async (request, reply) => {
-        // Never serialize request, URL, headers, errors, payload, or identity.
-        app.log.info({ request_id: request.id, status_code: reply.statusCode }, 'request completed');
-      });
+      installCorrelation(app);
       app.addHook('onClose', async () => {
         await pool.end();
         if (redis.isOpen) redis.destroy();

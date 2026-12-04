@@ -32,7 +32,7 @@ describe('runtime request logging', () => {
     app.post('/work', async () => ({ ok: true }));
     const response = await app.inject({ method: 'POST', url: '/work?token=CANARY_QUERY', headers: { authorization: 'Bearer CANARY_AUTH', cookie: 'session=CANARY_COOKIE' }, payload: { dialogue: 'CANARY_DIALOGUE' } });
     expect(response.statusCode).toBe(200);
-    expect(output).toContain('request completed');
+    expect(output).toContain('http.completed');
     expect(output).toContain('request_id');
     for (const secret of ['CANARY_QUERY', 'CANARY_AUTH', 'CANARY_COOKIE', 'CANARY_DIALOGUE']) expect(output).not.toContain(secret);
     await app.close();
