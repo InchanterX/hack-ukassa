@@ -6,7 +6,15 @@ co-located schema is installed under the existing migration advisory lock, using
 the same installation pattern as the integration module. No network runs inside
 an orders transaction.
 
-The agent-facing server port is `app.orders`:
+The agent-facing server port is `app.orders`. T13 can also import
+`OrdersService` from `server/src/modules/orders/index.ts` (or `./service.js`
+from a sibling module). Its cart signature is
+`editCart(owner: Identity, cartId: string, revision: number, selections: CartSelection[], policy: RequestPolicy): Promise<Cart>`.
+The caller must derive `owner` from the authenticated server context, not model
+or browser input. Q15 explicitly defers chat integration to T13; no temporary
+browser cart-edit endpoint is provided.
+
+The available operations are:
 
 - `editCart(owner, cartId, cartRevision, selections, requestPolicy)` accepts
   authenticated selected snapshot IDs and quantities. The policy describes the

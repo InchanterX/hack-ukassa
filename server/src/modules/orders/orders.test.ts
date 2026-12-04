@@ -30,7 +30,7 @@ const policy = (): RequestPolicy => ({ items: [{ product_id: 'soup', quantity: 2
 const attemptInput = (versionId: string, key = 'payment-A') => ({ id: randomUUID(), versionId, provider: 'synthetic', operationKey: key, correlation: key, argsFingerprint: key, minimumReserveMs: 1000 });
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r; }); return { promise, resolve }; };
 let db: Awaited<ReturnType<typeof testDatabase>>, admin: pg.Pool, pool: pg.Pool, schema: string;
-let app: FastifyInstance, service: OrdersService, owner: Identity, cookie: string, otherCookie: string;
+let app: FastifyInstance, service: OrdersService, owner: Identity, strangerOwner: Identity, cookie: string, otherCookie: string;
 let cartId: string, selected: { selected_snapshot_id: string; quantity: number }[], currentProducts: Product[], storeOrder: any;
 let calls: string[], effects: number, beforePrepare: (() => Promise<void>) | undefined, beforeRead: (() => Promise<void>) | undefined;
 let total: string, expiry: string;
@@ -92,7 +92,7 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     app = await buildApp({ publicOrigin: origin, port: 8080, host: '127.0.0.1' }, [createSessionsModule(options), createExecutorModule(options), createOrdersModule(options)]);
     service = app.orders; persistence = new PostgresPersistence(pool); policyAuthority = new PostgresOrdersPolicy(pool);
     const guest = await app.security.repository.create('guest', 86400, 2592000), stranger = await app.security.repository.create('guest', 86400, 2592000);
-    owner = guest.identity; cookie = `${GUEST_COOKIE}=${guest.token}`; otherCookie = `${GUEST_COOKIE}=${stranger.token}`;
+    owner = guest.identity; strangerOwner = stranger.identity; cookie = `${GUEST_COOKIE}=${guest.token}`; otherCookie = `${GUEST_COOKIE}=${stranger.token}`;
     cartId = (await pool.query('SELECT id FROM carts WHERE principal_id=$1', [owner.principalId])).rows[0].id;
     await pool.query(`INSERT INTO integration_versions(id,store_id,source_url,source_checksum,api_version,plan,plan_digest,status) VALUES ('integration','store','https://synthetic.invalid','checksum','1','{}','digest','active')`);
     for (const name of ['search_products', 'get_product', 'prepare_order', 'get_order', 'cancel_order', 'deliver_event']) await pool.query(`INSERT INTO integration_capabilities(integration_version_id,capability,status) VALUES ('integration',$1,'supported')`, [name]);
@@ -123,6 +123,23 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     expect((await confirm(order)).consent).toBe('confirmed'); expect(await rows('payment_attempts')).toEqual([]);
     expect((await app.inject({ method: 'GET', url: '/api/session/state', headers: { cookie } })).json().cart.items).toEqual(cart.items);
     await expect(pool.query('UPDATE order_versions SET total_minor=1 WHERE id=$1', [order.version_id])).rejects.toMatchObject({ code: '23514' });
+  });
+  it('edits through the owner service port and rejects foreign, stale and inconsistent edits atomically', async () => {
+    const revised = policy(); revised.items[0].quantity = 1;
+    const selection = [{ ...selected[0], quantity: 1 }, selected[1]];
+    const result = await service.editCart(owner, cartId, 1, selection, revised);
+    expect(result.revision).toBe(2);
+    expect(result.items.map(item => item.quantity)).toEqual([1, 3]);
+    const tables = ['carts', 'logical_orders', 'orders_cart_bindings', 'order_versions', 'orders_decisions', 'payment_attempts'];
+    const snapshot = async () => Promise.all(tables.map(rows));
+    const before = await snapshot();
+    await expect(service.editCart(strangerOwner, cartId, 2, selection, revised)).rejects.toMatchObject({ code: 'not_found' });
+    expect(await snapshot()).toEqual(before);
+    await expect(service.editCart(owner, cartId, 1, selection, revised)).rejects.toBeDefined();
+    expect(await snapshot()).toEqual(before);
+    await expect(service.editCart(owner, cartId, 2, selected, revised)).rejects.toBeDefined();
+    expect(await snapshot()).toEqual(before);
+    expect(calls).toEqual([]); expect(effects).toBe(0);
   });
   it('same key with different cart revision conflicts before any tool', async () => {
     await prepare(); const before = [...calls];
@@ -226,6 +243,14 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
   it('verified unpaid cancel releases reserve', async () => {
     const order = await prepare(), canceled = await service.cancel(owner, order.id, { operation_key: 'cancel', reason: 'buyer' }, bound());
     expect(canceled.status).toBe('canceled'); expect(canceled.snapshot.reservation.status).toBe('released'); expect(await rows('payment_attempts')).toEqual([]);
+  });
+  it('terminates the existing cancellation route after its guarded response', async () => {
+    const order = await prepare();
+    const response = await app.inject({ method: 'POST', url: `/api/orders/${order.id}/cancel`, headers: { cookie, origin }, payload: { operation_key: 'route-cancel', reason: 'buyer' } });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ status: 'canceled', snapshot: { reservation: { status: 'released' } } });
+    expect(calls.filter(call => call === 'cancel_order')).toHaveLength(1);
+    expect(await rows('payment_attempts')).toEqual([]);
   });
   it('read projection preserves unauthenticated and foreign-resource errors', async () => {
     const order = await prepare();

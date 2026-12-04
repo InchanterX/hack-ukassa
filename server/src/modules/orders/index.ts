@@ -50,9 +50,9 @@ export function createOrdersModule(options: OrdersModuleOptions = {}): ServerMod
       if (!prepareRequest(request.body)) throw new ExecutorError('invalid_request');
       return reply.code(201).send(await orders.prepare(security.guest(request), request.body as any, tools(request)));
     });
-    const cancel: RouteHandlerMethod = safely(async request => {
+    const cancel: RouteHandlerMethod = safely(async (request, reply) => {
       if (!cancelRequest(request.body)) throw new ExecutorError('invalid_request');
-      return orders.cancel(security.guest(request), (request.params as { order_id: string }).order_id, request.body as any, tools(request).bind());
+      return reply.send(await orders.cancel(security.guest(request), (request.params as { order_id: string }).order_id, request.body as any, tools(request).bind()));
     });
     // Executor and integration register these routes first and their preHandlers
     // close over their own adapters. Use the public preValidation hook to select
