@@ -19,19 +19,32 @@ and normalized product views and passes the model's credential-redacting boundar
 No request, headers, cookies, credentials, or payment authority enter model tools.
 
 The model proposes search queries and literal current-request quantity evidence.
-The server parses RUB caps with exact integer arithmetic, exclusions and explicit
-pickup/delivery. It refuses missing/ambiguous conditions rather than inheriting
+Before inspecting a proposal, the server extracts an independent source ledger:
+product clauses, explicit ingredient exclusions and uncertain list boundaries.
+Proposal validation then requires every clause and its full positive constraints;
+the model cannot erase a clause by omitting it or quoting only its noun. The server
+parses RUB caps with exact integer arithmetic and explicit pickup/delivery.
+It refuses missing/ambiguous conditions rather than inheriting
 historical defaults. A short answer may complete only the immediately persisted
 missing fulfillment, quantity, RUB budget or excluded-composition condition,
 including after reload. Quantity questions retain the particular unresolved clause;
 the other requested products and conditions remain intact. A fresh complete request
-replaces pending context. Every product clause, including uncounted products, must
+replaces pending context. An uncounted continuation such as «без сельдерея и хлеб»
+retains bread as an ambiguous clause, asks whether it is a product and how many,
+and performs no catalogue/cart/prepare work. «Три хлеба» resolves that clause as a
+product; «без хлеба» explicitly resolves it as an exclusion. Supported genitive
+ingredient lists (e.g. «без грибов и сельдерея») retain both exclusions. Unsupported
+list grammar requires clarification. Every product clause, including uncounted products, must
 be represented before preparing. Required product terms come from the full request
 clause even if the model quotes only its noun. Current detail name/typed string
 characteristics must confirm product qualifiers; explicit positive ingredients and
 exclusions require the ingredient array. Descriptions cannot prove attributes or
-composition. Matching uses conservative inflections, not model semantic inference;
-unsupported wording fails closed. Candidate exploration and basket size are bounded. The cheapest
+composition. Exclusion matching uses an explicit supported ingredient vocabulary,
+including Russian noun/adjective forms and English aliases (e.g. «лука»/«лук»/
+«луковый»/«onions»). Opaque excluded terms or store composition components refuse
+as composition_unknown; substring absence is not evidence that they are safe.
+Conservative aliases are retained in the OrdersService policy for revalidation.
+Unsupported wording fails closed. Candidate exploration and basket size are bounded. The cheapest
 verified candidate for each requested item is tried; if no basket fits, the user
 can change the request. This is not an exhaustive catalogue/knapsack optimizer.
 Final store total (including delivery) and reserve are validated by orders.
@@ -42,6 +55,10 @@ it neither parses model JSON/HTML nor reruns a store effect. Internal `card`
 references bind short confirmations to the immediately preceding shown version.
 Orders rechecks current owner/version/cart, ingredients, store snapshot and reserve.
 Buy only prepares. Ambiguous text, stale cards and decline never grant consent.
+An unresolved or refused shopping request fences Buy against an older cart. This
+internal persisted refusal survives reload and short controls, including a failed
+model response; only a resolved clarification or new shopping request replaces it.
+The refusal metadata is neither a browser card nor model authority.
 
 This checkout has no payments creation service, and payment-provider explicitly
 reports unverified evidence. Chat saves consent through orders and reports payment

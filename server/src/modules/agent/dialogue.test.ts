@@ -344,6 +344,10 @@ describe('shopping dialogue against PostgreSQL 17; substituted model/store HTTP,
     const before = [...journal];
     await state();
     expect((await chat('да')).json()).toMatchObject({ status: 'completed' });
+    const shoppingResponder = responder;
+    responder = () => completion();
+    expect((await chat('да')).json()).toMatchObject({ status: 'stopped', reason: 'no_tool_outcome' });
+    responder = shoppingResponder;
     expect((await chat('Купи')).json()).toMatchObject({ status: 'stopped', reason });
     expect(journal).toEqual(before); expect(effects).toBe(1);
     expect((await state()).orders[0]).toEqual(original);
