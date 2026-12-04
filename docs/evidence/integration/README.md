@@ -8,20 +8,32 @@ credential access is assumed. Synthetic component results establish local behavi
 only. This runbook implements the human Q12 instruction to prepare an operator run
 without stopping independent implementation.
 
-Attempt 2 results are recorded separately in
-[`attempt-2-results.json`](attempt-2-results.json); the earlier
-[`offline-results.json`](offline-results.json) preserves the prior run's history.
-The continuation adds a regression for checkout success-status drift: changing
-`200` to `201` with the same response schema suspends checkout before HTTP,
-rejects pending activation tuples, and leaves healthy search/detail available.
-This regression failed before the fix because the shared normalized OpenAPI index
-retains schemas but omits their status codes. A second regression covers reassignment
-of one status code to another already-present response schema. Drift comparison
-now preserves each success status's resolved schema, including `2XX`/`default` rules.
-Final required `validate` and `component` commands passed; component ran 655 tests
-across 26 files. The four fixture timeouts from the supplied earlier failure did
-not reproduce on either the untouched baseline or final code. Fixtures, assertions
-and global timeouts were unchanged; the original timing failure's cause is unverified.
+Attempt 3 results are recorded in [`attempt-3-results.json`](attempt-3-results.json).
+The continuation addresses both drift review findings: explicit documentation
+operation/route/capability sections now suspend only affected capabilities and
+transitive dependents, and every serving execution observes sources before health
+checks or store HTTP. Shared/ambiguous docs changes remain conservative. The
+integration-owned adapter connects existing browser routes, agent callbacks and
+official SDK MCP to the dynamic gate without modifying executor-owned files.
+
+Tests observe checkout drift without manual refresh, source-fetch outage/recovery,
+MCP response faults and revocation, and browser prepare/replay/cancel through a
+replacement activation. Old orders and operation-key replay keep the stored binding;
+a new owner's order uses the replacement. These are PostgreSQL/HTTP component
+observations, not a real model run or rendered chat evidence. The two documentation
+regressions were observed failing before fixes. Serving tests were added after
+implementation. An initial typecheck failure and a new test's invalid second-order
+setup were corrected; the orders policy and assertions were not weakened.
+
+Final required `validate` and `component` commands passed on implementation
+revision `8bb9ede`. Component ran 662 tests across 26 files, including all 23
+fixture-runtime tests. Focused server typecheck and 29 owned tests also passed.
+
+Historical attempt 2 status/schema drift results remain in
+[`attempt-2-results.json`](attempt-2-results.json); earlier observations remain in
+[`offline-results.json`](offline-results.json). Their mount-bound-consumer and
+all-docs-suspension limitations are superseded by this continuation. The earlier
+fixture timeout cause remains unverified; fixtures and global timeouts were unchanged.
 
 ## Local checks and observable contracts
 
@@ -45,7 +57,8 @@ It checks every operator resource against guest/revoked sessions and missing/for
 mutation Origin; A/B model request payloads and exact returned DSL; header mappings;
 immutable edits and invalid reports; each exact-tuple field; source/policy revision
 races; concurrent activation and rollback after promotion failure; source/response
-drift and transitive dependencies; retained order FKs; forbidden execution of
+drift and transitive dependencies; source observation through HTTP; mounted buyer
+serving paths and revoked cached agent callbacks; retained order FKs; forbidden execution of
 unconfirmed/rejected versions; and source URL/address/redirect restrictions.
 Failures assert payloads, capability states and forbidden HTTP/DB effects.
 `runner.test.ts` additionally executes a copy of the exact operator runner against
@@ -53,7 +66,7 @@ a deliberately scripted HTTP substitute. It checks A/B edit/reject/activation
 traces, credential redaction and `not_verified` status, including retained failure
 evidence with no activation after model failure. It provides no Live evidence.
 
-Tests added in this continuation observed behavioral failures before fixes for
+Earlier implementation runs observed behavioral failures before fixes for
 invalid-candidate drift inspection, unconfirmed execution, and stripped header
 mappings. The inherited tests were already implemented. Two inherited failures
 were fixture defects: an explicitly undefined optional policy field was not
@@ -82,6 +95,7 @@ following environment/mount configuration:
 | `MODEL_API_KEY` (or selected variable) | Inject from the existing scoped Secret, never a command argument or committed file |
 | `TARIFF_INPUT_USD_PER_MILLION`, `TARIFF_OUTPUT_USD_PER_MILLION` | Actual configured nonzero tariff, decimal strings |
 | `INTEGRATION_POLICY_FILE` | Read-only path to the reviewed policy JSON described below |
+| `EXECUTOR_BINDINGS_FILE` | Optional existing trusted execution mount: integration takes only server auth headers, reviewed replay proof and runtime limits from its config; active model-generated candidates supply the plan and destinations. Omit for a synthetic store needing none of these. Never put this file in a model prompt or runner bundle. |
 | `CONTEXT_MAX_TOKENS`, `MODEL_MAX_OUTPUT_TOKENS` | Explicit model-supported sizes for complete sources plus schemas; suggested initial synthetic profile: `128000`, `16384` |
 | `SESSION_MAX_TOKENS`, `SESSION_MAX_USD`, `TURN_MAX_SECONDS` | Explicit operator budget/time; suggested initial synthetic profile: `1000000`, `5`, `120` |
 
@@ -224,14 +238,18 @@ been observed and reviewed. Preserve failures and distinguish local scripted che
 from a real model run. Record an actual published image digest only when one exists;
 a local source ref is sufficient for implementation checks.
 
-The existing executor HTTP/MCP routes capture mount-bound bindings and do not yet
-consume `app.integration` automatically. Consumer owners must use the dynamic
-`integration.execute` interface and schedule `refresh()` for proactive source polling.
-This task cannot edit those files. Search execution is covered here; rendered buyer
-chat and end-to-end consumer wiring require their owners' evidence. Old versions
-without recorded activation history fail closed. Documentation changes conservatively
-suspend all plan capabilities because docs have no authoritative per-operation scope;
-OpenAPI operation/schema changes and runtime faults suspend affected capabilities
-and their transitive dependents. Existing executor non-2xx errors are classified as
-`upstream_invalid` and conservatively suspend that operation; socket timeout/loss
-remains unknown and does not by itself suspend capability health.
+The integration module now bridges the mounted executor browser/MCP routes and
+`app.storeTools` to `integration.execute`. Source observation occurs before each
+execution, so it needs no operator lifecycle action or scheduler to block changed
+contracts before store HTTP. The production loader registers executor before
+integration; custom embeddings must retain that order. Financial workers still
+supply the stored original integration version explicitly. Local checks exercise
+browser checkout, official SDK MCP and agent callbacks; rendered buyer chat remains
+unobserved. Old versions without recorded activation history fail closed.
+Documentation paragraphs use explicit operation IDs/routes/capability names and
+inherited Markdown headings for scope; changed old/new scopes are combined. Shared,
+unattributable or malformed changes remain conservative. OpenAPI operation/schema/
+status and runtime faults suspend affected capabilities and their transitive
+dependents. Observation outage blocks that call without persisting a global fault.
+Existing executor non-2xx errors are classified as `upstream_invalid` and
+conservatively suspend that operation; socket timeout/loss remains unknown.
