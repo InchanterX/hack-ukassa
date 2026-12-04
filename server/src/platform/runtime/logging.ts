@@ -28,6 +28,7 @@ const attemptRoutes = new Set(['/api/orders/:order_id/payment', '/api/payments/:
  */
 export function installCorrelation(app: FastifyInstance): void {
   const context = new AsyncLocalStorage<{ request_id: string; last?: Correlation }>();
+  const wrapped = { integration: false, storeTools: false, paymentProvider: false };
   const emit = (event: string, metadata: Correlation = {}, extra: Record<string, string | number> = {}) => {
     const current = context.getStore();
     // Keep complete projections separate: accumulating individual fields would
@@ -56,10 +57,12 @@ export function installCorrelation(app: FastifyInstance): void {
     }
     return payload;
   });
-  // Modules finish registering before onReady. Wrapping the method on the
-  // service instance also covers handlers that closed over that same instance.
-  app.addHook('onReady', async () => {
-    if (app.hasDecorator('integration')) {
+  // Modules register before runtime, so install wrappers immediately. The
+  // onReady fallback keeps this helper usable in focused tests where services
+  // are decorated after installCorrelation.
+  const wrapServices = () => {
+    if (app.hasDecorator('integration') && !wrapped.integration) {
+      wrapped.integration = true;
       const service = app.integration;
       const execute = service.execute.bind(service);
       service.execute = async (...args) => {
@@ -81,7 +84,8 @@ export function installCorrelation(app: FastifyInstance): void {
         }
       };
     }
-    if (app.hasDecorator('storeTools')) {
+    if (app.hasDecorator('storeTools') && !wrapped.storeTools) {
+      wrapped.storeTools = true;
       const tools = app.storeTools;
       const wrap = (bound: ReturnType<typeof tools.forAgent>, requestId: string, transport: string): typeof bound => ({
         async execute(...args) {
@@ -98,7 +102,8 @@ export function installCorrelation(app: FastifyInstance): void {
         forMachine: request => wrap(tools.forMachine(request), request.id, 'mcp'),
       };
     }
-    if (app.hasDecorator('paymentProvider')) {
+    if (app.hasDecorator('paymentProvider') && !wrapped.paymentProvider) {
+      wrapped.paymentProvider = true;
       const provider = app.paymentProvider;
       for (const method of ['create', 'reconcile'] as const) {
         const execute = provider[method].bind(provider);
@@ -123,5 +128,7 @@ export function installCorrelation(app: FastifyInstance): void {
         else provider.reconcile = traced as typeof provider.reconcile;
       }
     }
-  });
+  };
+  wrapServices();
+  app.addHook('onReady', async () => { wrapServices(); });
 }
