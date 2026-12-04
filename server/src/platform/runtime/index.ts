@@ -26,7 +26,13 @@ export function createRuntimeModule(): ServerModule {
       const pool = new pg.Pool({ connectionString: config.databaseUrl, connectionTimeoutMillis: 1000, statement_timeout: 1000, query_timeout: 1000 });
       // pg emits errors for idle connections on dependency loss. These must
       // remove readiness, never crash the process or disclose the database URL.
-      pool.on('error', () => {});
+      const dependencyError = () => {};
+      pool.on('error', dependencyError);
+      // The service modules share security's pool, rather than the probe pool.
+      // Handling only the probe connection would leave a liveness cascade on
+      // idle business connections when PostgreSQL restarts.
+      const sharedPool = app.hasDecorator('security') ? app.security.repository.pool : undefined;
+      sharedPool?.on('error', dependencyError);
       const redis = createClient({ url: config.redisUrl, disableOfflineQueue: true, socket: { connectTimeout: 1000, reconnectStrategy: false } });
       redis.on('error', () => { /* Connection errors can contain credentials. */ });
       const limiter = new DistributedLimiter(redis, 1000);
@@ -78,6 +84,7 @@ export function createRuntimeModule(): ServerModule {
       app.addHook('onClose', async () => {
         await pool.end();
         if (redis.isOpen) redis.destroy();
+        sharedPool?.off('error', dependencyError);
       });
     },
     async ready() { if (!check) throw new Error('Infrastructure unavailable'); await check(); },
