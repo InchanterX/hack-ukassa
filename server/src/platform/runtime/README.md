@@ -12,6 +12,9 @@ and Redis connect/handshake/command waits are bounded. Concurrent probes share
 one observation; a failed observation is not cached. Idle PG errors on both the probe pool and the shared business pool are handled
 without printing connection details. No probe invokes model, store or payment.
 The app also runs registered module ready hooks; future hooks must stay local.
+Any failed Redis observation discards the probe connection, including when the
+limiter's own command timeout wins the race against the outer probe deadline.
+The next observation reconnects instead of retaining a stalled command stream.
 
 Migration discovery uses the package path independently of cwd. Both
 `server/src/platform/runtime/index.ts` and
