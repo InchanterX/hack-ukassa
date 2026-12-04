@@ -1,3 +1,5 @@
+// Initialize the public executor entrypoint before its cyclic service exports.
+import '../executor/index.js';
 import { readFileSync } from 'node:fs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';

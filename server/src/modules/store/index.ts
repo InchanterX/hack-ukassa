@@ -1,3 +1,4 @@
+import '../executor/index.js';
 import type { RouteHandlerMethod } from 'fastify';
 import type { ServerModule } from '../../ports.js';
 import { installSecurity, type SecurityOptions } from '../../platform/security/runtime.js';
