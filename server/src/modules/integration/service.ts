@@ -20,6 +20,8 @@ export interface IntegrationOptions {
   policy(): Promise<ReviewedPolicy>;
   model(): Pick<ModelService, 'execute'>;
   fetch?: typeof fetchSources;
+  /** Trusted deployment configuration only, never candidate/model/request data. */
+  execution?: Pick<ExecutorConfig, 'authHeaders' | 'replay' | 'limits'>;
 }
 interface ValidationEvidence extends ValidationReport {
   source: { openapi: string; docs: string; config: Sources }; policy: ReviewedPolicy;

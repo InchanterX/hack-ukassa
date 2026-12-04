@@ -66,13 +66,15 @@ cannot edit shared migration paths, following the model module's install pattern
   are server-only methods; expose them only behind the supplied operator routes.
 - `refresh()`: fetch current sources, atomically compare observed revisions and
   suspend changed operations plus transitive dependencies. Called by candidate
-  creation and activation. A scheduler may call it for proactive source polling.
+  creation, activation and every execution before health checks or store HTTP.
+  No scheduler or operator lifecycle action is needed to detect drift on a serving call.
+  Observation failure fails that call closed without persisting global suspension.
   Operation comparison includes routes, resolved schemas and documented success
   status-to-schema bindings, so a status-only checkout change is suspended before execution.
 - `repository.drift(versionId, [operation])`: server-only runtime fault seam;
   suspends the capability and transitive dependencies, invalidates pending tuples,
   never overwrites an immutable plan or updates an order reference.
-- `execute(versionId | undefined, operation, input, principal, trusted, signal)`:
+- `execute(versionId | undefined, operation, input, principal, trusted, signal, cart?)`:
   server adapters call this with authenticated store/owner context. Undefined
   selects the active version; for existing orders/events, pass the immutable
   persisted integration version explicitly. This gate checks durable capability
@@ -83,14 +85,43 @@ cannot edit shared migration paths, following the model module's install pattern
   model/request arguments never choose it. Old settlement uses its original
   still-healthy binding or fails closed for durable retry/review.
 
-The existing T08 executor module's independently registered routes capture their
-own mount-bound executor. They do not automatically consume `app.integration`;
-T10/store and financial consumers must use the interface above to get dynamic
-activation and health gating. This assignment cannot edit those owned paths.
-The component tests exercise the production integration execution gate directly;
-they do not claim that the older mount-bound routes have been rewired. Healthy
-search remains callable during checkout suspension; chat is not globally disabled
-by this module and still needs its owning module's runtime integration evidence.
+`serving.ts` connects the existing mounted browser/MCP routes and `app.storeTools`
+to this execution gate when the executor module is registered first (the production
+loader's alphabetical order). It replaces the exposed store-tools binding and uses
+Fastify's supported `preHandler` short-circuit for routes whose handlers captured
+the old mount. The shared security hooks run before the adapter. The official MCP
+SDK still negotiates initialize/list/call and validates the protocol. Browser
+prepare still accepts only a persisted owned cart/revision and verified selected
+snapshots; it cannot submit arbitrary items. The existing PostgreSQL orders policy
+still enforces payment barriers, fencing, cart checks and durable replay.
+
+New orders/search/detail use the active candidate. Existing order IDs, external IDs
+and operation-key replays resolve the stored integration version with owner/store
+scope; ambiguous bindings fail closed. Browser replay uses the durable original
+normalization even after cart changes or a replacement activation. Old orders and
+intents never switch to the new active version. Worker adapters must still pass
+their immutable event version explicitly to `execute`.
+
+Server-only `options.execution` can supply auth headers, replay proof and runtime
+limits. Production otherwise extracts only these trusted fields from the existing
+`EXECUTOR_BINDINGS_FILE`; candidate sources determine destinations and plan. No
+model/request field can choose these credentials or replay guarantees. The default
+reservation request TTL still comes from `RESERVATION_TTL_SECONDS` (7200).
+
+Documentation comparison retains unchanged paragraphs and attributes changed,
+added or removed paragraphs using explicit OpenAPI operation IDs/routes or normalized
+capability names, including inherited Markdown heading scope. Old and new scopes
+are both considered. Unscoped/shared text and malformed documents conservatively
+affect every operation; unambiguous checkout sections preserve healthy search/detail.
+This deterministic scope inference cannot establish the semantics of arbitrary
+unstructured prose. Documentation never grants executable permissions. Source
+revision changes still invalidate pending tuples even when executable scopes are
+unchanged. Health only recovers via fresh validation and explicit activation.
+
+The component suite observes source drift through actual source HTTP and calls the
+production browser, agent callback and official SDK MCP paths. Search remains
+callable while checkout is suspended. Rendered buyer chat still needs its owning
+module's runtime evidence; these checks do not claim a browser/chat Live run.
 
 Operator reproduction and mandatory evidence gaps are documented in
 [`docs/evidence/integration/README.md`](../../../../docs/evidence/integration/README.md).

@@ -78,8 +78,9 @@ function operationContracts(raw: Uint8Array) {
  */
 function documentationContracts(raw: Buffer, plan: Plan, operations: ReturnType<typeof operationContracts>) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
-  const documents: { url: string; text: string }[] = /^\s*[\[{]/.test(text) ? parseJson(text, () => undefined) : [{ url: '', text }];
-  if (!Array.isArray(documents) || documents.some(doc => !doc || typeof doc.url !== 'string' || typeof doc.text !== 'string')) throw invalid();
+  const parsed: unknown = /^\s*[\[{]/.test(text) ? parseJson(text, () => undefined) : [{ url: '', text }];
+  if (!Array.isArray(parsed) || parsed.some(doc => !doc || typeof doc.url !== 'string' || typeof doc.text !== 'string')) throw invalid();
+  const documents = parsed as { url: string; text: string }[];
   const names = Object.keys(plan.operations) as OperationName[];
   const aliases = new Map<string, Set<OperationName>>();
   const alias = (key: string, scope: OperationName[]) => {
@@ -91,14 +92,15 @@ function documentationContracts(raw: Buffer, plan: Plan, operations: ReturnType<
     const scope = names.filter(name => plan.operations[name]!.steps.some(step => step.operation_id === id));
     alias(id, scope); alias(operation.path, scope);
   }
+  const matchers = [...aliases].map(([key, scope]) => {
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return { scope, pattern: new RegExp(`(?<![\\p{L}\\p{N}_/{}-])${escaped}(?![\\p{L}\\p{N}_/{}-])`, 'u') };
+  });
   const referenced = (value: string): OperationName[] | undefined => {
     const result = new Set<OperationName>(); let matched = false;
-    for (const [key, scope] of aliases) {
-      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    for (const { pattern, scope } of matchers) {
       // Match entire identifiers/routes, not "find" inside "finding" or /reserve inside /reserve-extra.
-      if (new RegExp(`(?<![\\p{L}\\p{N}_/{}-])${escaped}(?![\\p{L}\\p{N}_/{}-])`, 'u').test(value)) {
-        matched = true; scope.forEach(name => result.add(name));
-      }
+      if (pattern.test(value)) { matched = true; scope.forEach(name => result.add(name)); }
     }
     return matched ? [...result].sort() : undefined;
   };

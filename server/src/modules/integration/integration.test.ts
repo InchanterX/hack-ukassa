@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import pg from 'pg';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { createExecutorModule } from '../executor/index.js';
+import type { BoundStoreTools } from '../executor/service.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../app.js';
 import { runMigrations } from '../../platform/persistence/migrations.js';
@@ -9,7 +13,7 @@ import { SessionRepository } from '../sessions/repository.js';
 import { PostgresPersistence } from '../../platform/persistence/repository.js';
 import { OPERATOR_COOKIE, GUEST_COOKIE } from '../../platform/security/primitives.js';
 import { testDatabase } from '../executor/postgres-fixture.js';
-import { fixture, compositeFixture, copy } from '../plan/test-fixtures.js';
+import { fixture, compositeFixture, copy, obj, str, original } from '../plan/test-fixtures.js';
 import { sha256 } from '../plan/index.js';
 import { createModelModule } from '../model/index.js';
 import { createIntegrationModule, IntegrationService, type ReviewedPolicy, type Sources, type Candidate } from './index.js';
@@ -24,6 +28,7 @@ let sessions: SessionRepository, operator: Awaited<ReturnType<SessionRepository[
 let f: ReturnType<typeof compositeFixture>, policy: ReviewedPolicy, service: IntegrationService, snapshot: { openapi: Buffer; docs: Buffer };
 let sources: Sources, server: Server, url: string, app: Awaited<ReturnType<typeof buildApp>> | undefined;
 let modelRequests: any[], httpRequests: string[], malformed: boolean;
+let sourceFailure: boolean, sourceReads: number, agent: BoundStoreTools, client: Client | undefined;
 function reviewed() {
   return { openapi_sha256: sha256(snapshot.openapi), docs_sha256: sha256(snapshot.docs), operationPolicy: copy(f.context.operationPolicy), ...(f.context.dependencies ? { dependencies: f.context.dependencies } : {}) };
 }
@@ -46,6 +51,7 @@ async function generated() { return service.create(operator.identity, { action: 
 async function setupApp() {
   const options = { pool, redis, storeId: 'store' };
   app = await buildApp(config, [
+    createExecutorModule({ ...options, env: {} }),
     createModelModule({ ...options, env: { MODEL_URL: 'https://model.test/v1', MODEL_API_KEY: 'synthetic-model-only',
       TARIFF_INPUT_USD_PER_MILLION: '0.1', CONTEXT_MAX_TOKENS: '1000000', SESSION_MAX_TOKENS: '10000000', MODEL_MAX_OUTPUT_TOKENS: '20000' },
     http: async (_input, init) => {
@@ -54,7 +60,12 @@ async function setupApp() {
       // It is neither the production generator nor Live evidence.
       return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({ plan_json: JSON.stringify(f.plan) }) } }], usage: { prompt_tokens: 100, completion_tokens: 100 } }), { headers: { 'content-type': 'application/json' } });
     } }),
-    createIntegrationModule({ ...options, policy: async () => policy, fetch: async () => snapshot }),
+    createIntegrationModule({ ...options, env: {}, policy: async () => policy, fetch: async () => {
+      sourceReads++; if (sourceFailure) throw new Error('synthetic source outage'); return snapshot;
+    } }),
+    { name: 'agent-consumer', async register(server) {
+      server.get('/api/agent-probe', request => { agent = server.storeTools.forAgent(request); return { bound: true }; });
+    } },
   ]);
   service = app.integration;
 }
@@ -70,7 +81,7 @@ describe('integration lifecycle: real PostgreSQL transactions and synthetic mode
     pool = new pg.Pool({ connectionString: db.url, options: `-c search_path=${schema}` });
     sessions = new SessionRepository(pool, 'store');
     operator = await sessions.create('operator', 3600, 3600); guest = await sessions.create('guest', 3600, 3600);
-    modelRequests = []; httpRequests = []; malformed = false;
+    modelRequests = []; httpRequests = []; malformed = false; sourceFailure = false; sourceReads = 0;
     server = createServer((req, res) => {
       httpRequests.push(req.url!); res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(malformed && req.url?.startsWith('/products/') ? { broken: true }
@@ -84,6 +95,7 @@ describe('integration lifecycle: real PostgreSQL transactions and synthetic mode
     await setupApp(); await service.configure(sources);
   });
   afterEach(async () => {
+    await client?.close(); client = undefined;
     await app?.close(); app = undefined;
     if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
     await pool?.end(); if (schema) await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
@@ -303,6 +315,160 @@ describe('integration lifecycle: real PostgreSQL transactions and synthetic mode
     expect(await service.execute(undefined, 'search_products', { query: 'anything', limit: 1 }, owner)).toMatchObject({ products: [] });
     expect(await service.execute(undefined, 'get_product', { product_id: 'p' }, owner)).toMatchObject({ product: { product_id: 'p' } });
     expect(httpRequests).toEqual(['/estimate', '/catalogue', '/products/p']);
+  });
+
+  it('serves dynamic MCP and agent tools with source observation, scoped faults and revocation enforcement', async () => {
+    const active = await generated(); await service.activate(tuple(active));
+    const guestHeaders = { cookie: `${GUEST_COOKIE}=${guest.token}` };
+    await app!.inject({ method: 'GET', url: '/api/agent-probe', headers: guestHeaders });
+    const machine = await sessions.issueMachine(guest.identity);
+    await app!.listen({ port: 0, host: '127.0.0.1' });
+    client = new Client({ name: 'integration-serving-test', version: '1' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${(app!.server.address() as AddressInfo).port}/mcp`), {
+      requestInit: { headers: { authorization: `Bearer ${machine.token}` } },
+    }));
+    expect((await client.listTools()).tools.map(t => t.name)).toEqual(['search_products', 'get_product', 'prepare_order', 'get_order', 'cancel_order']);
+    expect((await client.callTool({ name: 'search_products', arguments: { query: 'anything', limit: 1 } })).structuredContent).toMatchObject({ products: [] });
+    // OpenAPI changes are observed on tools/call; no operator refresh occurs.
+    f.api.paths['/reserve'].post.responses['201'] = f.api.paths['/reserve'].post.responses['200'];
+    delete f.api.paths['/reserve'].post.responses['200']; f.refresh(); snapshotNow();
+    const suspended = await client.callTool({ name: 'prepare_order', arguments: {} });
+    expect(suspended.isError).toBe(true);
+    expect(JSON.parse((suspended.content as any)[0].text).error.code).toBe('unsupported_capability');
+    expect((await service.report(active.version_id)).capabilities.find(c => c.name === 'prepare_order')?.status).toBe('suspended');
+    expect(await agent.execute('search_products', { query: 'anything', limit: 1 })).toMatchObject({ products: [] });
+    // A real response fault on the serving MCP path enters the same durable health state.
+    malformed = true;
+    const faulty = await client.callTool({ name: 'get_product', arguments: { product_id: 'p' } });
+    expect(faulty.isError).toBe(true);
+    expect(JSON.parse((faulty.content as any)[0].text).error.code).toBe('upstream_invalid');
+    expect((await service.report(active.version_id)).capabilities.find(c => c.name === 'get_product')?.status).toBe('suspended');
+    await expect(agent.execute('get_product', { product_id: 'p' })).rejects.toMatchObject({ code: 'unsupported_capability' });
+    expect((await client.callTool({ name: 'search_products', arguments: { query: 'anything', limit: 1 } })).isError).not.toBe(true);
+    expect(httpRequests).toEqual(['/catalogue', '/catalogue', '/products/p', '/catalogue']);
+    const before = sourceReads;
+    await sessions.revoke(guest.identity);
+    await expect(agent.execute('search_products', { query: 'anything', limit: 1 })).rejects.toMatchObject({ code: 'unauthenticated' });
+    await expect(client.callTool({ name: 'search_products', arguments: { query: 'anything', limit: 1 } })).rejects.toThrow();
+    expect(sourceReads).toBe(before);
+  });
+
+  it('fails closed on source observation outage without persisting a global suspension, and detects recovery drift', async () => {
+    const active = await generated(); await service.activate(tuple(active));
+    await app!.inject({ method: 'GET', url: '/api/agent-probe', headers: { cookie: `${GUEST_COOKIE}=${guest.token}` } });
+    sourceFailure = true;
+    await expect(agent.execute('search_products', { query: 'anything', limit: 1 })).rejects.toThrow('synthetic source outage');
+    expect(httpRequests).toEqual([]);
+    expect((await service.report(active.version_id)).capabilities.filter(c => c.status === 'suspended')).toEqual([]);
+    sourceFailure = false;
+    f.api.paths['/reserve'].post.responses['200'].content['application/json'].schema = { type: 'string' }; f.refresh(); snapshotNow();
+    await expect(agent.execute('prepare_order', {})).rejects.toMatchObject({ code: 'unsupported_capability' });
+    expect(await agent.execute('search_products', { query: 'anything', limit: 1 })).toMatchObject({ products: [] });
+    expect(httpRequests).toEqual(['/catalogue']);
+  });
+
+  it('browser checkout observes drift and cannot bypass it through a mount-bound route', async () => {
+    const active = await generated(); await service.activate(tuple(active));
+    const cart = (await pool.query('SELECT id,conversation_id FROM carts WHERE principal_id=$1', [guest.identity.principalId])).rows[0];
+    await pool.query(`INSERT INTO selected_snapshots(id,store_id,principal_id,conversation_id,product_id,detail)
+      VALUES ('selected','store',$1,$2,'p','{}')`, [guest.identity.principalId, cart.conversation_id]);
+    await pool.query('UPDATE carts SET items=$2 WHERE id=$1', [cart.id, JSON.stringify([{ selected_snapshot_id: 'selected', product_id: 'p', quantity: 1 }])]);
+    const payload = { cart_id: cart.id, cart_revision: 0, operation_key: 'browser-key', fulfillment: { method: 'pickup' } };
+    const headers = { origin, cookie: `${GUEST_COOKIE}=${guest.token}` };
+    f.api.paths['/reserve'].post.responses['200'].content['application/json'].schema = { type: 'string' }; f.refresh(); snapshotNow();
+    expect((await app!.inject({ method: 'POST', url: '/api/orders/prepare', headers: { cookie: headers.cookie }, payload })).statusCode).toBe(403);
+    expect((await app!.inject({ method: 'POST', url: '/api/orders/prepare', headers, payload: { ...payload, items: [{ product_id: 'p', quantity: 1 }] } })).json().error.code).toBe('invalid_request');
+    const response = await app!.inject({ method: 'POST', url: '/api/orders/prepare', headers, payload });
+    expect(response.statusCode).toBe(422); expect(response.json().error.code).toBe('unsupported_capability');
+    expect((await service.report(active.version_id)).capabilities.find(c => c.name === 'search_products')?.status).toBe('healthy');
+    expect(httpRequests).toEqual([]);
+    expect((await pool.query('SELECT id FROM operation_intents')).rows).toEqual([]);
+    expect((await pool.query('SELECT id FROM order_versions')).rows).toEqual([]);
+  });
+
+  it('browser prepare/replay/cancel uses original immutable bindings across activation while new orders use the replacement', async () => {
+    const out = { local_order_id: 'ignored', logical_order_id: 'ignored', version_id: 'ignored', integration_version_id: '', external_order_id: 'external-A',
+      lines: [{ product_id: 'p', name: 'Synthetic', quantity: 1, unit_price: { minor: '100', currency: 'RUB' }, line_total: { minor: '100', currency: 'RUB' } }],
+      fulfillment: { method: 'pickup', details: { note: 'synthetic' } }, total: { minor: '100', currency: 'RUB' },
+      reservation: { reservation_id: 'reserve-A', status: 'active', expires_at: '2100-01-01T00:00:00Z' }, prepared_at: '2026-12-04T00:00:00Z' };
+    f.plan.operations.prepare_order.output = { source: 'object', fields: Object.fromEntries(Object.keys(out).map(key => [key,
+      ['local_order_id', 'logical_order_id', 'version_id'].includes(key) ? { source: 'context', name: key === 'version_id' ? 'order_version_id' : key }
+        : { source: 'step', step_id: 'reserve', path: `/${key}` }])) };
+    f.api.paths['/cancel'] = { post: { operationId: 'cancel', requestBody: { required: true, content: { 'application/json': {
+      schema: obj({ external_order_id: str, reason: str, request_key: str }) } } }, responses: { '200': { content: { 'application/json': { schema: { $ref: '#/components/schemas/CancelOutput' } } } } } } };
+    f.context.operationPolicy.cancel = { purposes: ['cancel'], idempotency: [{ location: 'body', field: 'request_key', evidence: 'synthetic-cancel-replay' }] };
+    f.plan.operations.cancel_order = { steps: [{ id: 'cancel', operation_id: 'cancel', idempotency: { location: 'body', field: 'request_key', value: original },
+      request: { body: { source: 'object', fields: { external_order_id: { source: 'input', path: '/external_order_id' }, reason: { source: 'input', path: '/reason' } } } } }],
+      output: { source: 'step', step_id: 'cancel', path: '' } };
+    f.plan.capabilities.cancel_order = { enabled: true, depends_on: [] }; f.refresh(); snapshotNow();
+    const a = await generated(); await service.activate(tuple(a)); out.integration_version_id = a.version_id;
+    const journal: { path: string; body: any }[] = [];
+    server.removeAllListeners('request'); server.on('request', async (req, res) => {
+      const chunks = []; for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || '{}'); journal.push({ path: req.url!, body });
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(req.url === '/estimate' ? { estimate_id: 'estimate-A' } : req.url === '/cancel'
+        ? { external_order_id: body.external_order_id, canceled: true, reservation_status: 'released' } : out));
+    });
+    const cart = (await pool.query('SELECT id,conversation_id FROM carts WHERE principal_id=$1', [guest.identity.principalId])).rows[0];
+    const items = [{ selected_snapshot_id: 'selected', product_id: 'p', quantity: 1 }];
+    await pool.query(`INSERT INTO selected_snapshots(id,store_id,principal_id,conversation_id,product_id,detail)
+      VALUES ('selected','store',$1,$2,'p','{}')`, [guest.identity.principalId, cart.conversation_id]);
+    await pool.query('UPDATE carts SET items=$2 WHERE id=$1', [cart.id, JSON.stringify(items)]);
+    const payload = { cart_id: cart.id, cart_revision: 0, operation_key: 'original-key', fulfillment: out.fulfillment };
+    const headers = { origin, cookie: `${GUEST_COOKIE}=${guest.token}` };
+    const prepare = (body = payload) => app!.inject({ method: 'POST', url: '/api/orders/prepare', headers, payload: body });
+    const first = await prepare(); expect(first.statusCode).toBe(201);
+    const order = first.json();
+    expect(order.snapshot).toMatchObject({ integration_version_id: a.version_id, total: { minor: '100', currency: 'RUB' }, fulfillment: out.fulfillment });
+    const b = await generated(); await service.activate(tuple(b));
+    await pool.query("UPDATE carts SET revision=1,items='[]' WHERE id=$1", [cart.id]);
+    expect((await prepare()).json()).toEqual(order);
+    expect((await prepare({ ...payload, cart_revision: 1 })).json().error.code).toBe('idempotency_conflict');
+    const foreign = await sessions.create('guest', 3600, 3600);
+    expect((await app!.inject({ method: 'POST', url: `/api/orders/${order.id}/cancel`, headers: { origin, cookie: `${GUEST_COOKIE}=${foreign.token}` },
+      payload: { operation_key: 'cancel-key', reason: 'synthetic' } })).statusCode).toBe(404);
+    const canceled = await app!.inject({ method: 'POST', url: `/api/orders/${order.id}/cancel`, headers,
+      payload: { operation_key: 'cancel-key', reason: 'synthetic' } });
+    expect(canceled.statusCode).toBe(200); expect(canceled.json()).toMatchObject({ status: 'canceled' });
+    expect(journal).toEqual([
+      { path: '/estimate', body: { items: [{ product_id: 'p', quantity: 1 }], request_key: 'original-key' } },
+      { path: '/reserve', body: { estimate_id: 'estimate-A', request_key: 'original-key' } },
+      { path: '/cancel', body: { external_order_id: 'external-A', reason: 'synthetic', request_key: 'cancel-key' } },
+    ]);
+    expect((await pool.query('SELECT integration_version_id FROM operation_intents')).rows).toEqual([{ integration_version_id: a.version_id }, { integration_version_id: a.version_id }]);
+    expect((await pool.query('SELECT integration_version_id FROM order_versions')).rows).toEqual([{ integration_version_id: a.version_id }]);
+    await pool.query('UPDATE carts SET items=$2 WHERE id=$1', [cart.id, JSON.stringify(items)]);
+    out.integration_version_id = b.version_id; out.external_order_id = 'external-B'; out.reservation.reservation_id = 'reserve-B';
+    // Independent purchase uses a fresh owner; omitting an order ID must not evade the orders policy.
+    const nextCart = (await pool.query('SELECT id,conversation_id FROM carts WHERE principal_id=$1', [foreign.identity.principalId])).rows[0];
+    await pool.query(`INSERT INTO selected_snapshots(id,store_id,principal_id,conversation_id,product_id,detail)
+      VALUES ('selected-B','store',$1,$2,'p','{}')`, [foreign.identity.principalId, nextCart.conversation_id]);
+    await pool.query('UPDATE carts SET items=$2 WHERE id=$1', [nextCart.id, JSON.stringify([{ ...items[0], selected_snapshot_id: 'selected-B' }])]);
+    const second = await app!.inject({ method: 'POST', url: '/api/orders/prepare',
+      headers: { origin, cookie: `${GUEST_COOKIE}=${foreign.token}` },
+      payload: { ...payload, cart_id: nextCart.id, operation_key: 'new-key' } });
+    expect(second.statusCode, JSON.stringify(second.json())).toBe(201);
+    expect(second.json().snapshot.integration_version_id).toBe(b.version_id);
+    expect(second.json().id).not.toBe(order.id);
+  });
+
+  it('uses the production source HTTP fetcher before store execution without any operator lifecycle action', async () => {
+    snapshot.docs = Buffer.from('[]'); policy = reviewed();
+    const observed = new IntegrationService(pool, 'store', { policy: async () => policy, model: () => app!.model });
+    await observed.configure({ ...sources, docs_urls: [] });
+    server.removeAllListeners('request'); server.on('request', (req, res) => {
+      httpRequests.push(req.url!); res.setHeader('content-type', 'application/json');
+      res.end(req.url === '/openapi' ? String(f.context.openapi) : JSON.stringify({ result_id: 'synthetic-result', products: [], expires_at: '2100-01-01T00:00:00Z' }));
+    });
+    const active = await observed.create(operator.identity, { action: 'generate' }); await observed.activate(tuple(active));
+    httpRequests = [];
+    f.api.paths['/reserve'].post.responses['200'].content['application/json'].schema = { type: 'string' }; f.refresh();
+    const owner = { kind: 'owner' as const, storeId: 'store', principalId: guest.identity.principalId };
+    await expect(observed.execute(undefined, 'prepare_order', {}, owner)).rejects.toMatchObject({ code: 'unsupported_capability' });
+    expect(await observed.execute(undefined, 'search_products', { query: 'anything', limit: 1 }, owner)).toMatchObject({ products: [] });
+    expect(httpRequests).toEqual(['/openapi', '/openapi', '/catalogue']);
+    expect((await observed.report(active.version_id)).capabilities.find(c => c.name === 'prepare_order')?.status).toBe('suspended');
   });
 
   it('treats unrelated added routes as unaffected and local referenced-schema changes as affected', () => {

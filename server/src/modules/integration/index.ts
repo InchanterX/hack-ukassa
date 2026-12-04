@@ -3,6 +3,8 @@ import type { FastifyRequest } from 'fastify';
 import type { ServerModule } from '../../ports.js';
 import { installSecurity, protectedHandler, type SecurityOptions } from '../../platform/security/runtime.js';
 import { SecurityError } from '../../platform/security/primitives.js';
+import { mountedBindings } from '../executor/service.js';
+import { installServing } from './serving.js';
 import { compile } from '../executor/runtime.js';
 import { IntegrationService, type IntegrationOptions, type ReviewedPolicy } from './service.js';
 import type { Sources } from './sources.js';
@@ -46,6 +48,10 @@ export function createIntegrationModule(options: SecurityOptions & Partial<Integ
     });
     await service.repository.install();
     app.decorate('integration', service);
+    const execution = options.execution ?? (await mountedBindings(env.EXECUTOR_BINDINGS_FILE))?.config ?? {};
+    const ttl = Number(env.RESERVATION_TTL_SECONDS ?? 7200);
+    if (!Number.isSafeInteger(ttl) || ttl < 1 || ttl > 86400) throw new Error('Invalid reservation TTL');
+    installServing(app, service, security, { authHeaders: execution.authHeaders, replay: execution.replay, limits: execution.limits }, ttl);
     const operator = (request: FastifyRequest) => security.operator(request);
     const body = <T>(request: FastifyRequest, validate: (v: unknown) => boolean): T => {
       operator(request);
