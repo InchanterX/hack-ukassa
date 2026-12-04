@@ -87,4 +87,9 @@ sh scripts/checks/run.sh component
 Use a temporary Compose override with a private `check_node_modules` volume
 when sharing the Docker daemon. Do not edit Compose or package manifests.
 Historical passes with the removed patch do not establish a pass for this branch.
-Current attempt-4 results will be recorded in README after execution.
+Attempt-4 results on `2066259`: `validate` passed (exit 0); unfiltered `component`
+failed (exit 1) with exactly the six timestamp failures described above, 838 tests
+passed, zero skipped. All 14 A/B inventory tests, the other 47 outbox tests and
+all 36 shared PostgreSQL persistence tests passed. Both wrappers used pinned
+Node 24, real PostgreSQL 17/HTTP and a private dependency volume, removed afterward.
+README records the same evidence. The proposed patch above remains unapplied.
