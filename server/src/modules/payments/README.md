@@ -83,3 +83,21 @@ proof from request data.
 
 T16 remains incomplete. Product Live R24 remains a separate later observation;
 it cannot replace mandatory early Q1 evidence or be claimed from local checks.
+
+## Attempt 3 dependency recheck
+
+On 2026-12-04, the checked-in T03 evidence was re-read before any payment
+implementation work. The prerequisite remains unsatisfied: `status.json` still
+records `status: open`, `requirementStatus: blocker`, `checkout: false`,
+`T16: blocked`, `livePaymentCallsAttempted: 0`, and
+`realEvidenceBundle: null`. The operator channel and runbook are specified, but
+no operator execution receipt or scoped evidence bundle is attached.
+
+No checkout, create-payment, callback verification, reconciliation, or
+settlement code was added. This is deliberate: the frozen Q1 decision requires
+real `tools/list` and test-shop `tools/call` observations and reviewed field,
+authentication, correlation, replay/recovery, notification, refund, and expiry
+mapping before T16 may begin. Local tests or a merged probe source cannot
+substitute for those observations. The next action remains the T03 operator
+runbook on `k8s-node1`, followed by an independently trusted, redacted artifact
+bundle and adapter mapping review.
