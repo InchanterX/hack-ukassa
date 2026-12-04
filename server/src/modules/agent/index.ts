@@ -15,17 +15,21 @@ export function createAgentModule(options: SecurityOptions = {}): ServerModule {
     await repository.install();
     const dialogue = new Dialogue(app, repository, limits);
     app.post('/api/chat/runs', protectedHandler(async request => {
+      const text = (request.body as { text?: unknown } | null)?.text;
+      if (typeof text === 'string' && Array.from(text).length > Math.min(8000, limits.inputCharacters)) throw new SecurityError(400, 'input_limit');
       const input = parseInput(request.body, limits.inputCharacters);
       if (!input) throw new SecurityError(400, 'invalid_request');
       const owner = security.guest(request);
       const claim = await repository.claim(owner, input, limits.seconds);
       if (!claim.fresh) return claim.run;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), Math.max(0, claim.deadline!.getTime() - Date.now()));
       try {
-        const result = await dialogue.run(request, owner, input, claim.run.id);
+        const result = await dialogue.run(request, owner, input, claim.run.id, controller.signal);
         return await repository.finish(owner, claim.run.id, result.replies, result.reason);
       } catch {
         return repository.finish(owner, claim.run.id, [{ text: failureText('dependency_unavailable') }], 'dependency_unavailable');
-      }
+      } finally { clearTimeout(timer); }
     }));
   } };
 }

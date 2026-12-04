@@ -21,7 +21,9 @@ No request, headers, cookies, credentials, or payment authority enter model tool
 The model proposes search queries and literal current-request quantity evidence.
 The server parses RUB caps with exact integer arithmetic, exclusions and explicit
 pickup/delivery. It refuses missing/ambiguous conditions rather than inheriting
-historical defaults. Current detail proves ingredients; search names cannot prove
+historical defaults. A short fulfillment answer may complete only the immediately
+persisted missing-fulfillment question, including after reload. Counted product
+clauses cannot disappear from a cheaper model proposal. Current detail proves ingredients; search names cannot prove
 composition. Candidate exploration and basket size are bounded. The cheapest
 verified candidate for each requested item is tried; if no basket fits, the user
 can change the request. This is not an exhaustive catalogue/knapsack optimizer.

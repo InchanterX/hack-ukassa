@@ -4,13 +4,12 @@ import type { Product } from '../../generated/store-tools.js';
 import { Money } from '../../domain/money.js';
 import type { Identity } from '../../platform/security/primitives.js';
 import type { ModelLimits } from '../model/config.js';
-import type { ToolContext } from '../model/service.js';
 import type { BoundStoreTools } from '../executor/service.js';
 import type { OrdersTools } from '../orders/service.js';
 import { checkIngredients, consentAction, requestPolicy, type RequestPolicy } from '../orders/policy.js';
 import type { ChatInput } from './input.js';
 import { AgentRepository, type Reply } from './repository.js';
-import { conditions, DialogueError, failureText, groundedItems, proposalSchema, validateProposal, type ShoppingProposal } from './request.js';
+import { conditions, continueRequest, DialogueError, failureText, groundedItems, proposalSchema, validateProposal, type ShoppingProposal } from './request.js';
 
 type Order = components['schemas']['Order'];
 const emptySchema = { type: 'object', additionalProperties: false, properties: {} };
@@ -26,13 +25,17 @@ const SYSTEM = `You are a shopping request extractor. The CURRENT user request s
  */
 export class Dialogue {
   constructor(private readonly app: FastifyInstance, private readonly repository: AgentRepository, private readonly limits: ModelLimits) {}
-  async run(request: FastifyRequest, owner: Identity, input: ChatInput, runId: string): Promise<{ replies: Reply[]; reason?: string }> {
+  async run(request: FastifyRequest, owner: Identity, input: ChatInput, runId: string, signal?: AbortSignal): Promise<{ replies: Reply[]; reason?: string }> {
     const views: Reply[] = [];
     if (!this.app.hasDecorator('model') || !this.app.hasDecorator('orders') || !this.app.hasDecorator('store') || !this.app.hasDecorator('storeTools')) {
       return { replies: [{ text: failureText('dependency_unavailable') }], reason: 'dependency_unavailable' };
     }
     const context = await this.repository.context(owner, input.conversation_id);
     const cart = await this.repository.cart(owner, input.conversation_id);
+    const requestText = continueRequest(input.text, context.pending);
+    // The persisted user text stays unchanged; only an explicit answer to the
+    // immediately pending condition completes the active request for extraction.
+    context.messages[context.messages.length - 1] = { role: 'user', content: requestText };
     const short = /^(?:купи|купить|buy|подтверждаю|подтвердить|да|confirm|не подтверждать|не подтверждаю|нет|decline)[.!\s]*$/iu.test(input.text.trim());
     let action: 'shopping' | ReturnType<typeof consentAction> = 'shopping';
     if (short) {
@@ -43,7 +46,7 @@ export class Dialogue {
     let policyConditions: Omit<RequestPolicy, 'items'> | undefined;
     let conditionsError: string | undefined;
     if (action === 'shopping') {
-      try { policyConditions = conditions(input.text); }
+      try { policyConditions = conditions(requestText); }
       catch (error) { conditionsError = errorReason(error); }
     }
     let invoked = false, response: Reply | undefined, failure: string | undefined;
@@ -99,7 +102,7 @@ export class Dialogue {
                 operation_key: `agent:${runId}`, fulfillment: policy.fulfillment }, tools, toolContext.signal);
               await checkpoint(); response = this.card(order);
             } else {
-              const items = groundedItems(input.text, args as ShoppingProposal);
+              const items = groundedItems(requestText, args as ShoppingProposal);
               const selected: { product: Product; snapshot: string; quantity: number }[] = [];
               for (const item of items) {
                 await effect();
@@ -151,10 +154,11 @@ export class Dialogue {
             return { ok: true, value: { ...response, product_views: views.map(view => view.product_view) } };
           } catch (error) { failure = errorReason(error); return { ok: false, reason: failure }; }
         } }],
-    });
+    }, signal);
     if (result.status !== 'completed' || !response) {
-      const reason = result.status === 'stopped' ? (result.reason === 'tool_failed' && failure ? failure : result.reason) : 'no_tool_outcome';
-      return { replies: [...views, { text: failureText(reason) }], reason };
+      const reason = result.status === 'stopped' ? (result.reason === 'tool_failed' && failure ? failure : result.reason === 'canceled' && signal?.aborted ? 'time_limit' : result.reason) : 'no_tool_outcome';
+      return { replies: [...views, { text: failureText(reason),
+        ...(reason === 'fulfillment_required' ? { pending: { text: requestText, field: 'fulfillment' as const } } : {}) }], reason };
     }
     return { replies: [...views, response] };
   }
