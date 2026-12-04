@@ -91,7 +91,7 @@ export function verifySnapshot(policy: RequestPolicy, snapshot: Pick<PrepareOutp
 /** Only material store fields participate; checked_at is an observation timestamp. */
 export function verifyUnchanged(saved: PrepareOutput, current: OrderOutput): void {
   const fields = (value: PrepareOutput | OrderOutput) => ({ external_order_id: value.external_order_id, lines: value.lines,
-    total: value.total, fulfillment: value.fulfillment, reservation: value.reservation, store_version: value.store_version ?? null });
+    total: value.total, fulfillment: value.fulfillment, reservation: { ...value.reservation, expires_at: new Date(value.reservation.expires_at).toISOString() }, store_version: value.store_version ?? null });
   if (fingerprint(fields(saved)) !== fingerprint(fields(current))) throw new OrdersError('store_changed');
 }
 export function productComposition(products: Product[]): string {
