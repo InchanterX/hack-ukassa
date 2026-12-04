@@ -32,12 +32,15 @@ async function setup() {
   dependencies.connect.mockImplementation(async () => { dependencies.redis!.isReady = true; dependencies.redis!.isOpen = true; });
   dependencies.destroy.mockImplementation(() => { dependencies.redis!.isReady = false; dependencies.redis!.isOpen = false; });
   const runtime = createRuntimeModule();
-  const app = await buildApp(config, [runtime]);
+  const sharedPool = new EventEmitter();
+  const app = await buildApp(config, [{ name: 'local-services', async register(instance) {
+    instance.decorate('security', { storeId: 'store', repository: { pool: sharedPool } } as never);
+  } }, runtime]);
   const business = vi.fn(async () => { throw new Error('No external business calls from probes'); });
   app.decorate('paymentProvider', { create: business, reconcile: business } as never);
   app.decorate('integration', { execute: business } as never);
   app.decorate('model', { execute: business } as never);
-  return { app, runtime, business };
+  return { app, runtime, business, sharedPool };
 }
 
 it('resolves the actual server migration files identically from source and compiled layouts', async () => {
@@ -48,7 +51,7 @@ it('resolves the actual server migration files identically from source and compi
 });
 
 it('keeps liveness independent through PG/schema/Redis failure and recovery, with no business I/O', async () => {
-  const { app, business } = await setup();
+  const { app, business, sharedPool } = await setup();
   const assertProbes = async (ready: number) => {
     expect((await app.inject('/health/live')).json()).toEqual({ status: 'live' });
     const response = await app.inject('/health/ready');
@@ -60,6 +63,7 @@ it('keeps liveness independent through PG/schema/Redis failure and recovery, wit
     await assertProbes(200);
     // Idle pool disconnect must have a handler instead of terminating Node.
     expect(() => dependencies.pgEvents!.emit('error', new Error('CANARY_DATABASE_PASSWORD'))).not.toThrow();
+    expect(() => sharedPool.emit('error', new Error('CANARY_BUSINESS_DATABASE_PASSWORD'))).not.toThrow();
     dependencies.query.mockRejectedValueOnce(new Error('CANARY_DATABASE_PASSWORD'));
     await assertProbes(503);
     await assertProbes(200);
