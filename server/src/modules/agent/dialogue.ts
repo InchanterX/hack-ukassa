@@ -46,6 +46,12 @@ export class Dialogue {
     // These are current-request facts; never send server authority or raw HTTP to the model.
     let policyConditions: Omit<RequestPolicy, 'items'> | undefined;
     let conditionsError: DialogueError | undefined;
+    // A previous basket is not evidence that the latest request was resolved.
+    // Keep this fence through harmless short control messages and reloads.
+    const unresolved = context.unresolved ?? (context.pending ? { text: context.pending.text,
+      reason: context.pending.field === 'scope' ? 'composition_ambiguous' : `${context.pending.field}_required`, target: context.pending.target } : undefined);
+    const blockedBuy = action === 'prepare' ? unresolved : undefined;
+    if (blockedBuy) conditionsError = new DialogueError(blockedBuy.reason, blockedBuy.target);
     const extracted = extractRequest(requestText);
     if (action === 'shopping') {
       try { policyConditions = conditions(extracted); }
@@ -86,7 +92,9 @@ export class Dialogue {
             const tools: OrdersTools = { bind };
             if (conditionsError) throw conditionsError;
             if (action === 'clarify') {
-              response = { text: 'Уточните действие. Для согласия с одной текущей карточкой отправьте «Подтверждаю»; «Купи» только подготовит заказ.' };
+              response = { text: unresolved ? failureText(unresolved.reason, unresolved.target)
+                : 'Уточните действие. Для согласия с одной текущей карточкой отправьте «Подтверждаю»; «Купи» только подготовит заказ.',
+                ...(unresolved ? { unresolved } : {}), ...(context.pending ? { pending: context.pending } : {}) };
             } else if (action === 'confirm' || action === 'decline') {
               if (!context.card) throw new DialogueError('confirmation_required');
               await effect();
@@ -164,8 +172,10 @@ export class Dialogue {
     }, signal);
     if (result.status !== 'completed' || !response) {
       const reason = result.status === 'stopped' ? (result.reason === 'tool_failed' && failure ? failure : result.reason === 'canceled' && signal?.aborted ? 'time_limit' : result.reason) : 'no_tool_outcome';
-      const pending = pendingCondition(requestText, reason, failureTarget);
-      return { replies: [...views, { text: failureText(reason, failureTarget), ...(pending ? { pending } : {}) }], reason };
+      const activeText = blockedBuy?.text ?? requestText;
+      const pending = pendingCondition(activeText, reason, failureTarget);
+      return { replies: [...views, { text: failureText(reason, failureTarget), ...(pending ? { pending } : {}),
+        ...(action === 'shopping' || blockedBuy ? { unresolved: { text: activeText, reason, ...(failureTarget ? { target: failureTarget } : {}) } } : {}) }], reason };
     }
     return { replies: [...views, response] };
   }
