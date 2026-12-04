@@ -7,6 +7,7 @@ import type { ModelService } from '../model/service.js';
 import { canonicalPlan, sha256, validatePlan, type OperationName, type ValidationContext, type ValidationReport } from '../plan/index.js';
 import { indexOpenApi } from '../plan/openapi.js';
 import { createPostgresExecutor, type ExecutorConfig } from '../executor/index.js';
+import type { CartOrigin } from '../executor/policy.js';
 import { ExecutorError } from '../executor/errors.js';
 import { generatePlan } from './model.js';
 import { IntegrationRepository, conflict, type Activation, type Candidate } from './repository.js';
@@ -102,11 +103,13 @@ export class IntegrationService {
     return list;
   }
   /** For server adapters: explicit old-version selection preserves order refs. Never choose current for an old order.
-   * Source polling is an explicit refresh() operation; runtime schema faults suspend only this operation and its dependents.
+   * Sources are observed before every execution; runtime faults suspend only this operation and its dependents.
    */
   async execute(versionId: string | undefined, operation: OperationName, input: unknown, principal: OrderContext,
-    trusted: Pick<ExecutorConfig, 'authHeaders' | 'replay' | 'limits'> = {}, signal?: AbortSignal): Promise<unknown> {
+    trusted: Pick<ExecutorConfig, 'authHeaders' | 'replay' | 'limits'> = {}, signal?: AbortSignal, cart?: CartOrigin): Promise<unknown> {
     if (principal.storeId !== this.repository.storeId) throw new ExecutorError('state_conflict');
+    // No HTTP/store effects can use an unobserved binding. Failure to observe fails this call closed.
+    await this.refresh();
     const list = await this.repository.list();
     const id = versionId ?? list.active_version_id;
     if (!id) throw new ExecutorError('dependency_unavailable');
@@ -123,7 +126,7 @@ export class IntegrationService {
       ...trusted, storeId: this.repository.storeId, integrationVersionId: id, serverUrl: config.store_api_url,
       destinations: { allowlist: config.allowed_api_urls.map(url => destination(url, config.allow_internal_addresses)), timeoutMs: 10000, maxResponseBytes: 2097152, maxRequestBytes: 262144 },
     }, this.repository.pool);
-    try { return await executor.execute(operation, input, principal, signal); }
+    try { return await executor.execute(operation, input, principal, signal, cart); }
     catch (error) {
       if (error instanceof ExecutorError && ['upstream_invalid', 'invalid_plan'].includes(error.code)) await this.repository.drift(id, [operation]);
       throw error;

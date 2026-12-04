@@ -219,6 +219,44 @@ describe('integration lifecycle: real PostgreSQL transactions and synthetic mode
     expect(result).toMatchObject({ products: [] }); expect(httpRequests).toEqual(['/catalogue']);
   });
 
+  it('observes checkout documentation drift during execution, preserving search/detail and suspending dependents only', async () => {
+    f.event();
+    f.plan.capabilities.deliver_event.depends_on = ['prepare_order'];
+    f.context.dependencies = { ...f.context.dependencies, deliver_event: ['prepare_order'] };
+    const docs = (key: string) => Buffer.from(JSON.stringify([{ url: sources.docs_urls[0], text:
+      `# Store API\nShared rules unchanged.\n\n## GET /catalogue\nSearch unchanged.\n\n## prepare_order\n### Idempotency\nUse ${key} on both POSTs.\n\n## GET /products/{id}\nDetail unchanged.\n` }]));
+    snapshot.docs = docs('request_key'); policy = reviewed();
+    const active = await generated(); await service.activate(tuple(active));
+    const stale = await generated();
+    snapshot.docs = docs('new_request_key'); policy = reviewed();
+    const owner = { kind: 'owner' as const, storeId: 'store', principalId: guest.identity.principalId };
+    // No lifecycle call or manual refresh after changing the served documentation.
+    expect(await service.execute(undefined, 'search_products', { query: 'anything', limit: 1 }, owner)).toMatchObject({ products: [] });
+    const report = await service.report(active.version_id);
+    expect(report.capabilities.filter(c => c.status === 'suspended').map(c => c.name).sort()).toEqual(['deliver_event', 'prepare_order']);
+    await expect(service.execute(undefined, 'prepare_order', {}, owner)).rejects.toMatchObject({ code: 'unsupported_capability' });
+    expect(await service.execute(undefined, 'get_product', { product_id: 'p' }, owner)).toMatchObject({ product: { product_id: 'p' } });
+    await expect(service.activate(tuple(stale))).rejects.toMatchObject({ statusCode: 409 });
+    expect((await service.list()).active_version_id).toBe(active.version_id);
+    expect(httpRequests).toEqual(['/catalogue', '/products/p']);
+  });
+
+  it('attributes documentation additions/removals/route references and treats shared or malformed changes conservatively', () => {
+    const snap = (text: string) => ({ openapi: snapshot.openapi, docs: Buffer.from(JSON.stringify([{ url: 'https://store.test/docs', text }])) });
+    const original = snap('Shared terms.\n\n## allocate_estimate\nUse request_key.\n\n## find\nSearch unchanged.');
+    for (const text of [
+      'Shared terms.\n\n## allocate_estimate\nUse new_key.\n\n## find\nSearch unchanged.',
+      'Shared terms.\n\n## find\nSearch unchanged.',
+      'Shared terms.\n\n## allocate_estimate\nUse request_key.\n\nNew rule for POST /reserve.\n\n## find\nSearch unchanged.',
+    ]) expect(affectedOperations(f.plan, original, snap(text))).toEqual(['prepare_order']);
+    expect(affectedOperations(f.plan, original, snap('Changed shared terms.\n\n## allocate_estimate\nUse request_key.\n\n## find\nSearch unchanged.'))).toEqual(Object.keys(f.plan.operations));
+    expect(affectedOperations(f.plan, original, { ...original, docs: Buffer.from('[invalid') })).toEqual(Object.keys(f.plan.operations));
+    const inline = snap('POST /reserve requires request_key.\n\nGET /catalogue is unchanged.');
+    expect(affectedOperations(f.plan, inline, snap('POST /reserve requires new_key.\n\nGET /catalogue is unchanged.'))).toEqual(['prepare_order']);
+    // Changing an operation reference cannot drop the previous operation from the affected union.
+    expect(affectedOperations(f.plan, snap('## allocate_estimate\nRule.'), snap('## find\nRule.')).sort()).toEqual(['prepare_order', 'search_products']);
+  });
+
   it('runtime response drift suspends only the faulty capability/dependents; a newly revalidated explicit activation recovers it', async () => {
     const a = await generated(); await service.activate(tuple(a)); const stale = await generated();
     malformed = true;

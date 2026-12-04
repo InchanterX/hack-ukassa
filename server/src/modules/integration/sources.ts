@@ -73,14 +73,82 @@ function operationContracts(raw: Uint8Array) {
     return [id, { ...operation, responses }] as const;
   }));
 }
-/** Resolved schemas and success statuses include executable contract changes; unrelated routes do not invalidate search. */
+/** Documentation is untrusted data. Explicit operation references only narrow the
+ * suspension set; they never grant executable permissions. Unscoped text is shared.
+ */
+function documentationContracts(raw: Buffer, plan: Plan, operations: ReturnType<typeof operationContracts>) {
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
+  const documents: { url: string; text: string }[] = /^\s*[\[{]/.test(text) ? parseJson(text, () => undefined) : [{ url: '', text }];
+  if (!Array.isArray(documents) || documents.some(doc => !doc || typeof doc.url !== 'string' || typeof doc.text !== 'string')) throw invalid();
+  const names = Object.keys(plan.operations) as OperationName[];
+  const aliases = new Map<string, Set<OperationName>>();
+  const alias = (key: string, scope: OperationName[]) => {
+    const found = aliases.get(key) ?? new Set<OperationName>();
+    scope.forEach(name => found.add(name)); aliases.set(key, found);
+  };
+  for (const name of names) alias(name, [name]);
+  for (const [id, operation] of operations) {
+    const scope = names.filter(name => plan.operations[name]!.steps.some(step => step.operation_id === id));
+    alias(id, scope); alias(operation.path, scope);
+  }
+  const referenced = (value: string): OperationName[] | undefined => {
+    const result = new Set<OperationName>(); let matched = false;
+    for (const [key, scope] of aliases) {
+      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      // Match entire identifiers/routes, not "find" inside "finding" or /reserve inside /reserve-extra.
+      if (new RegExp(`(?<![\\p{L}\\p{N}_/{}-])${escaped}(?![\\p{L}\\p{N}_/{}-])`, 'u').test(value)) {
+        matched = true; scope.forEach(name => result.add(name));
+      }
+    }
+    return matched ? [...result].sort() : undefined;
+  };
+  const chunks = new Map<string, { count: number; scope: OperationName[] }>();
+  for (const doc of documents) {
+    const headings: { level: number; scope: OperationName[] | undefined }[] = [];
+    let paragraph: string[] = [];
+    const add = (value: string, scope: OperationName[]) => {
+      const key = canonicalPlan([doc.url, scope, value]);
+      const chunk = chunks.get(key) ?? { count: 0, scope }; chunk.count++; chunks.set(key, chunk);
+    };
+    const inherited = () => [...headings].reverse().find(heading => heading.scope !== undefined)?.scope;
+    const flush = () => {
+      if (!paragraph.length) return;
+      const value = paragraph.join('\n');
+      const own = referenced(value), parent = inherited();
+      add(value, own || parent ? [...new Set([...(own ?? []), ...(parent ?? [])])].sort() : names);
+      paragraph = [];
+    };
+    for (const line of doc.text.split(/\r?\n/)) {
+      const heading = /^(#{1,6})\s+(.+)$/.exec(line);
+      if (heading) {
+        flush();
+        while (headings.length && headings[headings.length - 1].level >= heading[1].length) headings.pop();
+        const scope = referenced(heading[2]);
+        headings.push({ level: heading[1].length, scope });
+        add(line, scope ?? inherited() ?? names);
+      } else if (!line.trim()) flush();
+      else paragraph.push(line);
+    }
+    flush();
+  }
+  return chunks;
+}
+/** Resolved schemas, status bindings and explicitly scoped docs determine affected operations. */
 export function affectedOperations(plan: Plan, previous: Snapshot, next: Snapshot): OperationName[] {
   const names = Object.keys(plan.operations) as OperationName[];
-  if (!previous.docs.equals(next.docs)) return names;
   try {
     const before = operationContracts(previous.openapi);
     const after = operationContracts(next.openapi);
-    return names.filter(name => plan.operations[name]!.steps.some(step => !before.has(step.operation_id) || !after.has(step.operation_id)
-      || canonicalPlan(before.get(step.operation_id)) !== canonicalPlan(after.get(step.operation_id))));
+    const affected = new Set(names.filter(name => plan.operations[name]!.steps.some(step => !before.has(step.operation_id) || !after.has(step.operation_id)
+      || canonicalPlan(before.get(step.operation_id)) !== canonicalPlan(after.get(step.operation_id)))));
+    if (!previous.docs.equals(next.docs)) {
+      const oldDocs = documentationContracts(previous.docs, plan, before);
+      const newDocs = documentationContracts(next.docs, plan, after);
+      for (const key of new Set([...oldDocs.keys(), ...newDocs.keys()])) {
+        const old = oldDocs.get(key), current = newDocs.get(key);
+        if (old?.count !== current?.count) (old ?? current)!.scope.forEach(name => affected.add(name));
+      }
+    }
+    return names.filter(name => affected.has(name));
   } catch { return names; }
 }
