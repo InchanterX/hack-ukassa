@@ -122,3 +122,13 @@ The subsequent wrapper checks run sequentially with a temporary `COMPOSE_FILE`
 override assigning that volume a private name, without changing repository
 configuration. Use isolated dependency volumes when other jobs run checks on the
 same Docker daemon.
+
+Attempt-3 revalidation of `a7b19ee`, with no additional application changes:
+
+- `sh scripts/checks/run.sh validate`: passed (typecheck/build/schema).
+- `sh scripts/checks/run.sh component`: passed, 34 files / 844 tests, zero skips;
+  all 67 outbox and 36 shared PostgreSQL persistence checks passed.
+
+Both wrappers ran sequentially in the pinned Node 24 environment with a private
+dependency volume supplied through a temporary Compose override. The component
+tests used real PostgreSQL 17 and HTTP; the private volume was removed afterward.
