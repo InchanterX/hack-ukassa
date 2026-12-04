@@ -104,9 +104,19 @@ export function installCorrelation(app: FastifyInstance): void {
         const execute = provider[method].bind(provider);
         // Both existing adapter methods share the persisted-attempt input.
         const traced = async (attempt: Parameters<typeof execute>[0]) => {
-          const output = await execute(attempt);
-          emit(method === 'create' ? 'payment.create.completed' : 'payment.reconcile.completed', fields(attempt));
-          return output;
+          const event = method === 'create' ? 'payment.create' : 'payment.reconcile';
+          // Persisted, server-owned attempt metadata is available before I/O,
+          // including when the process loses a reply or the adapter rejects.
+          const metadata = fields(attempt);
+          emit(`${event}.started`, metadata);
+          try {
+            const output = await execute(attempt);
+            emit(`${event}.completed`, metadata);
+            return output;
+          } catch (error) {
+            emit(`${event}.failed`, metadata);
+            throw error;
+          }
         };
         // Assignment is split to retain each port's distinct return type.
         if (method === 'create') provider.create = traced as typeof provider.create;

@@ -119,3 +119,24 @@ it('projects only successful order/attempt response identifiers, including origi
     expect(raw()).not.toContain('CANARY_');
   } finally { await app.close(); }
 });
+
+it('records provider attempt identifiers before a lost reply and preserves the private error', async () => {
+  const { app, logs, raw } = fixture();
+  const error = new Error('CANARY_PROVIDER_ERROR');
+  let release!: () => void;
+  const pending = new Promise<never>((_resolve, reject) => { release = () => reject(error); });
+  app.decorate('paymentProvider', { create: () => pending, reconcile: async () => { throw error; } } as never);
+  const attempt = { attemptId: 'attempt-A', logicalOrderId: 'order-A', orderVersionId: 'version-A', idempotencyKey: 'CANARY_KEY', correlation: 'CANARY_CORRELATION', ...canaries } as unknown as PaymentAttempt;
+  try {
+    await app.ready();
+    const outcome = app.paymentProvider.create(attempt);
+    expect(logs().map(line => line.event)).toEqual(['payment.create.started']);
+    expect(logs()[0]).toMatchObject({ order_id: 'order-A', order_version_id: 'version-A', attempt_id: 'attempt-A' });
+    const failed = expect(outcome).rejects.toBe(error);
+    release();
+    await failed;
+    await expect(app.paymentProvider.reconcile(attempt)).rejects.toBe(error);
+    expect(logs().map(line => line.event)).toEqual(['payment.create.started', 'payment.create.failed', 'payment.reconcile.started', 'payment.reconcile.failed']);
+    expect(raw()).not.toContain('CANARY_');
+  } finally { release(); await app.close(); }
+});
