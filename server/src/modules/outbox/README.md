@@ -140,3 +140,15 @@ Attempt-3 revalidation of `a7b19ee`, with no additional application changes:
 Both wrappers ran sequentially in the pinned Node 24 environment with a private
 dependency volume supplied through a temporary Compose override. The component
 tests used real PostgreSQL 17 and HTTP; the private volume was removed afterward.
+
+Q18 continuation recheck of inherited `8465a40` on 2026-12-04:
+
+- `sh scripts/checks/run.sh validate`: passed, exit 0.
+- `sh scripts/checks/run.sh component`: passed, exit 0; 34 files / 844 tests,
+  zero skips, including 53 outbox repository/worker tests, 14 A/B inventory tests
+  and 36 shared persistence tests with real PostgreSQL 17 and HTTP.
+
+Both wrappers ran sequentially with a private dependency volume, removed after
+completion. This continuation changes only this owned README and the excluded
+root handoff. The results include the inherited shared patch; the Q18 ownership
+resolution described above remains outstanding.
