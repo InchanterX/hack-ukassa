@@ -4,10 +4,17 @@ import type { Product, Money } from '../../../server/src/generated/store-tools';
 
 type Order = components['schemas']['Order'];
 export function money(value: Money) { return `${value.minor.replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} коп. ${value.currency}`; }
-// In the absence of a browser-visible store allowlist, fail closed for third-party media.
+// Product destinations come from server-persisted structured store records, never
+// model prose. The browser contract exposes no host list: preserve those HTTPS
+// destinations (including store CDNs) and keep provider links restricted separately.
 export function safeUrl(value: string | undefined, payment = false): string | undefined {
-  if (!value) return;
-  try { const url = new URL(value); const same = typeof location !== 'undefined' && url.origin === location.origin; if (url.protocol === 'https:' && !url.username && !url.password && (same || (payment && (url.hostname === 'yookassa.ru' || url.hostname === 'yoomoney.ru')))) return url.href; } catch { /* malformed URL */ }
+  if (!value || !/^https:\/\//i.test(value) || /[\\\u0000-\u0020\u007f]/.test(value)) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password) return;
+    if (payment && !['yookassa.ru', 'yoomoney.ru'].includes(url.hostname)) return;
+    return url.href;
+  } catch { /* malformed URL */ }
   return;
 }
 type History = { product_id: string; points: { date: string; price: Money }[] };

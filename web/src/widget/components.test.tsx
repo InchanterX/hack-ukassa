@@ -9,6 +9,40 @@ const snapshot = { version_id:'B', lines:[], fulfillment:{method:'pickup'}, tota
 const order = { id:'o', current_version_id:'B', snapshot, paid_version_id:null, status:'awaiting_confirmation', consent:'none', refunds:[] } as unknown as components['schemas']['Order'];
 const renderOrder = (o: typeof order) => renderToStaticMarkup(<OrderCard order={o} busy={false} onConsent={() => {}} onPayment={() => {}} />);
 describe('widget display contracts', () => {
+ it('renders server-normalized HTTPS store links and CDN images across origins', () => {
+  const html = renderToStaticMarkup(<Products products={[{...product,
+   url:'https://shop.example/products/p?variant=1&size=2',
+   image_url:'https://cdn.shop.example/images/p.png',
+   description:'Описание товара', discount:{minor:'500',currency:'RUB'}
+  }]} />);
+  expect(html).toContain('href="https://shop.example/products/p?variant=1&amp;size=2"');
+  expect(html).toContain('src="https://cdn.shop.example/images/p.png"');
+  expect(html).toContain('rel="noopener noreferrer"');
+  expect(html).toContain('12 300 коп. RUB');
+  expect(html).toContain('Скидка: 500 коп. RUB');
+  expect(html).toContain('Описание товара');
+  expect(html).not.toContain('Нет изображения');
+ });
+ it.each([
+  'javascript:alert(1)', 'data:image/svg+xml,<svg onload="alert(1)"/>',
+  'http://shop.example/product', '//shop.example/product', '/product',
+  'https://user:password@shop.example/product', 'https://user@shop.example/product',
+  'https://[invalid', 'https:\\shop.example/product', 'https://shop.example/\nproduct'
+ ])('rejects unsafe product links and media: %s', value => {
+  const html = renderToStaticMarkup(<Products products={[{...product,url:value,image_url:value}]} />);
+  expect(html).not.toContain('<a ');
+  expect(html).not.toContain('<img ');
+  expect(html).toContain('Нет изображения');
+  expect(safeUrl(value)).toBeUndefined();
+ });
+ it('keeps payment destinations restricted independently of product URLs', () => {
+  expect(safeUrl('https://shop.example/product')).toBe('https://shop.example/product');
+  expect(safeUrl('https://yookassa.ru/checkout', true)).toBe('https://yookassa.ru/checkout');
+  expect(safeUrl('https://yoomoney.ru/checkout', true)).toBe('https://yoomoney.ru/checkout');
+  for (const value of ['https://shop.example/pay', 'https://yookassa.ru.evil.example/pay', 'https://yoomoney.ru@evil.example/pay', 'http://yookassa.ru/pay']) {
+   expect(safeUrl(value, true)).toBeUndefined();
+  }
+ });
  it('escapes external content and rejects unsafe URLs and missing media', () => { const html = renderToStaticMarkup(<Products products={[product]} />); expect(html).toContain('&lt;script&gt;'); expect(html).not.toContain('javascript:'); expect(html).toContain('Нет изображения'); expect(safeUrl('https://evil.example/x', true)).toBeUndefined(); });
  it('compares only shared typed characteristics', () => { const p = {...product, characteristics:[{name:'Вес',value:1,value_type:'number' as const,unit:'г'}]}; expect(renderToStaticMarkup(<Products products={[p,p]} />)).toContain('Сравнение характеристик'); expect(renderToStaticMarkup(<Products products={[p,product]} />)).not.toContain('Сравнение характеристик'); });
  it('guards consent and never treats an acknowledgement alone as fulfillment', () => { expect(renderOrder(order)).toContain('Не подтверждать'); const html = renderOrder({...order,status:'paid_confirmed',paid_version_id:'A',paid_snapshot:{...snapshot,version_id:'A'} as unknown as typeof order.snapshot}); expect(html).toContain('Оплаченная версия'); expect(html).toContain('оформление заказа завершается'); expect(html).not.toContain('Заказ оформлен'); });
