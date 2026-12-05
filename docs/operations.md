@@ -265,3 +265,29 @@ Only actual runs count as evidence. Integration owns `tests/e2e`, pipeline build
 owns final publication/digests, deploy owns rollout, and public/Live evidence is
 separate. Packaging verifies disposable local TLS in Node and Chromium; no cluster
 install/upgrade, recovery, public TLS or integration e2e is claimed here.
+
+## Recorded local packaging verification
+
+On 2026-12-05, `sh scripts/checks/run.sh packaging` completed with **exit 0**
+against committed source `aa392d2aa70f972634a177ce10e1bafbdf0247d3`, using Docker
+Engine 28.5.2 and Compose 5.8.1. This was an executed check, independent of Live
+payment prerequisites. The local app and fixture image tags used that full source
+revision, and their OCI revision labels matched it.
+
+| Observed check | Result |
+| --- | --- |
+| Focused packaging contracts, including failing missing-lockfile/missing-suite/empty-suite cases | 9 files, 19 tests passed |
+| Helm A/B and all internal/external PostgreSQL/Redis combinations, invalid mode diagnostics and render drift | Passed |
+| Base/demo kustomize, double renders and strict Kubernetes 1.32.3 schemas | Each 8 valid resources, 0 invalid, 0 errors, 0 skipped; validator negative cases passed |
+| Both Dockerfiles built without cache; packaged imports, non-root/8080 and revision labels | Passed |
+| Saved-layer credential pattern and excluded-file scans, including client assets | Passed: app 13 layers, fixtures 11 layers |
+| Fresh Compose dependencies, migration completion and idempotent migration rerun | Passed |
+| UI/assets, API/session, authenticated MCP and four fixture roles | Passed; checkout explicitly unavailable |
+| Verified Node/Chromium TLS, rendered UI and same-origin API | Passed |
+| Graceful app shutdown and disposable cleanup | Exit 0; project container/volume/network queries returned no resources |
+
+The execution log was `/tmp/ukassa-packaging-attempt3.log` on the check host;
+this temporary path is not a portable release artifact. `validate` also exited 0
+on the same source. Repeat packaging after integrated feature changes (T23).
+Integration e2e, pipeline publication/registry digests, deployment and mandatory
+Live/public acceptance retain their separate owners and evidence requirements.
