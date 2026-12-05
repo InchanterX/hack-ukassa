@@ -104,6 +104,21 @@ Attempt-4 checks (historical baseline):
 - `git diff --check`: passed. Changes are confined to this payments directory;
   the root `HANDOFF.md` is git-excluded and remains uncommitted.
 
+Attempt-5 checks:
+
+- The targeted race regression failed before the fix with `unknown` instead of
+  `created`. After the fix, focused runs passed 58/58, then 61/61; the final added
+  deadline-expiry rollback test passed separately.
+- `sh scripts/checks/run.sh validate`: passed (build, typecheck, contract schemas).
+- `sh scripts/checks/run.sh component`: **35 files / 908 tests passed**, including
+  **62/62 payment tests**, in 254.61 seconds using the configured pinned check image.
+- Explicit strict TypeScript checking of `payments.test.ts`: passed. The first
+  attempt overlapped validation's `npm ci` on the shared dependency volume and
+  failed with missing library files; the sequential rerun passed.
+- `git diff --check`: passed. Only owned payments files changed; no new schema,
+  dependency or production provider binding. The temporary helper was removed;
+  configured check containers auto-removed. `HANDOFF.md` stays excluded.
+
 ## Live limitations
 
 Default `unavailableMcp` remains permanently fail-closed. No environment setting,
