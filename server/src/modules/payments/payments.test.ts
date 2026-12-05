@@ -284,6 +284,31 @@ describe('checkout with PostgreSQL 17 and explicit offline provider (no live MCP
     await due(); await app.paymentRecovery.runOnce(); expect(provider.creates).toHaveLength(0);
   });
 
+  it('recovery between committed begin and dispatch cannot steal the active send across replicas', async () => {
+    await confirm();
+    const entered = deferred<void>(), release = deferred<void>();
+    const repo = app.payments.repository, dispatch = repo.dispatch.bind(repo);
+    repo.dispatch = async (...args) => {
+      entered.resolve(); await release.promise;
+      return dispatch(...args);
+    };
+    const work = begin();
+    try {
+      await entered.promise;
+      const [attempt] = await rows('payment_attempts');
+      expect(attempt.status).toBe('created');
+      const replica = new PaymentsService(app.orders, provider, origin);
+      await new PaymentRecovery(replica).runOnce();
+      expect((await rows('payment_attempts'))[0].status).toBe('created');
+      expect(provider.reads).toBe(0); expect(provider.creates).toHaveLength(0);
+      expect((await begin('other-tab', version, replica)).id).toBe(attempt.id);
+    } finally { release.resolve(); await work; }
+    expect((await work).status).toBe('pending');
+    expect(provider.creates).toHaveLength(1);
+    expect((await begin('reload')).id).toBe(provider.creates[0].attemptId);
+    expect(provider.creates).toHaveLength(1);
+  });
+
   it('timeout keeps unknown and applies the original late create success after an edit without a resend', async () => {
     await confirm(); provider.mode = 'deferred';
     const result = await begin(); expect(result.status).toBe('unknown');
