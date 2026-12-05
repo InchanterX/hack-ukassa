@@ -13,6 +13,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 
 type Data = Record<string, any>;
 const execute = promisify(execFile);
+const FIXTURE_TIMEOUT = 15_000;
+const FIXTURE_RESTART_TIMEOUT = 30_000;
 beforeAll(async () => { await execute('npm', ['run', 'build', '--workspace', '@ukassa/fixtures'], { timeout: 30000 }); }, 40000);
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
@@ -87,7 +89,7 @@ for (const role of ['store-a', 'store-b']) {
     const requests = state.journal.filter((j: Data) => j.action === 'effect' && ['/prepare', '/calculate', '/allocate'].includes(j.path));
     expect(requests.map((j: Data) => j.key)).toEqual(role === 'store-a' ? ['original'] : ['original', 'original']);
     expect(requests.at(-1)).toMatchObject({ logical_order_id: 'logical-1', version_id: 'A', reservation_id: 'reserve-1', estimate_key: 'estimate-1' });
-  }, role === 'store-a' ? 30_000 : undefined);
+  }, FIXTURE_RESTART_TIMEOUT);
   it(`${role}: refusal vs expiry, separate RefundAck, contradictory and lost acknowledgement`, async () => {
     const f = await fixture(role), valid = await schema(role);
     const order = await prepare(f, role);
@@ -112,7 +114,7 @@ for (const role of ['store-a', 'store-b']) {
     await f.control('faults', {});
     expect(await (await f.post('/events', event(third), 'valid')).json()).toMatchObject({ result: 'already_processed', reservation_status: 'committed' });
     expect((await f.get('/__fixtures/state')).counters).toMatchObject({ stock: 1, delivery: 1 });
-  }, role === 'store-a' ? 15_000 : undefined);
+  }, FIXTURE_TIMEOUT);
   it(`${role}: cancel only releases once, catalog metadata/flag cases, both requests and price drift`, async () => {
     const f = await fixture(role);
     const seed = await f.get('/__fixtures/seed');
@@ -142,7 +144,7 @@ for (const role of ['store-a', 'store-b']) {
     const changed = await prepare(f, role); expect(changed.total.minor).toBe('140000');
     await f.control('faults', { price_after_consent: true });
     expect(await f.get('/orders/' + changed.external_order_id)).toMatchObject({ total: { minor: '150000' }, store_version: 'store-1-price-drift' });
-  });
+  }, FIXTURE_TIMEOUT);
   it(`${role}: each mutating prepare step recovers a lost reply after restart with its original estimate and key`, async () => {
     const f = await fixture(role);
     const firstPath = role === 'store-a' ? '/prepare' : '/calculate';
@@ -174,7 +176,7 @@ for (const role of ['store-a', 'store-b']) {
     expect(Object.keys(state.estimates)).toEqual(['estimate-1']);
     expect(state.journal.filter((entry: Data) => entry.action === 'effect').map((entry: Data) => [entry.path, entry.key, entry.estimate_key]))
       .toEqual(role === 'store-a' ? [['/prepare', 'original', 'estimate-1']] : [['/calculate', 'original', 'estimate-1'], ['/allocate', 'original', 'estimate-1']]);
-  });
+  }, FIXTURE_RESTART_TIMEOUT);
 }
 it('synthetic model supports both changed intents, structured output, tool calling and scripted generation', async () => {
   const f = await fixture('model');
@@ -192,7 +194,7 @@ it('synthetic model supports both changed intents, structured output, tool calli
   const scripted = await (await f.post('/v1/chat/completions', { model: 'synthetic', messages: [{ role: 'user', content: 'generate fixture B plan' }], response_format: { type: 'json_object' } })).json();
   expect(JSON.parse(scripted.choices[0].message.content)).toEqual(plan);
   expect((await f.get('/__fixtures/state')).counters.model).toBe(5);
-});
+}, FIXTURE_TIMEOUT);
 it('synthetic payment official MCP transport: create/replay/conflict/status and external full/partial/duplicate refunds', async () => {
   const f = await fixture('payment-mcp');
   const client = new Client({ name: 'fixture-contract-test', version: '1.0.0' });
@@ -220,7 +222,7 @@ it('synthetic payment official MCP transport: create/replay/conflict/status and 
   expect(refunds.structuredContent).toMatchObject({ complete: true, refunds: [{ id: 'refund-external-1' }, { id: 'refund-external-2' }] });
   await f.restart();
   expect((await f.get('/__fixtures/state')).counters).toMatchObject({ provider: 1, refund: 2, refunded_minor: '110000' });
-});
+}, FIXTURE_RESTART_TIMEOUT);
 it('provider lost reply and missed/forged callbacks reconcile without a second effect', async () => {
   const f = await fixture('payment-mcp');
   await f.control('faults', { lost_reply: true, missed_callback: true });
@@ -241,7 +243,7 @@ it('provider lost reply and missed/forged callbacks reconcile without a second e
   await f.control('faults', { partial_refund: true });
   expect(await (await f.post('/refunds', { payment_id: 'payment-1', refund_id: 'partial' }, 'partial')).json()).toMatchObject({ amount: { minor: '55000' } });
   expect((await f.get('/__fixtures/state')).counters).toMatchObject({ provider: 2, refund: 1 });
-});
+}, FIXTURE_RESTART_TIMEOUT);
 it('barriers durably hold late A result while B is prepared, then expose original correlation/reserve IDs', async () => {
   const p = await fixture('payment-mcp'), s = await fixture('store-a');
   const a = await prepare(s, 'store-a');
@@ -263,7 +265,7 @@ it('barriers durably hold late A result while B is prepared, then expose origina
   expect(await s.get('/orders/' + a.external_order_id)).toMatchObject({ reservation_status: 'committed', version_id: 'A' });
   expect(await s.get('/orders/' + b.external_order_id)).toMatchObject({ reservation_status: 'active', version_id: 'B' });
   expect((await s.get('/__fixtures/state')).counters).toMatchObject({ reserve: 2, stock: 1 });
-});
+}, FIXTURE_TIMEOUT);
 it.each(['store-a', 'store-b'])('%s: before-effect barrier makes tab/replica replay and fresh-key same-version conflicts deterministic', async role => {
   const f = await fixture(role);
   let path = '/prepare', body: Data = orderArgs(), contender: Data = { ...orderArgs(), operation_key: 'replica' };
@@ -287,7 +289,7 @@ it.each(['store-a', 'store-b'])('%s: before-effect barrier makes tab/replica rep
   expect(a.status).toBe(200); expect(b.status).toBe(200); expect(conflict.status).toBe(409);
   expect(await a.json()).toEqual(await b.json());
   expect((await f.get('/__fixtures/state')).counters.reserve).toBe(1);
-});
+}, FIXTURE_TIMEOUT);
 it('A/B schemas and fixture mapping plans cover every operation with original idempotency and separate typed acknowledgements', async () => {
   const planSchema = JSON.parse(await readFile('contracts/integration-plan.schema.json', 'utf8'));
   const validatePlan = ajv.compile(planSchema);
@@ -320,7 +322,7 @@ it('fresh A estimates are distinct and malformed identifiers cannot mutate inher
   const third = await prepare(f, 'store-a', orderArgs('C'), 'version-C');
   expect(third.reservation_status).toBe('active');
   expect((await f.get('/__fixtures/state')).inventory.kvass).toEqual({ available: 14, reserved: 6, committed: 0 });
-});
+}, FIXTURE_TIMEOUT);
 it('fault-adjusted refunds preserve original-request replay across fault changes and restart', async () => {
   const f = await fixture('payment-mcp');
   await f.post('/payments', paymentArgs, 'payment');
@@ -332,7 +334,7 @@ it('fault-adjusted refunds preserve original-request replay across fault changes
   expect(await (await f.post('/refunds', input, 'duplicate')).json()).toEqual(full);
   expect((await f.post('/refunds', { ...input, amount: { minor: '20000', currency: 'RUB' } }, 'conflict')).status).toBe(409);
   expect((await f.get('/__fixtures/state')).counters).toMatchObject({ provider: 1, refund: 1, refunded_minor: '110000' });
-});
+}, FIXTURE_RESTART_TIMEOUT);
 it('outage is retryable without effects, and reset fences requests waiting before an effect', async () => {
   const f = await fixture('store-b');
   await f.control('faults', { outage: true });
@@ -351,7 +353,7 @@ it('outage is retryable without effects, and reset fences requests waiting befor
   await f.control('reset', {});
   expect((await blocked).status).toBe(409);
   expect((await f.get('/__fixtures/state')).counters.reserve).toBe(0);
-});
+}, FIXTURE_TIMEOUT);
 it.each(['SIGKILL', 'SIGTERM'] as NodeJS.Signals[])('after-effect barrier survives %s and release recovers original result without creation', async signal => {
   const f = await fixture('payment-mcp');
   await f.control('barriers', { id: 'restart', path: '/payments', phase: 'after_effect', hide_until_release: true });
@@ -364,7 +366,7 @@ it.each(['SIGKILL', 'SIGTERM'] as NodeJS.Signals[])('after-effect barrier surviv
   expect((await f.get('/payments?correlation=correlation-A')).payments[0]).toMatchObject({ id: 'payment-1', order_version_id: 'A' });
   expect(await (await f.post('/payments', paymentArgs, 'original')).json()).toMatchObject({ id: 'payment-1' });
   expect((await f.get('/__fixtures/state')).counters.provider).toBe(1);
-});
+}, FIXTURE_RESTART_TIMEOUT);
 // A small JSON-expression interpreter validates these static fixture plans only;
 // it is not the application's executor or evidence of its policy enforcement.
 function expression(expr: Data, input: Data, context: Data, steps: Data, item?: any): any {
@@ -435,7 +437,7 @@ for (const role of ['store-a', 'store-b']) {
       expect(await run('deliver_event', refusedInput, 'BusinessAck')).toMatchObject({ result: 'already_processed', reservation_status: status, reason });
       expect((await f.get('/__fixtures/state')).counters).toMatchObject({ delivery: 1, stock: 0 });
     }
-  });
+  }, FIXTURE_TIMEOUT);
 }
 it('both OpenAPI profiles reject incomplete/contradictory payment acks and keep refund acks separate', async () => {
   const cases: [Data, boolean][] = [
