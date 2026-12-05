@@ -6,7 +6,7 @@ execution leasing, dispatch fencing and read-only recovery are retained.
 `contracts/payment-mcp.md` requires verified evidence before enabling real
 checkout. Production mapping and live evidence belong to separate unfinished
 T25; this module does **not** claim production acceptance or completion of Live
-R24. Historical attempt results below are not evidence for the current checkout.
+R24. Historical attempt-4/5 results below are not evidence for this continuation.
 
 ## Implemented
 
@@ -118,6 +118,33 @@ Attempt-5 checks:
 - `git diff --check`: passed. Only owned payments files changed; no new schema,
   dependency or production provider binding. The temporary helper was removed;
   configured check containers auto-removed. `HANDOFF.md` stays excluded.
+
+## Offline continuation verification (2026-12-05)
+
+The inherited implementation is preserved. Its 62 payment tests passed first;
+nine additional regressions then passed with the full **71/71** payment suite
+using the pinned Node 24.11.1 Alpine check image and real PostgreSQL **17.12**:
+
+- Revoked session, expired database reserve, inactive integration and declined
+  consent after the attempt commits all prevent dispatch. The attempt/job remain
+  durable, the send fence stays unused, and replay cannot authorize a create.
+- Dispatch authorization is one use. A result without dispatch or with the wrong
+  persisted send fence cannot settle. A newer recovery lease does not invalidate
+  the original authorized send/result; verified success still commits one outbox.
+- Proven non-creation permits a retry only after full revalidation. Changed
+  product price, reserve data or store version blocks the old card, and restoring
+  upstream data does not silently restore its consent.
+- A wrong correlation in an authenticated read leaves the attempt unchanged and
+  the job retryable, records a protected incident, and never creates again.
+
+These are tests added after implementation, not a claimed pre-fix RED. The first
+expanded run passed 70/71: the new expired-reserve test expected expiry instead
+of the earlier `get_order` changed-data rejection. Correcting that expectation
+retained assertions for blocked consent, unchanged finances and no new effect.
+An explicit strict TypeScript check of `payments.test.ts` also passed after
+correcting an extra argument to the concrete test adapter. The final focused run
+completed in 66.04 seconds. Existing lease/takeover/rollback/read-only recovery
+regressions remain intact.
 
 ## Live limitations
 
