@@ -14,7 +14,7 @@ describe('widget display contracts', () => {
    url:'https://shop.example/products/p?variant=1&size=2',
    image_url:'https://cdn.shop.example/images/p.png',
    description:'Описание товара', discount:{minor:'500',currency:'RUB'}
-  }]} allowedHosts={['https://shop.example', 'https://cdn.shop.example']} />);
+  }]} />);
   expect(html).toContain('href="https://shop.example/products/p?variant=1&amp;size=2"');
   expect(html).toContain('src="https://cdn.shop.example/images/p.png"');
   expect(html).toContain('rel="noopener noreferrer"');
@@ -35,20 +35,15 @@ describe('widget display contracts', () => {
   expect(html).toContain('Нет изображения');
   expect(safeUrl(value)).toBeUndefined();
  });
- it('enforces exact configured origins and paths, and fails closed without policy', () => {
-  expect(safeUrl('https://shop.example/item', false, ['https://shop.example'])).toBe('https://shop.example/item');
-  expect(safeUrl('https://cdn.shop.example/item.png', false, ['https://shop.example'])).toBeUndefined();
-  expect(safeUrl('https://cdn.shop.example/item.png', false, ['https://cdn.shop.example'])).toBe('https://cdn.shop.example/item.png');
-  expect(safeUrl('https://shop.example/else', false, ['https://shop.example/products'])).toBeUndefined();
-  expect(safeUrl('https://shop.example/item')).toBeUndefined();
-  expect(safeUrl('https://shop.example/item', false, [])).toBeUndefined();
-  expect(safeUrl('https://evil.example/item', false, ['https://shop.example'])).toBeUndefined();
-  const html = renderToStaticMarkup(<Products products={[{...product, image_url:'https://evil.example/p.png'}]} allowedHosts={['https://shop.example']} />);
-  expect(html).toContain('Нет изображения');
-  expect(html).not.toContain('evil.example');
+ it('accepts absolute HTTPS store and CDN records without a browser-side allowlist', () => {
+  expect(safeUrl('https://shop.example/item')).toBe('https://shop.example/item');
+  expect(safeUrl('https://cdn.shop.example/item.png')).toBe('https://cdn.shop.example/item.png');
+  const html = renderToStaticMarkup(<Products products={[{...product, image_url:'https://cdn.shop.example/p.png'}]} />);
+  expect(html).toContain('cdn.shop.example');
+  expect(html).not.toContain('Нет изображения');
  });
  it('keeps payment destinations restricted independently of product URLs', () => {
-  expect(safeUrl('https://shop.example/product', false, ['https://shop.example'])).toBe('https://shop.example/product');
+  expect(safeUrl('https://shop.example/product')).toBe('https://shop.example/product');
   expect(safeUrl('https://yookassa.ru/checkout', true)).toBe('https://yookassa.ru/checkout');
   expect(safeUrl('https://yoomoney.ru/checkout', true)).toBe('https://yoomoney.ru/checkout');
   for (const value of ['https://shop.example/pay', 'https://yookassa.ru.evil.example/pay', 'https://yoomoney.ru@evil.example/pay', 'http://yookassa.ru/pay']) {
