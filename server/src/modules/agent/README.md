@@ -54,7 +54,12 @@ including Russian noun/adjective forms and English aliases (e.g. «лука»/«
 «луковый»/«onions»). Opaque excluded terms or store composition components refuse
 as composition_unknown; substring absence is not evidence that they are safe.
 Conservative aliases are retained in the OrdersService policy for revalidation.
-Unsupported wording fails closed. Candidate exploration and basket size are bounded. The cheapest
+Ingredient exclusion scope is currently unresolved: the ledger and Orders policy
+flatten local exclusions across the basket. The [attempt 12 diagnosis](verification/attempt12/README.md)
+records six failing production scope scenarios and the required Orders interface
+extension outside this task's ownership. Existing passing fixtures do not prove
+correct local/global scope or ambiguous-scope handling.
+Candidate exploration and basket size are bounded. The cheapest
 verified candidate for each requested item is tried; if no basket fits, the user
 can change the request. This is not an exhaustive catalogue/knapsack optimizer.
 Final store total (including delivery) and reserve are validated by orders.
