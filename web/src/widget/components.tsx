@@ -5,13 +5,25 @@ import type { Product, Money } from '../../../server/src/generated/store-tools';
 type Order = components['schemas']['Order'];
 export function money(value: Money) { return `${value.minor.replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} коп. ${value.currency}`; }
 // Product destinations come from server-persisted structured store records, never
-// model prose. The browser contract exposes no host list: preserve those HTTPS
-// destinations (including store CDNs) and keep provider links restricted separately.
-export function safeUrl(value: string | undefined, payment = false): string | undefined {
+// model prose. When the server supplies its configured host policy, enforce it here
+// too; this prevents a compromised/old result from turning into an arbitrary
+// browser destination while still allowing a separately configured store CDN.
+function hostAllowed(url: URL, allowedHosts?: readonly string[]): boolean {
+  if (!allowedHosts?.length) return true;
+  return allowedHosts.some(raw => {
+    try {
+      const configured = /^https:\/\//i.test(raw) ? new URL(raw) : new URL(`https://${raw}`);
+      if (configured.username || configured.password) return false;
+      const samePort = !configured.port || configured.port === url.port;
+      return samePort && (url.hostname === configured.hostname || url.hostname.endsWith(`.${configured.hostname}`));
+    } catch { return false; }
+  });
+}
+export function safeUrl(value: string | undefined, payment = false, allowedHosts?: readonly string[]): string | undefined {
   if (!value || !/^https:\/\//i.test(value) || /[\\\u0000-\u0020\u007f]/.test(value)) return;
   try {
     const url = new URL(value);
-    if (url.protocol !== 'https:' || url.username || url.password) return;
+    if (url.protocol !== 'https:' || url.username || url.password || !hostAllowed(url, allowedHosts)) return;
     if (payment && !['yookassa.ru', 'yoomoney.ru'].includes(url.hostname)) return;
     return url.href;
   } catch { /* malformed URL */ }
@@ -31,13 +43,13 @@ function ProductHistory({ resultId, product }: { resultId: string; product: Prod
   useEffect(() => { const controller = new AbortController(); void fetch(`/api/results/${encodeURIComponent(resultId)}/products/${encodeURIComponent(product.product_id)}/price-history`, { credentials: 'same-origin', signal: controller.signal }).then(r => r.ok ? r.json() : undefined).then((value: History | undefined) => { if (value?.product_id === product.product_id && Array.isArray(value.points)) setHistory(value); }).catch(() => {}); return () => controller.abort(); }, [resultId, product.product_id]);
   return history ? <HistoryView history={history} currency={product.price.currency} /> : null;
 }
-export function Products({ products, resultId, historyEnabled = false }: { products: Product[]; resultId?: string; historyEnabled?: boolean }) {
+export function Products({ products, resultId, historyEnabled = false, allowedHosts }: { products: Product[]; resultId?: string; historyEnabled?: boolean; allowedHosts?: readonly string[] }) {
   const comparable = products.length > 1 ? (products[0].characteristics ?? []).filter(c => products.slice(1).every(p => p.characteristics?.some(x => x.name === c.name && x.unit === c.unit && x.value_type === c.value_type))) : [];
   return <><div className="w-products">{products.map((p, i) => <article className="w-card" key={`${p.product_id}-${i}`}>
-    {safeUrl(p.image_url) ? <img src={safeUrl(p.image_url)} alt={p.name} /> : <div className="w-placeholder" aria-label="Нет изображения">Нет изображения</div>}
+    {safeUrl(p.image_url, false, allowedHosts) ? <img src={safeUrl(p.image_url, false, allowedHosts)} alt={p.name} /> : <div className="w-placeholder" aria-label="Нет изображения">Нет изображения</div>}
     <h4>{p.name}</h4><strong>{money(p.price)}</strong>{p.discount && <p>Скидка: {money(p.discount)}</p>}{p.description && <p>{p.description}</p>}
     {historyEnabled && resultId && <ProductHistory resultId={resultId} product={p} />}
-    {safeUrl(p.url) && <a href={safeUrl(p.url)} target="_blank" rel="noopener noreferrer">Открыть товар</a>}
+    {safeUrl(p.url, false, allowedHosts) && <a href={safeUrl(p.url, false, allowedHosts)} target="_blank" rel="noopener noreferrer">Открыть товар</a>}
   </article>)}</div>{comparable.length > 0 && <div className="w-table"><table><caption>Сравнение характеристик</caption><thead><tr><th>Характеристика</th>{products.map((p, i) => <th key={i}>{p.name}</th>)}</tr></thead><tbody>{comparable.map((c, i) => <tr key={i}><th>{c.name}{c.unit ? `, ${c.unit}` : ''}</th>{products.map((p, j) => <td key={j}>{String(p.characteristics?.find(x => x.name === c.name && x.unit === c.unit && x.value_type === c.value_type)?.value ?? '—')}</td>)}</tr>)}</tbody></table></div>}</>;
 }
 function Snapshot({ snapshot, title }: { snapshot: Order['snapshot']; title: string }) { return <div><h4>{title} — {snapshot.version_id}</h4><ul>{snapshot.lines.map((l, i) => <li key={i}>{l.name} × {l.quantity} — {money(l.line_total)}</li>)}</ul><p>Получение: {snapshot.fulfillment.method}; итого: {money(snapshot.total)}</p></div>; }
