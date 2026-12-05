@@ -165,6 +165,23 @@ PostgreSQL state; the API limiter uses a test Redis port. Physical PostgreSQL/PV
 restart, Redis flush and browser/store preparation remain integration evidence,
 separate from these real-SQL and deterministic-adapter checks.
 
+### Resumed attempt 3 environment
+
+The continuation at `5c3c4a2` retains the implementation and all 71 payment
+regressions. Source inspection and `git diff 3d1110b..HEAD --check` found no
+remaining change needed within this offline task's ownership.
+
+Fresh invocations of both `sh scripts/checks/run.sh validate` and
+`sh scripts/checks/run.sh component` exited **1 before setup**: the Docker client
+could not connect to `/var/run/docker.sock` because the socket is absent. No
+build or behavioral tests ran in this resumed environment. The earlier passing
+results above are prior-run evidence; their `/tmp` logs are absent here and
+were not revalidated. Fresh sanitized setup diagnostics are in
+`/tmp/ukassa-payments-5aa91f88-a3-validate.log` and
+`/tmp/ukassa-payments-5aa91f88-a3-component.log`. A runner with a Docker daemon
+must repeat the configured checks for fresh behavioral evidence. No check,
+dependency, infrastructure or trust configuration was changed.
+
 ## Live limitations
 
 Default `unavailableMcp` remains permanently fail-closed. No environment setting,
