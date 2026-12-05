@@ -52,21 +52,24 @@ export function Products({ products, resultId, historyEnabled = false, historyBy
   return <><div className="w-products">{products.map((p, i) => <ProductCard key={`${p.product_id}-${i}-${p.image_url ?? ''}`} product={p} resultId={resultId} historyEnabled={historyEnabled} historyByProduct={historyByProduct} />)}</div>{comparable.length > 0 && <div className="w-table"><table><caption>Сравнение характеристик</caption><thead><tr><th>Характеристика</th>{products.map((p, i) => <th key={i}>{p.name}</th>)}</tr></thead><tbody>{comparable.map((c, i) => <tr key={i}><th>{c.name}{c.unit ? `, ${c.unit}` : ''}</th>{products.map((p, j) => <td key={j}>{String(p.characteristics?.find(x => x.name === c.name && x.unit === c.unit && x.value_type === c.value_type)?.value ?? '—')}</td>)}</tr>)}</tbody></table></div>}</>;
 }
 function Snapshot({ snapshot, title }: { snapshot: Order['snapshot']; title: string }) { return <div><h4>{title} — {snapshot.version_id}</h4><ul>{snapshot.lines.map((l, i) => <li key={i}>{l.name} × {l.quantity} — {money(l.line_total)}</li>)}</ul><p>Получение: {snapshot.fulfillment.method}; итого: {money(snapshot.total)}</p></div>; }
+function isCurrentVersion(order: Order): boolean {
+  return typeof order.current_version_id === 'string' && order.current_version_id.length > 0 && order.snapshot?.version_id === order.current_version_id;
+}
 export function isPaymentActionAllowed(order: Order, checkoutAvailable: boolean | undefined): boolean {
-  return checkoutAvailable === true && order.status === 'awaiting_payment' && order.consent === 'confirmed' && !order.attempt && order.snapshot.version_id === order.current_version_id;
+  return checkoutAvailable === true && order.status === 'awaiting_payment' && order.consent === 'confirmed' && !order.attempt && isCurrentVersion(order);
 }
 export function OrderCard({ order, busy, checkoutAvailable, checkoutReason, onConsent, onPayment }: { order: Order; busy: boolean; checkoutAvailable?: boolean; checkoutReason?: string; onConsent: (o: Order, d: 'confirm' | 'decline') => void; onPayment: (o: Order) => void }) {
   const ack = order.business_ack;
   const success = order.status === 'paid_confirmed' && ack?.fulfillment_outcome === 'fulfilled' && ack.reservation_status === 'committed';
   const review = order.status === 'requires_review' && ack?.fulfillment_outcome === 'cannot_fulfill' && (ack.reservation_status === 'released' || ack.reservation_status === 'expired') && !!ack.reason;
   const unknown = order.attempt?.status === 'unknown';
-  const currentVersion = order.snapshot.version_id === order.current_version_id;
+  const currentVersion = isCurrentVersion(order);
   const paymentAllowed = isPaymentActionAllowed(order, checkoutAvailable);
-  const link = order.consent === 'confirmed' && order.attempt?.version_id === order.current_version_id && ['created', 'pending'].includes(order.attempt.status) ? safeUrl(order.attempt.payment_url, true) : undefined;
-  function requestPayment() { if (paymentAllowed) onPayment(order); }
+  const link = currentVersion && order.status === 'awaiting_payment' && order.consent === 'confirmed' && order.attempt && order.attempt.version_id === order.current_version_id && ['created', 'pending'].includes(order.attempt.status) ? safeUrl(order.attempt.payment_url, true) : undefined;
+  function requestPayment() { if (!busy && paymentAllowed) onPayment(order); }
   return <article className="w-order"><Snapshot snapshot={order.snapshot} title="Текущая версия" />{order.paid_snapshot && <Snapshot snapshot={order.paid_snapshot} title="Оплаченная версия" />}
     {unknown ? <p>◌ Проверяем результат операции. Статус обновится после подтверждения</p> : success ? <p>✓ Заказ оформлен</p> : review ? <p>⚠ Требуется проверка (requires_review). Оплата: {order.attempt?.status ?? 'статус недоступен'}; доставка уведомления: {order.delivery_status ?? 'статус недоступен'}. Требуется сотрудник: {ack?.reason}</p> : order.status === 'paid_pending_business' || order.status === 'paid_confirmed' || order.status === 'requires_review' ? <p>◷ Оплата получена, оформление заказа завершается</p> : order.status === 'canceled' ? <p>✕ Заказ отменён</p> : order.status === 'awaiting_payment' && order.attempt ? <p>◷ Ожидаем оплату</p> : null}
-    {order.status === 'awaiting_confirmation' && order.consent === 'none' && order.snapshot.version_id === order.current_version_id && <div className="w-actions"><button disabled={busy} onClick={() => onConsent(order, 'confirm')}>Подтвердить</button><button disabled={busy} onClick={() => onConsent(order, 'decline')}>Не подтверждать</button></div>}
+    {order.status === 'awaiting_confirmation' && order.consent === 'none' && currentVersion && <div className="w-actions"><button disabled={busy} onClick={() => onConsent(order, 'confirm')}>Подтвердить</button><button disabled={busy} onClick={() => onConsent(order, 'decline')}>Не подтверждать</button></div>}
     {order.status === 'awaiting_payment' && order.consent === 'confirmed' && !order.attempt && currentVersion && checkoutAvailable !== true && <p className="w-notice">Оформление недоступно: {checkoutReason || 'причина не указана сервером'}</p>}
     {order.status === 'awaiting_payment' && order.consent === 'confirmed' && !order.attempt && !currentVersion && <p className="w-notice">Версия изменилась. Обновите текущую карту и подтвердите согласие заново.</p>}
     {paymentAllowed && <button disabled={busy} onClick={requestPayment}>Получить ссылку для оплаты</button>}

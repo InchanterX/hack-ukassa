@@ -24,6 +24,7 @@ describe('widget display contracts', () => {
   expect(html).toContain('href="https://shop.example/products/p?variant=1&amp;size=2"');
   expect(html).toContain('src="https://cdn.shop.example/images/p.png"');
   expect(html).toContain('rel="noopener noreferrer"');
+  expect(html).toMatch(/referrerpolicy="no-referrer"/i);
   expect(html).toContain('12 300 коп. RUB');
   expect(html).toContain('Скидка: 500 коп. RUB');
   expect(html).toContain('Описание товара');
@@ -71,6 +72,24 @@ describe('widget display contracts', () => {
   expect(renderOrder({ ...payable, current_version_id: 'C' }, true)).toContain('Версия изменилась. Обновите текущую карту и подтвердите согласие заново.');
   expect(renderOrder({ ...payable, current_version_id: 'C' }, true)).not.toContain('Получить ссылку для оплаты');
   expect(renderOrder(payable, true)).toContain('Получить ссылку для оплаты');
+ });
+ it('only displays a saved provider link for a current card with confirmed server consent', () => {
+  const payable: Order = { ...order, status: 'awaiting_payment', consent: 'confirmed', attempt: {
+   id: 'attempt-B', order_id: 'o', logical_order_id: 'o', version_id: 'B', order_version_id: 'B',
+   status: 'pending', amount: snapshot.total, payment_url: 'https://yookassa.ru/checkout'
+  } };
+  expect(renderOrder(payable, true)).toContain('href="https://yookassa.ru/checkout"');
+  expect(renderOrder(payable, true)).not.toContain('Получить ссылку для оплаты');
+  for (const blocked of [
+   { ...payable, snapshot: { ...snapshot, version_id: 'A' } },
+   { ...payable, consent: 'none' as const },
+   { ...payable, attempt: { ...payable.attempt!, version_id: 'A' } },
+   { ...payable, attempt: { ...payable.attempt!, status: 'unknown' as const } },
+   { ...payable, attempt: { ...payable.attempt!, payment_url: 'https://evil.example/checkout' } }
+  ]) {
+   expect(renderOrder(blocked, true)).not.toContain('Оплатить в ЮKassa');
+   expect(renderOrder(blocked, true)).not.toContain('Получить ссылку для оплаты');
+  }
  });
 });
 
