@@ -36,7 +36,7 @@ build context, Dockerfile, local source-revision reference и `pending build`
 implementation/local checks → integration e2e → pipeline final build/push/OCI
 digests and rendered derivatives → deploy → mandatory public/Live acceptance.
 S4/S5 completion requires no publication/rollout/public HTTPS; real Q1 evidence
-remains mandatory before checkout. Operator supplies access/cluster/Secret/TLS,
+remains mandatory before enabling real checkout. Operator supplies access/cluster/Secret/TLS,
 not manual OCI publication. Renderer accepts the eventual build release ref.
 
 ## Ports, probes, storage and resources

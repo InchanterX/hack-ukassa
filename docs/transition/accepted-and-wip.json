@@ -1,0 +1,218 @@
+{
+  "parent_run": "47fc4ab9-eaef-43f9-92cc-55ce8f7f7255",
+  "capture_finished_at": "2026-12-05T20:26:03.415924+00:00",
+  "capture_freshness_digest": "99ff1f0b7f2912c3fe342259ad4abf6c85f6e015a6896466d15f47380d55c828",
+  "parent_run_state": "waiting_human",
+  "original_repository_input_sha": "c7e53a391fa51039e9e1e2e992f1829ae4e8ad52",
+  "accepted_baseline_sha": "d3bd6f5f364d36d8fa7d4c4e4cba0d85fddf9dc0",
+  "accepted": {
+    "T01": {
+      "task_id": "984b16c5-9fe1-5771-829e-fd0e692a8c67",
+      "merge_sha": "95a20c590875e5b74934262669441c0d74f20a9c",
+      "check_id": "chk-984b16c5-9fe1-5771-829e-fd0e692a8c67-a3-prereview-bc1245",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T02": {
+      "task_id": "3708d0a5-157b-581a-8bf3-1234a2dc14bb",
+      "merge_sha": "6ace96ca539c95209d8a367b80f24f25ffb37798",
+      "check_id": "chk-3708d0a5-157b-581a-8bf3-1234a2dc14bb-a2-prereview-408651",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T03": {
+      "task_id": "48043244-ec92-5674-a9cf-0c0977a76ab5",
+      "merge_sha": "d61c589b89bbebf5fd227559e17c974475f34105",
+      "check_id": "chk-48043244-ec92-5674-a9cf-0c0977a76ab5-a5-premerge-fce816",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T03-q20": {
+      "task_id": "732af3ec-4398-58cb-9ef0-8025e68e6f00",
+      "merge_sha": "065ba2b62efd9d67c5e410b33b84cdc822272da2",
+      "check_id": "chk-732af3ec-4398-58cb-9ef0-8025e68e6f00-a3-premerge-7325b1",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T04": {
+      "task_id": "746c6e6c-a62e-59c3-8487-d9c0a35ae8e3",
+      "merge_sha": "c204896ec0d2ac79821bfad7770548647f6ba60a",
+      "check_id": "chk-746c6e6c-a62e-59c3-8487-d9c0a35ae8e3-a4-premerge-675856",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T05": {
+      "task_id": "bfad7558-4df6-5ba5-9491-68371728233a",
+      "merge_sha": "b0e48007b69ad43064e0a772d6d0b357101b8648",
+      "check_id": "chk-bfad7558-4df6-5ba5-9491-68371728233a-a1-prereview-4e7076",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T06": {
+      "task_id": "0681eaa5-5333-5535-a541-c656e23882e3",
+      "merge_sha": "fc71abba244fed791f7ba54c88f6d34f572f2a22",
+      "check_id": "chk-0681eaa5-5333-5535-a541-c656e23882e3-a4-premerge-c31a87",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T07": {
+      "task_id": "f065fa4c-6eb8-54e9-81cf-69dfdb3bb3e2",
+      "merge_sha": "f839069291e8b557fe77ed6fde78c38af5e6400c",
+      "check_id": "chk-f065fa4c-6eb8-54e9-81cf-69dfdb3bb3e2-a1-prereview-efd839",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T08": {
+      "task_id": "767e3fdb-b97e-5986-84f6-87c945388072",
+      "merge_sha": "dc8fe2b69ce06fef80be2decebef596e6ca7a3da",
+      "check_id": "chk-767e3fdb-b97e-5986-84f6-87c945388072-a4-premerge-86efc2",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T09": {
+      "task_id": "9580b11d-c30a-59b1-90f9-b5b057f7fced",
+      "merge_sha": "ef2417afc81f977a084a3f903d4096d7cd51bc57",
+      "check_id": "chk-9580b11d-c30a-59b1-90f9-b5b057f7fced-a3-prereview-bb93ac",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T10": {
+      "task_id": "010434ff-34e0-52ce-9d76-c103c32d1f9d",
+      "merge_sha": "7a2036e42fbae6e1968db3136bf9e47385f7dbc9",
+      "check_id": "chk-010434ff-34e0-52ce-9d76-c103c32d1f9d-a2-premerge-112cf6",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T11": {
+      "task_id": "d7862cc3-750a-5ea4-ae87-633caa51003d",
+      "merge_sha": "4e2268e0b9bdb79f8b459765473e5a7b4671fe8e",
+      "check_id": "chk-d7862cc3-750a-5ea4-ae87-633caa51003d-a2-prereview-16b20d",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T12": {
+      "task_id": "1aa0e5cb-8ffb-563e-a6e5-913875add341",
+      "merge_sha": "bf2c0e846c2facb577004cf796d5bc32e21982f3",
+      "check_id": "chk-1aa0e5cb-8ffb-563e-a6e5-913875add341-a5-prereview-17fc76",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T13": {
+      "task_id": "d7d717b5-a27e-5da4-8fad-2e7d457d1105",
+      "merge_sha": "bf7f3153ba66720b1e8690f4058e8db5368a0c6b",
+      "check_id": "chk-d7d717b5-a27e-5da4-8fad-2e7d457d1105-a13-prereview-826c91",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T14": {
+      "task_id": "85ecb4a9-d3c0-57e9-a18d-00218bcb29c9",
+      "merge_sha": "d3bd6f5f364d36d8fa7d4c4e4cba0d85fddf9dc0",
+      "check_id": "chk-85ecb4a9-d3c0-57e9-a18d-00218bcb29c9-a6-premerge-f72dd2",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T15": {
+      "task_id": "d3dba676-d0e8-5865-8e06-02e5ec52d470",
+      "merge_sha": "4c5678f8368dfd0a86a44df07b01eefb064e863c",
+      "check_id": "chk-d3dba676-d0e8-5865-8e06-02e5ec52d470-a6-prereview-a8c86d",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T19": {
+      "task_id": "1ff36740-c52e-5df3-84e5-ff492791be6b",
+      "merge_sha": "6859cbba5eab86198dcc40e6adc6bea983ce6101",
+      "check_id": "chk-1ff36740-c52e-5df3-84e5-ff492791be6b-a3-prereview-dfa98a",
+      "passed": true,
+      "contained_in_baseline": true
+    },
+    "T20": {
+      "task_id": "8638c40e-2458-5ef1-97b4-ef25703b4e1b",
+      "merge_sha": "b44ec61a306a51b6cec8feafd48c14a71e739962",
+      "check_id": "chk-8638c40e-2458-5ef1-97b4-ef25703b4e1b-a6-premerge-2aa6ee",
+      "passed": true,
+      "contained_in_baseline": true
+    }
+  },
+  "remaining": {
+    "T16": [],
+    "T17": [
+      "T16"
+    ],
+    "T18": [
+      "T17"
+    ],
+    "T21": [
+      "T18"
+    ],
+    "T22": [],
+    "T23": [
+      "T22",
+      "T21"
+    ],
+    "T24": [
+      "T22"
+    ]
+  },
+  "wip": {
+    "T16": {
+      "task_id": "8dde52c3-1155-5501-a3c6-1abbd759e83f",
+      "api_recorded_sha": "e86ea1cf10c0e4cd0126a2212cac8e432f15ad32",
+      "published_source_sha": "e86ea1cf10c0e4cd0126a2212cac8e432f15ad32",
+      "api_state": "needs_human",
+      "accepted": false,
+      "checks": {
+        "check_id": "chk-8dde52c3-1155-5501-a3c6-1abbd759e83f-a5-prereview-e34daa",
+        "current": true,
+        "finished_at": "2026-12-05T05:07:03.004384Z",
+        "head_sha": "e86ea1cf10c0e4cd0126a2212cac8e432f15ad32",
+        "passed": true,
+        "runs": [
+          {
+            "exit_code": 0,
+            "name": "validate",
+            "status": "passed"
+          },
+          {
+            "exit_code": 0,
+            "name": "component",
+            "status": "passed"
+          }
+        ],
+        "started_at": "2026-12-05T04:51:12.425360Z"
+      },
+      "unpublished_work": "not_verified"
+    },
+    "T22": {
+      "task_id": "43798997-2a91-5e9b-a8bc-1ac266ef5392",
+      "api_recorded_sha": "ee945811942d5f0bd19590a4418b92087bdf1707",
+      "published_source_sha": "be68d57913ff00f05d7d51476d93f4e8db62fd37",
+      "api_state": "needs_human",
+      "accepted": false,
+      "checks": {
+        "check_id": "chk-43798997-2a91-5e9b-a8bc-1ac266ef5392-a2-prereview-c009d5",
+        "current": false,
+        "finished_at": "2026-12-05T07:53:17.129079Z",
+        "head_sha": "aa392d2aa70f972634a177ce10e1bafbdf0247d3",
+        "passed": true,
+        "runs": [
+          {
+            "exit_code": 0,
+            "name": "validate",
+            "status": "passed"
+          },
+          {
+            "exit_code": 0,
+            "name": "component",
+            "status": "passed"
+          }
+        ],
+        "started_at": "2026-12-05T07:43:10.134456Z"
+      },
+      "unpublished_work": "not_verified"
+    }
+  },
+  "unpublished_worker_state": "not_verified; audit retained T22 attempts 4-7 before stopping or publication",
+  "real_checkout": "fail-closed",
+  "live_acceptance": "not_verified",
+  "code_import_is_acceptance": false
+}

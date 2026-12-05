@@ -4,7 +4,7 @@
 
 Внешняя tools schema, transport, metadata/idempotency headers, webhook signature,
 status/refund tools и payment expiry **неизвестны**. Контракт прямого API ЮKassa
-не переносится в MCP по аналогии. До реализации checkout T03 обязан:
+не переносится в MCP по аналогии. До включения реального checkout отдельная работа T25 обязана:
 
 1. Получить tools/list настоящего MCP и сделать tools/call create_payment
    тестового магазина с разрешённым профилем. Сохранить обезличенные schema,
@@ -22,11 +22,11 @@ status/refund tools и payment expiry **неизвестны**. Контракт
    отсутствующие гарантии, без credentials/cookies/полных диалогов.
 
 Если доступа/гарантий нет: blocker с необходимым изменением MCP и наблюдаемым
-основанием; T03 не принимается как успешная prerequisite, T16/T17/T18
-и зависящие T21/T23 остаются заблокированы. T24 готовит отчёт/поздние сценарии
-независимо, сохраняя блокирующий R04 и открытые финансовые AC. Независимые
-задачи продолжаются. Нет прямого API/mock
-fallback, нового approval gate или разрешения сменить путь из-за молчания.
+основанием; реальный checkout и платёжная приёмка остаются заблокированы.
+Offline T16/T17/T18 и зависящие T21/T23 продолжаются с детерминированным
+тестовым адаптером. T24 готовит поздние сценарии независимо, сохраняя
+блокирующий R04. Нет прямого API/mock fallback в runtime, нового approval
+gate или разрешения сменить путь из-за молчания.
 Fixture MCP реализует только явно синтетический внутренний профиль и никогда
 не подаётся как фактическое внешнее доказательство.
 
@@ -48,7 +48,7 @@ T03 создаёт probe/ingestion-интерфейс и описание обя
    secret injection. Доступность runner/пути фиксируется, значения не попадают
    в Git, shell arguments или отчёт. Runner запускает probe и выдаёт тот же bundle.
 
-T03 проверяет происхождение/полноту и mapping каждого обязательного свойства.
+T25 проверяет происхождение/полноту и mapping каждого обязательного свойства.
 Маскирование сохраняет устойчивые связи local attempt/key/provider IDs, точные
 суммы/валюты/статусы и наблюдение recovery без второго эффекта. Полных платёжных
 ссылок с чувствительными параметрами, credentials/cookies/диалогов в evidence нет.
@@ -56,7 +56,7 @@ T03 проверяет происхождение/полноту и mapping ка
 Нельзя предполагать доступ Musician к Kubernetes Secret приложения.
 
 Нет bundle/runner/access — указать конкретный отсутствующий доступ/артефакт,
-R04 остаётся blocker, checkout не начинается. Недостаточные гарантии — указать
+R04 остаётся blocker, реальный checkout отключён. Недостаточные гарантии — указать
 необходимое изменение MCP и наблюдаемое основание. Истечение времени не
 закрывает prerequisite. Sessions/integration/orders/UI/outbox/fixtures/упаковка
 и подготовка T24 продолжаются, direct API/mock не заменяют реальный MCP.
@@ -107,7 +107,8 @@ Concurrent DB tests проверяют refund sum cap, duplicate IDs, success/ou
 Проверяется A send/lost reply → edit/confirm B → begin B denied → late success A:
 current=B, paid=A, event/reserve A, один provider effect. Отдельно reprepare
 резерва A отклоняется до HTTP; гонки tabs/replicas/restart не обходят guard.
-T16/T17/T18 code completion follows closed Q1 and verified-mapping offline
-PG/protocol checks. Consent-gated actual R24 payment and external refunds remain
+T16/T17/T18 offline readiness uses real PostgreSQL and deterministic adapter
+protocol checks with the same guards. Production mapping requires verified Q1
+evidence in T25. Consent-gated actual R24 payment and external refunds remain
 mandatory later observations via operator runner/evidence. Early probe/fixtures
 never replace them; absent later access leaves not_verified (SPEC Delivery boundaries).

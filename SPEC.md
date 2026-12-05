@@ -218,11 +218,11 @@ DB hook. Probe thresholds/resources/Secret keys are normative in deployment.md.
 | Оператор | Доступы, registry access, cluster/storage/bootstrap/DNS/TLS/реальные Secret; ручная OCI публикация не требуется. |
 
 S4/S5 code completion не требует published image, rollout или public HTTPS.
-Исключение Q1/R04: достаточный **реальный** operator probe bundle/runner обязателен
-до checkout T16. T03 блокирует T16/T17/T18/T21/T23; independent sessions/store/
-orders/UI/outbox/fixtures/T22 и подготовка отчёта T24 продолжаются.
-Production adapters и offline checks T07/T09/T13/T16/T18 отделены от обязательных
-поздних Live наблюдений; это не отменяет раннюю T03 и не делает stubs Live.
+По решению оператора T16/T17/T18 и зависящие T21/T23 могут завершать offline-код
+и проверки с детерминированным тестовым адаптером. Q1/R04 требует достаточный
+реальный operator probe и проверенный production mapping до включения реального
+checkout. Эта работа вынесена в отдельный план T25. Поздняя Live-приёмка и
+подготовка T24 остаются раздельными.
 
 T1 covers critical/complex security/money/concurrency work; T2 normal
 implementation; no T3 slice is needed. Only selected architecture-patterns@2/
@@ -261,7 +261,7 @@ coverage.yaml связывает R01–R36 с task ACs, не runtime pass. T24 �
 conditional UI/modes/stdout/Loki. Каждое наблюдение содержит command, owner/stage,
 environment, source/local ref, plan tuple, redacted artifacts и pass/fail/blocked/
 not_verified. Build позже добавляет registry digest. Prepared scenario/local fixture/
-отсутствие runtime результата не закрывают Live AC; R04 ранний обязательный blocker.
+отсутствие runtime результата не закрывают Live AC; R04 блокирует включение реального checkout.
 
 ### Authoring validation
 
@@ -273,9 +273,9 @@ unchanged. No application/build/e2e/Live/rollout result is claimed here.
 
 Q1/R04 требует реальных tools/list и тестового tools/call create_payment с
 correlation/idempotency/retries/lost-response recovery/status/refunds/callback
-verification/payment expiry evidence до checkout. Достаточный operator bundle
+verification/payment expiry evidence до включения реального checkout. Достаточный operator bundle
 или authorized runner с test profile/network/scoped secret injection пока
-не представлен: T03 blocked, конкретный недостающий артефакт задан payment-mcp.md.
+не представлен: verified production mapping остаётся незавершённым в T25.
 При недостаточном контракте фиксируется необходимое изменение MCP; direct API/
 mock/молчание путь не заменяют. Независимые работы продолжаются.
 
@@ -296,7 +296,7 @@ cluster bootstrap/реальные Secret. Optional store data не исключ
 | 1. Logical-order guard | Исправлены SPEC/state/payment/browser/store/T04/T12/T16/T17/T19/T21: index по logical order, current/paid IDs, lock order/intents/fencing, A lost reply→B→late A и no-HTTP reserve-A reprepare. |
 | 2. Delivery/fulfillment | Исправлены state/store/mapping/worker/fixture ACs: typed BusinessAck, отдельный RefundAck; fulfilled+committed, terminal refusal, outage и malformed ack различаются по DB/stock counters. |
 | 3. One-time token | Исправлены browser/store/T05/T10/T21: required readable response token, writeOnly request password, hash-only/no logs; issuance→standard MCP→expiry/revoke. |
-| 4. Delivery order/Q1 | Уже исправленные local completion→build/push/digest→deploy→public acceptance и tiers сохранены; T03 ранний blocker, T22/T24 независимы. |
+| 4. Delivery order/Q1 | Уже исправленные local completion→build/push/digest→deploy→public acceptance и tiers сохранены; T25 блокирует включение реального checkout; offline-код и T22/T24 независимы. |
 | 5. Residual handoff | coverage/SPEC/task ACs согласованы. Повторы review — один дефект; отсутствующий runtime при планировании не новый scope и не pass. |
 | 6. Universal assistant | Product/ui-agent/T12/T13/T19/T21: текущий запрос, два fixtures с разными товарами/количествами/бюджетом/получением; unknown/overbudget denied. |
 

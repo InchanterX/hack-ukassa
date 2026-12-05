@@ -1,6 +1,8 @@
 # Requirement-to-task obligations; runtime evidence is separate (SPEC.md#Verification).
-# R04 precedes checkout; R09 token lifecycle; R12 both requests;
+# R04 precedes enabling real checkout; R09 token lifecycle; R12 both requests;
 # R19–R29 logical-order guard/current B/paid A and typed delivery/fulfillment.
+# T03 covers probe tooling only; T25 in tasks.payment-live.yaml owns verified production
+# mapping/live proof. Neither this map nor accepted tooling closes R04 or Live acceptance.
 coverage:
   R01: [T01, T02, T22, T23, T24]
   R02: [T02, T11, T22, T23]

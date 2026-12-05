@@ -1,0 +1,45 @@
+version: 1
+project_id: ukassa
+defaults:
+  check_env: {kind: host}
+  checks:
+  - {name: validate, cmd: sh scripts/checks/run.sh validate, timeout_s: 900}
+  - {name: component, cmd: sh scripts/checks/run.sh component, timeout_s: 1200}
+tasks:
+- id: T25
+  title: 'S5: verify the real ЮKassa MCP contract and bind the production adapter'
+  context: {modules: [{id: architecture-patterns, version: 2}], skills: [{id: codebase-design, version: 1}]}
+  stage: S5
+  tier: T1
+  depends_on: []
+  owned_files: [server/src/modules/payment-provider/**, scripts/payment-probe/**, docs/contracts/payment-observed.md, docs/evidence/payment/**, server/src/modules/payments/index.ts, server/src/modules/payments/provider.ts, server/src/modules/payments/payments.test.ts]
+  acceptance_criteria:
+  - This is separate unfinished work. Start from the approved offline implementation snapshot; preserve T16 leases, fences
+    and settlement. Discovery and read-only observations are partial evidence; R04 and real checkout stay blocked.
+  - Before enabling real checkout, actual test MCP tools/list and tools/call create_payment evidence passes provenance/completeness checks.
+    SHA-256 manifest records time/source/probe/SDK/transport/profile and correlated schema/input/result/traces; redaction
+    preserves IDs/keys/Money/status without secrets/cookies/sensitive URLs. Direct API/stubs do not qualify.
+  - Observed repeat/lost-response traces prove correlation, idempotency, transport retry boundaries and recovery without a
+    second effect; changed args under one key fail before network. Authenticated status, refund discovery, callback verification
+    and separate payment expiry are verified.
+  - payment-observed.md maps actual tools/fields to capabilities/create/reconcile/refunds/verifyNotification; direct-API metadata/headers/signatures
+    are never assumed. Fake/mismatched notifications yield no verified snapshot.
+  - Adapter validates IDs/Money/currency/correlation/HTTPS payment URL, redacts secrets and permits only proven safe retries.
+    Unknown/incomplete-list checks never infer failed_to_create.
+  - Only after verified production mapping, bind the real provider through the payments registration/profile boundary;
+    retain lease/fencing and begin/dispatch/recovery regressions. Offline snapshots keep that boundary fail-closed.
+  - Missing access, evidence or contract guarantees keep verified production mapping and real checkout blocked.
+    Record the specific missing guarantee or required MCP change. Deterministic fixtures and direct API do not qualify.
+  - Product Live R24 and external refunds remain mandatory in the existing post-deploy acceptance, using real provider
+    evidence plus store delivery/fulfillment evidence. Record not_verified until observed; passing this mapping task or
+    preparing T24 evidence does not establish product Live acceptance.
+  estimate_min: 180
+  context_refs:
+  - SPEC.md#Delivery boundaries
+  - SPEC.md#Financial invariants
+  - SPEC.md#Limits and evidence gaps
+  - SPEC.md#Contracts
+  - contracts/payment-mcp.md
+  - contracts/state.md
+  - requirements.yaml
+  - DECISIONS.md

@@ -24,7 +24,7 @@ rollout в рамках этой правки не выполнялись.
 развёртывает приложение. Install/upgrade, публичная HTTPS-сессия и полная
 Live-приёмка обязательны после предоставления окружения и развёртывания,
 но не являются условием завершения кодовых задач. Исключение по порядку —
-уже принятое Q1: реальный платёжный MCP проверяется **до реализации checkout**.
+уже принятое Q1: реальный платёжный MCP проверяется **до включения реального checkout**.
 Оператор предоставляет доступы и окружение; ручной публикации OCI от него
 не требуется. Conductor владеет scheduling/publication/acceptance.
 
@@ -285,9 +285,9 @@ S1–S3 ниже — предметная последовательность �
 
 | Стадия | Файлы / работа | Завершение реализации и отдельные доказательства |
 | --- | --- | --- |
-| S1 — контракты и риск оплаты | `contracts/`, `docs/contracts/payment-observed.md`, `scripts/payment-probe/**`, `docs/evidence/payment/**`; аудит эксперимента, SDK/lockfile и fixture-контрактов A/B. | T03 получает фактические tools/list и тестовый tools/call create_payment через механизм ниже. Достаточные гарантии обязательны до checkout. Недостаток доступа/доказательств/контракта блокирует эту prerequisite, сохраняет MCP-путь и не останавливает независимые задачи. |
+| S1 — контракты и риск оплаты | `contracts/`, `docs/contracts/payment-observed.md`, `scripts/payment-probe/**`, `docs/evidence/payment/**`; аудит эксперимента, SDK/lockfile и fixture-контрактов A/B. | T25 получает фактические tools/list и тестовый tools/call create_payment через механизм ниже. Достаточные гарантии обязательны до включения реального checkout. Недостаток доступа/доказательств/контракта блокирует эту prerequisite, сохраняет MCP-путь и не останавливает независимые задачи. |
 | S2 — основа и магазин | `package.json`, `package-lock.json`, `server/src/**`, `server/db/migrations/**`, `web/src/operator/**`; сессии, origin/ownership, лимиты, генератор/валидатор, активация/HTTP executor и `/mcp`. | Локальные проверки на PostgreSQL 17 и HTTP/MCP fixtures: пять tools, один prepare A, два POST B с исходным ключом и estimate chaining, отказы/activation/reject/drift. T07/T09 реализуют настоящий настраиваемый Live-адаптер и сценарии его проверки; Live-генерация/диалог A/B принимаются отдельно при доступе, не блокируют завершение адаптера и offline checks. |
-| S3 — покупка и восстановление | `web/src/widget/**`, agent/orders/payment-provider/payments/refunds/outbox/reconciliation, финансовые миграции. | UI/orders не зависят от платёжного блокера. Реализация checkout начинается только после достаточного R04/T03 evidence и S2 policy. Конкурентность/сбои/состояния проверяются локально на настоящем PostgreSQL; интегрированный фактический MCP create после согласия, внешние возвраты и Live-доставка подтверждаются позднее отдельно. |
+| S3 — покупка и восстановление | `web/src/widget/**`, agent/orders/payment-provider/payments/refunds/outbox/reconciliation, финансовые миграции. | UI/orders не зависят от платёжного блокера. Offline-реализация T16 разрешена с детерминированным адаптером и реальным PostgreSQL при сохранении S2 policy и финансовых guards. Реальный checkout включается только после verified mapping T25/R04. Конкурентность/сбои/состояния проверяются локально на настоящем PostgreSQL; интегрированный фактический MCP create после согласия, внешние возвраты и Live-доставка подтверждаются позднее отдельно. |
 | S4 — упаковка | T01/T02: все артефакты следующей таблицы, documented values/schema, lockfiles, upstream refs, HTTPS Compose и runner interface. | Созданы код и конфигурация каждого Dockerfile/image/manifest, ports/probes/resources/secret refs/storage. Незавершённые capabilities явно unavailable. Интерфейс для отдельного integration-блока подготовлен без создания `tests/e2e`. |
 | S5 — реализация и локальная проверка поставки | T22 завершает независимую упаковку, T23 повторяет локальный build/run/check после feature-модулей, T24 готовит сценарии и `docs/evidence/release.md`; `docs/operations.md`. | Чистые локальные сборки/запуски обоих Dockerfile, миграции, lint/template/schema/kustomize/drift/inventory и recovery checks. T24 завершён при готовых сценариях, матрице R01–R36 и отчёте доступных локальных доказательств с явными оставшимися Live-пунктами. Published image, Helm rollout и публичный HTTPS pass здесь не требуются. |
 
@@ -300,7 +300,7 @@ install/upgrade, A/B с одним chart/digest, публичный HTTPS, PVC �
 Узкие component/SQL/protocol checks принадлежат реализации; подменная БД
 не доказывает блокировки PostgreSQL.
 
-### Q1: операторский evidence/access до checkout
+### Q1: операторский evidence/access до включения реального checkout
 
 T03 подготавливает probe и описание требуемого evidence без доступа к ключам.
 Оператор предоставляет один из двух явных способов исполнения:
@@ -322,7 +322,7 @@ T03 подготавливает probe и описание требуемого 
    обезличенный bundle. Доступ к Kubernetes Secret приложения у Musician
    не предполагается и не является механизмом передачи доступа.
 
-В обоих вариантах T03 проверяет происхождение/полноту evidence и сопоставляет
+В обоих вариантах T25 проверяет происхождение/полноту evidence и сопоставляет
 реальные tools/поля с `contracts/payment-mcp.md`: корреляция, идемпотентность
 повтора и отличающихся аргументов, retries SDK/transport/proxy, восстановление
 после потерянного ответа без второго эффекта, authenticated status, refund
@@ -331,9 +331,11 @@ Bundle должен содержать наблюдения каждого об�
 описание или скриншот успешного платежа. Подпись/metadata прямого API не
 предполагаются. Если гарантий недостаточно, описывается необходимое изменение
 MCP; если доступа/evidence нет, указывается отсутствующий артефакт/доступ.
-Оба случая — блокирующая prerequisite R04/T03, а не разрешение на mock/direct API.
-Checkout T16 и зависящие финансовые реализации не начинаются до её закрытия;
-sessions, integration, orders, UI, fixtures и упаковка продолжаются. Это
+Оба случая блокируют включение реального checkout в T25, а не разрешают mock/direct API.
+T16/T17/T18 и зависимые задачи могут завершать offline-код и проверки на реальном
+PostgreSQL с детерминированным адаптером. Согласие, Money, барьеры, lease/fencing,
+recovery и атомарный settlement сохраняются; Live-приёмка остаётся not_verified.
+Sessions, integration, orders, UI, fixtures и упаковка продолжаются. Это
 исполнение принятого Q1, без нового человеческого approval gate.
 
 Для T07/T09 и поздних Live-сценариев используется аналогичный операторский
@@ -493,13 +495,13 @@ registry digest добавляется из build output позднее, не в
 actual payment MCP и public Helm release. Локальный pass не закрывает Live AC.
 После integration/build/deploy отчёт дополняется фактическими доказательствами;
 до этого отсутствие live окружения — `not_verified`, а отсутствие достаточного
-раннего Q1 evidence — `blocked` для checkout. Подготовленный отчёт может быть
+раннего Q1 evidence — `blocked` для включения реального checkout. Подготовленный отчёт может быть
 завершён как кодовая задача, сохраняя открытые обязательства выпуска.
 
 | Требования | Реализация / доступные локальные доказательства | Отдельная обязательная поздняя проверка |
 | --- | --- | --- |
 | R01–R03 | S4/S5 chart/images A/B, unsupported mode errors, Compose/TLS/runner interface. | Integration подтверждает настоящий e2e exit code; build фиксирует registry digest, deploy развёртывает один chart/digest A/B; release acceptance проверяет публичный origin. |
-| R04 | S1/T03 проверяет операторское реальное MCP list/call evidence до checkout; при недостаточности явный payment blocker. | Продуктовый платёж после согласия отдельно доказывает R24, ранний probe не заменяет его. |
+| R04 | T25 проверяет операторское реальное MCP list/call evidence до включения реального checkout; при недостаточности явный payment blocker. | Продуктовый платёж после согласия отдельно доказывает R24, ранний probe не заменяет его. |
 | R05–R08 | S2 отдельный login, отказ гостю, validator/allowlist/activation hash+digest/reject/drift на fixtures. | Live candidates A/B через настроенную модель, отчёт и явная активация интегратором. |
 | R09–R10 | S2 credential token/expiry/scope → стандартный HTTP MCP initialize/list/call → expiry/revoke; response token не writeOnly, password writeOnly, hash-only/no logs. HTTP traces A/B, каждый POST key, repeat/conflict prepare/cancel/event. | Те же стандартные MCP вызовы после Live-генерации/активации A/B одним release. |
 | R11–R13 | S2/S3 adapter/лимиты/fail-closed limiter, исходный fixture пицца/два кваса/pickup/≤120000 копеек RUB и второй супы/морсы/delivery/≤180000; отказ неизвестному составу/превышению текущего бюджета, точные деньги/ID. | Live совместимость генерации и диалога, универсальный выбор по обоим запросам. |
@@ -522,9 +524,9 @@ stdout проверяется; отдельный Loki не ставится. Re
 
 ## Риски и границы
 
-- Нет проверенного раннего operator evidence/access для MCP. T03 требует
+- Нет проверенного раннего operator evidence/access для MCP. T25 требует
   реальных list/call и correlation/idempotency/recovery/status/refunds/
-  authenticity/expiry. Без достаточного evidence блокируется checkout,
+  authenticity/expiry. Без достаточного evidence блокируется включение реального checkout,
   описывается отсутствующий доступ/артефакт либо изменение MCP; независимая
   реализация продолжается. Direct API/mock не заменяют Q1.
 - DeepSeek endpoint может не поддержать structured output/tool calling или
@@ -539,7 +541,7 @@ stdout проверяется; отдельный Loki не ставится. Re
 - Concurrency/lost responses/crash требуют PostgreSQL constraints, стабильных
   ключей и lease. Version-only индекс допускает второй платёж через B;
   обязательны logical-order guard/constraint, отдельный paid_version и fencing
-  mutating intents. Transport retries проверяются отдельно до checkout.
+  mutating intents. Transport retries проверяются отдельно до включения реального checkout.
 - Ack доставки без typed outcome не доказывает исполнение. Неоднозначный
   mapping приостанавливает зависимое действие; timeout не становится отказом,
   terminal cannot_fulfill не стирает платёж и не повторяется бесконечно.
@@ -558,12 +560,12 @@ stdout проверяется; отдельный Loki не ставится. Re
 
 ## Открытые внешние проверки
 
-**R04/T03:** до реализации зависимого checkout требуется фактический
+**R04/T25:** до включения реального checkout требуется фактический
 `tools/list` и тестовый `tools/call create_payment` через MCP ЮKassa,
 подтверждающие гарантии из `contracts/payment-mcp.md`. Достаточный redacted
 bundle либо результаты авторизованного runner с тестовым профилем, сетью и
 scoped secret injection пока не представлены. При недостаточных гарантиях
-T03 фиксирует нужное изменение MCP. Независимые задачи, включая T22 и T24,
+T25 фиксирует нужное изменение MCP; offline T16 с PostgreSQL и детерминированным адаптером разрешена. Независимые задачи, включая T22 и T24,
 могут продолжаться.
 
 Полный аудит эксперимента остаётся S1/T06. Live-модель и активация A/B,
