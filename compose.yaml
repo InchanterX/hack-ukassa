@@ -147,6 +147,3 @@ volumes:
   public_ca:
   e2e_node_modules:
 
-networks:
-  default:
-    name: ukassa-check

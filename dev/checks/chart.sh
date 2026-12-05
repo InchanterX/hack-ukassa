@@ -3,8 +3,12 @@ set -eu
 chart=/workspace/charts/ukassa
 helm lint --strict "$chart"
 helm template ukassa "$chart" > /tmp/base.yaml
+helm template ukassa "$chart" > /tmp/base-repeat.yaml
+cmp /tmp/base.yaml /tmp/base-repeat.yaml
 cmp /tmp/base.yaml /workspace/deploy/base/resources.yaml
 helm template ukassa "$chart" --namespace ukassa-demo -f "$chart/demo-values.yaml" > /tmp/demo.yaml
+helm template ukassa "$chart" --namespace ukassa-demo -f "$chart/demo-values.yaml" > /tmp/demo-repeat.yaml
+cmp /tmp/demo.yaml /tmp/demo-repeat.yaml
 cmp /tmp/demo.yaml /workspace/deploy/overlays/demo/resources.yaml
 for setting in store.mode=manual widget.embedding.mode=iframe payment.profile=live; do
   if helm template ukassa "$chart" --set "$setting" >/tmp/invalid.yaml 2>/tmp/invalid.log; then

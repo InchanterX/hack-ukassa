@@ -30,7 +30,7 @@ DB/Redis combinations, configuration overrides and generated drift checks.
 `packaging` dispatch is reserved for T22 and fails explicitly until its
 independent packaging suite is supplied.
 
-Compose project/network `ukassa-check` owns disposable volumes. PostgreSQL 17,
+Compose project `ukassa-check` owns its disposable network and volumes. Compose project names isolate concurrent stacks; do not reuse a production project name. PostgreSQL 17,
 Redis 7.4 and fixture roles have no published ports. The check DB uses trust auth
 and Redis has no password; these isolated synthetic settings never apply to the
 chart. CPU/memory constraints cover every service. App starts after successful
