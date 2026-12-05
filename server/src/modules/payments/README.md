@@ -1,0 +1,136 @@
+# Payments — offline implementation, live creation disabled
+
+The attempt-4 operator decision explicitly permits T16 implementation and offline
+verification before verified T03 evidence. It supersedes the older instruction
+that blocked all implementation. The frozen first acceptance criterion and
+`contracts/payment-mcp.md` still require evidence before implementation, and the
+production-mapping criterion requires an actual verified MCP binding. Those
+criteria conflict with the revised operator scope; this module does **not** claim
+full production acceptance or completion of Live R24.
+
+## Implemented
+
+- `index.ts` is discovered by the existing module loader after orders. It adds
+  owner-authenticated POST `/api/orders/:order_id/payment` and GET
+  `/api/payments/:attempt_id`, and a separate bounded raw notification endpoint.
+  Existing orders consent remains a separate action; begin accepts only version
+  and operation key. Origin, session, ownership and limiter hooks remain active.
+- `service.ts` uses orders' current product/composition/get_order revalidation
+  outside SQL, then `repository.ts` reacquires the shared logical-order lock.
+  It rechecks owner/session, current version/revision, consent, fingerprint,
+  exact saved Money, integration/store version, reserve, draft and mutation
+  intents. Attempt, immutable return URL/request fingerprint/key/correlation,
+  and reconciliation job commit before provider I/O.
+- Begin atomically claims its reconciliation job with a 30-second PostgreSQL
+  execution lease and fencing token. Recovery cannot claim that job while the
+  lease is active. Dispatch requires that live claim, rechecks the guarded state
+  and reserve deadline, then atomically commits `unknown`, the one-use send fence
+  and release of the job for read-only recovery. It rechecks lease expiry after
+  the guards; expiry rolls back send authorization. Only the inserting request
+  receives the claim. Another tab/key reuses a same-version barrier/link; a
+  different version conflicts. No create retries are implemented, including
+  after timeout.
+- Provider ID, exact correlation/Money/status, evidence reference and HTTPS URL
+  host are validated before storage. A failed/lost response remains unknown;
+  the original asynchronous response may still settle its original attempt.
+  A new attempt requires authenticated terminal cancellation or a bound terminal
+  create rejection, a new key and complete current-state revalidation.
+- Verified settlement locks logical order then attempt and atomically writes
+  succeeded, original paid version, paid_pending_business and the existing
+  outbox module's original-version event. Current B is preserved; no store call
+  is needed. Duplicate/stale status replies cannot erase success. Mismatches
+  leave finances unchanged and write a protected, payload-free incident.
+- `recovery.ts` runs in every replica, claims retained PostgreSQL payment jobs
+  with leases/fencing and performs read-only recovery, independent of sessions,
+  Redis and the store. After a pre-send owner's lease expires, recovery advances
+  the token and treats the attempt as uncertain. Expired/stale dispatch is denied
+  even before recovery changes `created`; an interrupted stale request cannot
+  release or rewrite its successor's job. Recovery after send authorization
+  cannot revoke the one authorized send. Empty reads never establish absence.
+  Recovery never creates a payment. The shared partial unique
+  barrier survives restart and refund. Unresolved jobs use durable capped
+  exponential backoff with jitter and no retry-count cutoff.
+- Co-located schema installation uses the existing migration advisory lock, as
+  the orders/integration modules do. No unowned migration/manifests changed.
+
+## Offline evidence
+
+Attempt 5 first reproduced the review's begin/recovery race against PostgreSQL:
+recovery changed the paused active attempt from `created` to `unknown`. The
+regression passed after execution leasing was implemented. Additional controlled
+interleavings cover recovery before dispatch, expiry before takeover, reclaimed
+token with a still-created attempt, late begin during a successor's read, and
+recovery after dispatch commit but before create. An injected deadline expiry
+inside dispatch checks atomic rollback. Database deadlines are advanced directly;
+promise gates control interleaving without arbitrary sleeps. Tests assert attempt
+and job state/fences, zero or exactly one create, retained barriers, and eventual
+verified settlement. Production MCP remains disabled throughout.
+
+`payments.test.ts` supplies an explicit deterministic internal provider through
+server construction. Its synthetic callback proof/hosts/rejection semantics are
+**not** assertions about the real MCP. Original checkout tests were added after
+implementation; the attempt-5 race regression preceded its fix, with additional
+expiry/takeover/rollback coverage added afterward.
+PostgreSQL 17 owns all tested transactions, constraints and competing writers;
+only external store/provider seams are substituted.
+
+Attempt-4 focused run: 39/40 passed; the remaining failure was an expired-session
+fixture that violated `expires_at > issued_at`, before recovery was exercised.
+After correcting the fixture: 40/40 passed; the expanded suite subsequently
+passed **57/57** using the pinned Node 24.11.1 Alpine check image and real
+PostgreSQL 17. Tests assert consent → store guard →
+committed attempt/job → provider ordering, exact Money, forbidden effects,
+unknown/restart recovery, cross-version/tab barriers, late A settlement with
+prepared immutable B, refund retention, rejected fake/mismatched notifications,
+unsafe URLs, terminal retry boundaries, rollback and stale recovery fencing.
+Further checks cover final locked cart/proof/session/integration/reserve guards,
+dispatch interrupted by an edit, malformed terminal rejection proof, raw-byte
+callback limits, mismatched authenticated reads, reserve expiry and backoff.
+The production-default registration check also passed with sessions loaded
+after payments, matching their production discovery order. The payment test
+source passes an explicit strict TypeScript check as well.
+Prepared A/B snapshots are seeded through shared persistence; this is not browser
+or real store preparation evidence. The orders module separately rejects an
+unprepared B draft; these tests do not certify its full browser edit workflow.
+
+Attempt-4 checks (historical baseline):
+
+- `sh scripts/checks/run.sh validate`: passed (build, typecheck, contract schemas).
+- `sh scripts/checks/run.sh component`: **35 files / 903 tests passed**, including
+  all 57 payment tests; 222.15 seconds in the configured check environment.
+- `npm run validate` on final production sources in the isolated pinned check
+  image: passed; explicit strict TypeScript checking of payment test source also
+  passed. The strengthened production module-order test passed separately.
+- `git diff --check`: passed. Changes are confined to this payments directory;
+  the root `HANDOFF.md` is git-excluded and remains uncommitted.
+
+Attempt-5 checks:
+
+- The targeted race regression failed before the fix with `unknown` instead of
+  `created`. After the fix, focused runs passed 58/58, then 61/61; the final added
+  deadline-expiry rollback test passed separately.
+- `sh scripts/checks/run.sh validate`: passed (build, typecheck, contract schemas).
+- `sh scripts/checks/run.sh component`: **35 files / 908 tests passed**, including
+  **62/62 payment tests**, in 254.61 seconds using the configured pinned check image.
+- Explicit strict TypeScript checking of `payments.test.ts`: passed. The first
+  attempt overlapped validation's `npm ci` on the shared dependency volume and
+  failed with missing library files; the sequential rerun passed.
+- `git diff --check`: passed. Only owned payments files changed; no new schema,
+  dependency or production provider binding. The temporary helper was removed;
+  configured check containers auto-removed. `HANDOFF.md` stays excluded.
+
+## Live limitations
+
+Default `unavailableMcp` remains permanently fail-closed. No environment setting,
+profile, fixture URL, body or model response enables create. A real request
+returns dependency_unavailable before an attempt is inserted; notifications are
+rejected and readiness reports payment_contract_unverified. No direct REST API,
+credential access, real payment call or implicit fallback was introduced.
+
+T03 still has no verified real mapping/evidence bundle. Actual MCP create/read,
+correlation, idempotency/recovery, callback authenticity, safe retries, expiry and
+refund discovery remain unverified and disabled. A reviewed real adapter will
+require an explicit code change and evidence-bound configuration; this port does
+not promise those capabilities. Product Live R24 remains a separate mandatory
+operator observation after T03. See `scripts/payment-probe/README.md` for the
+existing operator runbook; no new evidence request or approval gate is added.
