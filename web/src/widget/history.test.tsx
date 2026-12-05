@@ -49,6 +49,18 @@ describe('mounted widget product contracts', () => {
     expect(fetchHistory).toHaveBeenCalledWith('/api/session/state', { credentials: 'same-origin' });
   });
 
+  it('replaces a failed safe image with a placeholder and resets after a URL change', async () => {
+    await act(async () => root.render(<Products products={[{ ...product, image_url: 'https://cdn.shop.example/first.png' }]} />));
+    const firstImage = container.findByAttribute('src', 'https://cdn.shop.example/first.png');
+    expect(firstImage).toBeDefined();
+    await act(async () => { firstImage?.dispatchEvent(new Event('error')); });
+    expect(container.findByLabel('Нет изображения')).toBeDefined();
+    expect(container.findByAttribute('src', 'https://cdn.shop.example/first.png')).toBeUndefined();
+    await act(async () => root.render(<Products products={[{ ...product, image_url: 'https://cdn.shop.example/second.png' }]} />));
+    expect(container.findByAttribute('src', 'https://cdn.shop.example/second.png')).toBeDefined();
+    expect(container.findByLabel('Нет изображения')).toBeUndefined();
+  });
+
   it('fetches owner-bound history and displays the dated Money and chart when enabled', async () => {
     fetchHistory.mockResolvedValue(new Response(JSON.stringify(history)));
     await act(async () => root.render(<Products products={[product]} resultId="result /1" historyEnabled />));

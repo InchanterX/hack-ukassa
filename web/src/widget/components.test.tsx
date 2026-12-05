@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Products, OrderCard, safeUrl, HistoryView } from './components';
+import { isPaymentActionAllowed, Products, OrderCard, safeUrl, HistoryView } from './components';
 import type { Product } from '../../../server/src/generated/store-tools';
 import type { components } from '../../../server/src/generated/browser-api';
 const product: Product = { product_id:'p', name:'<script>bad</script>', price:{minor:'12300',currency:'RUB'}, availability:'available', url:'javascript:alert(1)' };
@@ -13,7 +13,7 @@ const snapshot: Order['snapshot'] = {
  reservation:{reservation_id:'reserve-B',status:'active',expires_at:'2026-01-02T00:00:00Z'}, prepared_at:'2026-01-01T00:00:00Z'
 };
 const order: Order = { id:'o', logical_order_id:'o', version_id:'B', current_version_id:'B', snapshot, paid_version_id:null, status:'awaiting_confirmation', consent:'none', refunds:[] };
-const renderOrder = (o: typeof order) => renderToStaticMarkup(<OrderCard order={o} busy={false} onConsent={() => {}} onPayment={() => {}} />);
+const renderOrder = (o: typeof order, checkoutAvailable?: boolean, checkoutReason?: string) => renderToStaticMarkup(<OrderCard order={o} busy={false} checkoutAvailable={checkoutAvailable} checkoutReason={checkoutReason} onConsent={() => {}} onPayment={() => {}} />);
 describe('widget display contracts', () => {
  it('renders server-normalized HTTPS store links and CDN images across origins', () => {
   const html = renderToStaticMarkup(<Products products={[{...product,
@@ -59,6 +59,19 @@ describe('widget display contracts', () => {
  it('escapes external content and rejects unsafe URLs and missing media', () => { const html = renderToStaticMarkup(<Products products={[product]} />); expect(html).toContain('&lt;script&gt;'); expect(html).not.toContain('javascript:'); expect(html).toContain('Нет изображения'); expect(safeUrl('https://evil.example/x', true)).toBeUndefined(); });
  it('compares only shared typed characteristics', () => { const p = {...product, characteristics:[{name:'Вес',value:1,value_type:'number' as const,unit:'г'}]}; expect(renderToStaticMarkup(<Products products={[p,p]} />)).toContain('Сравнение характеристик'); expect(renderToStaticMarkup(<Products products={[p,product]} />)).not.toContain('Сравнение характеристик'); });
  it('guards consent and never treats an acknowledgement alone as fulfillment', () => { expect(renderOrder(order)).toContain('Не подтверждать'); const html = renderOrder({...order,status:'paid_confirmed',paid_version_id:'A',paid_snapshot:{...snapshot,version_id:'A'}}); expect(html).toContain('Оплаченная версия'); expect(html).toContain('оформление заказа завершается'); expect(html).not.toContain('Заказ оформлен'); });
+ it('requires server checkout availability and the current consented version before payment', () => {
+  const payable: Order = { ...order, status: 'awaiting_payment', consent: 'confirmed' };
+  expect(isPaymentActionAllowed(payable, true)).toBe(true);
+  expect(isPaymentActionAllowed(payable, false)).toBe(false);
+  expect(isPaymentActionAllowed(payable, undefined)).toBe(false);
+  expect(isPaymentActionAllowed({ ...payable, current_version_id: 'C' }, true)).toBe(false);
+  expect(isPaymentActionAllowed({ ...payable, consent: 'none' }, true)).toBe(false);
+  expect(renderOrder(payable, false, 'Payment readiness unavailable')).toContain('Оформление недоступно: Payment readiness unavailable');
+  expect(renderOrder(payable, false, 'Payment readiness unavailable')).not.toContain('Получить ссылку для оплаты');
+  expect(renderOrder({ ...payable, current_version_id: 'C' }, true)).toContain('Версия изменилась. Обновите текущую карту и подтвердите согласие заново.');
+  expect(renderOrder({ ...payable, current_version_id: 'C' }, true)).not.toContain('Получить ссылку для оплаты');
+  expect(renderOrder(payable, true)).toContain('Получить ссылку для оплаты');
+ });
 });
 
 describe('history and paid business outcomes', () => {
