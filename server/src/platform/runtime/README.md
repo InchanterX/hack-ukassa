@@ -165,12 +165,13 @@ documentation-only additions:
 | --- | --- |
 | `npx vitest run server/src/platform/runtime` in pinned Compose checks, fresh dependency volume | 13/13, 4 files, exit 0 (7.06s) |
 | `sh scripts/checks/run.sh validate` | pass, exit 0 |
-| `sh scripts/checks/run.sh component` | running; final result pending |
+| `sh scripts/checks/run.sh component` | 859/859, 38 files, zero skips, exit 0 (215.00s) |
 
 The preliminary run at `ae51311` also passed validate and component (859/859,
 38 files, exit 0, 190.52s). The historical store-b lost-reply timeout at
 `dev/fixtures/src/runtime.test.ts:146` did not reproduce: that case passed in
-997ms with its existing 5000ms limit. This does not establish the historical
+997ms, then in 921ms on the merged revision, with its existing 5000ms limit.
+All 13 runtime checks passed in both full runs. This does not establish the historical
 timeout's root cause; no speculative runtime fix or test weakening was made.
 
 Complete stdout and stderr are saved separately, with actual shell exit codes,
