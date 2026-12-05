@@ -40,7 +40,7 @@ export function createPaymentsModule(options: PaymentsModuleOptions = {}): Serve
     const security = installSecurity(app, config, options);
     if (!app.hasDecorator('orders')) throw new Error('Payments requires orders module');
     const provider = options.provider ?? unavailableMcp(config.publicOrigin);
-    if (options.provider && provider.profile !== 'offline-test') throw new Error('Only explicit offline test injection supported until T03 mapping is verified');
+    if (options.provider && provider.profile !== 'offline-test') throw new Error('Only explicit offline test injection supported until T25 mapping is verified');
     const payments = new PaymentsService(app.orders, provider, config.publicOrigin, options.timeoutMs);
     await payments.repository.install();
     const recovery = new PaymentRecovery(payments, options.recovery);
