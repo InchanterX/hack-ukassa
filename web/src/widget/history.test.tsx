@@ -49,15 +49,23 @@ describe('mounted widget product contracts', () => {
     expect(fetchHistory).toHaveBeenCalledWith('/api/session/state', { credentials: 'same-origin' });
   });
 
-  it('replaces a failed safe image with a placeholder and resets after a URL change', async () => {
+  it.each([
+    { name: 'URL changes', next: { ...product, image_url: 'https://cdn.shop.example/second.png' } },
+    { name: 'product changes with the same URL', next: { ...product, product_id: 'p-2', image_url: 'https://cdn.shop.example/first.png' } }
+  ])('replaces a failed safe image with a placeholder and resets when $name', async ({ next }) => {
     await act(async () => root.render(<Products products={[{ ...product, image_url: 'https://cdn.shop.example/first.png' }]} />));
     const firstImage = container.findByAttribute('src', 'https://cdn.shop.example/first.png');
     expect(firstImage).toBeDefined();
     await act(async () => { firstImage?.dispatchEvent(new Event('error')); });
     expect(container.findByLabel('Нет изображения')).toBeDefined();
     expect(container.findByAttribute('src', 'https://cdn.shop.example/first.png')).toBeUndefined();
-    await act(async () => root.render(<Products products={[{ ...product, image_url: 'https://cdn.shop.example/second.png' }]} />));
-    expect(container.findByAttribute('src', 'https://cdn.shop.example/second.png')).toBeDefined();
+    await act(async () => root.render(<Products products={[next]} />));
+    expect(container.findByAttribute('src', next.image_url)).toBeDefined();
+    expect(container.findByLabel('Нет изображения')).toBeUndefined();
+    // Returning to the original record must also retry its image, rather than
+    // retain an error from a previously unmounted product/URL.
+    await act(async () => root.render(<Products products={[{ ...product, image_url: 'https://cdn.shop.example/first.png' }]} />));
+    expect(container.findByAttribute('src', 'https://cdn.shop.example/first.png')).toBeDefined();
     expect(container.findByLabel('Нет изображения')).toBeUndefined();
   });
 
