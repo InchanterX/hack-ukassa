@@ -35,6 +35,14 @@ describe('widget display contracts', () => {
   expect(html).toContain('Нет изображения');
   expect(safeUrl(value)).toBeUndefined();
  });
+ it('enforces the server-provided host policy while retaining configured subdomains', () => {
+  expect(safeUrl('https://shop.example/item', false, ['https://shop.example'])).toBe('https://shop.example/item');
+  expect(safeUrl('https://cdn.shop.example/item.png', false, ['https://shop.example'])).toBe('https://cdn.shop.example/item.png');
+  expect(safeUrl('https://evil.example/item', false, ['https://shop.example'])).toBeUndefined();
+  const html = renderToStaticMarkup(<Products products={[{...product, image_url:'https://evil.example/p.png'}]} allowedHosts={['https://shop.example']} />);
+  expect(html).toContain('Нет изображения');
+  expect(html).not.toContain('evil.example');
+ });
  it('keeps payment destinations restricted independently of product URLs', () => {
   expect(safeUrl('https://shop.example/product')).toBe('https://shop.example/product');
   expect(safeUrl('https://yookassa.ru/checkout', true)).toBe('https://yookassa.ru/checkout');
