@@ -126,4 +126,6 @@ it('leaves the disposable Compose network and volumes scoped to the project', ()
   expect(compose.services.app.depends_on.migrations.condition).toBe('service_completed_successfully');
   expect(compose.services.e2e.depends_on.proxy.condition).toBe('service_healthy');
   expect(compose.services.proxy.healthcheck.test.join(' ')).toContain('--cacert /public-ca/root.crt');
+  expect(compose.services.e2e.volumes).toContain('public_ca:/ca:ro');
+  expect(compose.services.e2e.volumes.join(' ')).not.toContain('caddy_data');
 });

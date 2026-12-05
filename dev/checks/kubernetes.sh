@@ -22,5 +22,10 @@ for invalid in unknown-field wrong-type unknown-kind; do
     echo "Strict schema check accepted $invalid" >&2
     exit 1
   fi
+  case "$invalid" in
+    unknown-field) grep -q "additionalProperties.*invented" /tmp/invalid.log ;;
+    wrong-type) grep -q 'expected integer' /tmp/invalid.log ;;
+    unknown-kind) grep -q 'could not find schema for Invented' /tmp/invalid.log ;;
+  esac
 done
 echo 'Kustomize, Kubernetes 1.32.3 strict schemas and validator rejection checks pass'

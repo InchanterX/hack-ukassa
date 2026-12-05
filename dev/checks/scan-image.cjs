@@ -19,7 +19,7 @@ process.stdin.on('end', () => {
         const size = parseInt(header.subarray(124, 136).toString().replace(/\0.*$/, '').trim(), 8) || 0;
         const data = bytes.subarray(offset + 512, offset + 512 + size);
         if (layer) {
-          if (/^(?:\.\/)?workspace\//.test(name) && /(?:^|\/)(?:\.env[^/]*|\.git|[^/]*\.(?:pem|key|p12))$/.test(name)) throw new Error(`Forbidden image file: ${name}`);
+          if (/^(?:\.\/)?workspace\//.test(name) && /(?:^|\/)(?:\.env[^/]*(?:\/|$)|\.git(?:\/|$)|[^/]*\.(?:pem|key|p12)$)/.test(name)) throw new Error(`Forbidden image file: ${name}`);
           scan(data, name);
         } else if (data[0] === 0x1f && data[1] === 0x8b) { layers++; tar(gunzipSync(data), true); }
         else if (name.endsWith('/layer.tar') || data.subarray(257, 262).toString() === 'ustar') { layers++; tar(data, true); }

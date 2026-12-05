@@ -78,6 +78,8 @@ sh scripts/checks/image-imports.sh "$app"
 for image in "$app" "$fixtures"; do
   [ "$(docker image inspect --format '{{.Config.User}}' "$image")" = node ]
   docker run --rm --entrypoint node "$image" -e 'if(process.getuid()===0)process.exit(1)'
+  docker run --rm --entrypoint node "$image" -e 'for(const [key,value] of Object.entries(process.env))if(/(?:PASSWORD|TOKEN|SECRET|API_KEY)$/.test(key)&&value)throw new Error(`Credential-bearing image environment: ${key}`)'
+  [ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$revision" ]
   docker image inspect --format '{{json .Config.ExposedPorts}}' "$image" | grep -q '8080/tcp'
   docker image save "$image" > "$temporary/image.tar"
   docker run --rm -i --name "$project-scan" --memory 1g --entrypoint node "$app" -e "$(cat dev/checks/scan-image.cjs)" < "$temporary/image.tar"
