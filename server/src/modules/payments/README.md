@@ -1,12 +1,12 @@
 # Payments — offline implementation, live creation disabled
 
-The attempt-4 operator decision explicitly permits T16 implementation and offline
-verification before verified T03 evidence. It supersedes the older instruction
-that blocked all implementation. The frozen first acceptance criterion and
-`contracts/payment-mcp.md` still require evidence before implementation, and the
-production-mapping criterion requires an actual verified MCP binding. Those
-criteria conflict with the revised operator scope; this module does **not** claim
-full production acceptance or completion of Live R24.
+The operator clarification in `DECISIONS.md` permits T16 continuation and offline
+verification with a deterministic test adapter and real PostgreSQL. Existing
+execution leasing, dispatch fencing and read-only recovery are retained.
+`contracts/payment-mcp.md` requires verified evidence before enabling real
+checkout. Production mapping and live evidence belong to separate unfinished
+T25; this module does **not** claim production acceptance or completion of Live
+R24. Historical attempt results below are not evidence for the current checkout.
 
 ## Implemented
 
@@ -127,10 +127,10 @@ returns dependency_unavailable before an attempt is inserted; notifications are
 rejected and readiness reports payment_contract_unverified. No direct REST API,
 credential access, real payment call or implicit fallback was introduced.
 
-T03 still has no verified real mapping/evidence bundle. Actual MCP create/read,
+T25 still has no verified production mapping/evidence bundle. Actual MCP create/read,
 correlation, idempotency/recovery, callback authenticity, safe retries, expiry and
 refund discovery remain unverified and disabled. A reviewed real adapter will
 require an explicit code change and evidence-bound configuration; this port does
 not promise those capabilities. Product Live R24 remains a separate mandatory
-operator observation after T03. See `scripts/payment-probe/README.md` for the
+operator observation after T25. See `scripts/payment-probe/README.md` for the
 existing operator runbook; no new evidence request or approval gate is added.

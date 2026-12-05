@@ -27,7 +27,7 @@ export type CreateResult = { kind: 'snapshot'; snapshot: PaymentSnapshot }
     correlation: string; requestFingerprint: string;
   } };
 
-/** No setting can enable real creation before reviewed T03 mapping exists. The
+/** No setting can enable real creation before reviewed T25 mapping exists. The
  * existing provider remains the authority for the missing live evidence.
  */
 export function unavailableMcp(publicOrigin: string): CheckoutProvider {
