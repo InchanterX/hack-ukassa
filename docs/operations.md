@@ -291,3 +291,15 @@ this temporary path is not a portable release artifact. `validate` also exited 0
 on the same source. Repeat packaging after integrated feature changes (T23).
 Integration e2e, pipeline publication/registry digests, deployment and mandatory
 Live/public acceptance retain their separate owners and evidence requirements.
+
+On 2026-12-05, verification was repeated against source
+`3d1110b93ee52b03ef64cde43738f79bfc065bcb`. Compose configuration and
+`validate` passed; `component` passed 48 files and 1,086 tests. Packaging
+passed the 19 focused tests, Helm and strict Kubernetes checks, clean builds,
+image imports and credential-pattern scans, isolated stack health, migration
+rerun and UI/API/MCP/four fixture role checks. It exited nonzero at the browser
+TLS phase because the Docker daemon timed out connecting to `mcr.microsoft.com`.
+Node/Chromium TLS and graceful shutdown were therefore not verified in this run;
+repeat the complete packaging command when the pinned Playwright image is
+available. The earlier successful run above remains evidence only for its
+specified source revision.
