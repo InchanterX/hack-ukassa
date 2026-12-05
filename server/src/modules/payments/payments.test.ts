@@ -278,13 +278,24 @@ describe('checkout with PostgreSQL 17 and explicit offline provider (no live MCP
 
   it('crash between persistence and send becomes unknown with a durable unresolved job, never a blind replay', async () => {
     await confirm(); const saved = await app.orders.revalidate(owner, orderId, version, bound);
-    await app.payments.repository.begin(owner, saved, { version_id: version, operation_key: 'crash' });
-    await pool.query(`UPDATE reconciliation_jobs SET lease_until=clock_timestamp()-interval '1 second'`);
-    await new PaymentRecovery(new PaymentsService(app.orders, provider, origin)).runOnce();
+    const begun = await app.payments.repository.begin(owner, saved, { version_id: version, operation_key: 'crash' });
+    if (!begun.inserted) throw new Error('expected initial dispatch claim');
+    const { row, claim } = begun;
+    // Controlled database time: no wall-clock sleep and no recovery takeover yet.
+    await pool.query(`UPDATE reconciliation_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, [claim.id]);
+    const restart = new PaymentsService(app.orders, provider, origin), repo = restart.repository;
+    await expect(repo.dispatch(owner, saved, row.id, claim)).rejects.toMatchObject({ code: 'state_conflict' });
+    expect((await repo.interrupted(restart.context, orderId, row.id, claim)).status).toBe('created');
+    expect((await rows('payments_requests'))[0]).toMatchObject({ dispatched: false, dispatch_fence: '0' });
+    await new PaymentRecovery(restart).runOnce();
     expect((await rows('payment_attempts'))[0].status).toBe('unknown');
-    expect((await rows('reconciliation_jobs'))[0].status).toBe('needs_retry');
+    expect((await rows('reconciliation_jobs'))[0]).toMatchObject({ status: 'needs_retry', lease_token: '2', attempts: 1 });
     expect(provider.creates).toHaveLength(0); expect(provider.reads).toBe(1);
     await due(); await app.paymentRecovery.runOnce(); expect(provider.creates).toHaveLength(0);
+    expect((await begin('new-key')).id).toBe(row.id);
+    const b = await seedVersion(); await confirm(b);
+    await expect(begin('pay-B', b)).rejects.toMatchObject({ code: 'state_conflict' });
+    expect(await rows('payment_attempts')).toHaveLength(1); expect(await rows('outbox')).toEqual([]);
   });
 
   it('recovery between committed begin and dispatch cannot steal the active send across replicas', async () => {
@@ -300,9 +311,12 @@ describe('checkout with PostgreSQL 17 and explicit offline provider (no live MCP
       await entered.promise;
       const [attempt] = await rows('payment_attempts');
       expect(attempt.status).toBe('created');
+      const [job] = await rows('reconciliation_jobs');
+      expect(job).toMatchObject({ status: 'processing', lease_token: '1', attempts: 0 });
       const replica = new PaymentsService(app.orders, provider, origin);
       await new PaymentRecovery(replica).runOnce();
       expect((await rows('payment_attempts'))[0].status).toBe('created');
+      expect(await rows('reconciliation_jobs')).toEqual([job]);
       expect(provider.reads).toBe(0); expect(provider.creates).toHaveLength(0);
       expect((await begin('other-tab', version, replica)).id).toBe(attempt.id);
     } finally { release.resolve(); await work; }
@@ -310,6 +324,107 @@ describe('checkout with PostgreSQL 17 and explicit offline provider (no live MCP
     expect(provider.creates).toHaveLength(1);
     expect((await begin('reload')).id).toBe(provider.creates[0].attemptId);
     expect(provider.creates).toHaveLength(1);
+  });
+
+  it('reclaimed initial lease fences an old dispatch even while the attempt is still created', async () => {
+    await confirm(); const saved = await app.orders.revalidate(owner, orderId, version, bound);
+    const begun = await app.payments.repository.begin(owner, saved, { version_id: version, operation_key: 'crash' });
+    if (!begun.inserted) throw new Error('expected initial dispatch claim');
+    const { row, claim } = begun;
+    await pool.query(`UPDATE reconciliation_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, [claim.id]);
+    const restart = new PaymentsService(app.orders, provider, origin), repo = restart.repository, ctx = restart.context;
+    const [fresh] = await repo.claim(ctx, 1, 30000);
+    expect(fresh.id).toBe(claim.id); expect(fresh.leaseToken).toBe('2');
+    const [job] = await rows('reconciliation_jobs');
+    // Restoring the old owner's local deadline cannot bypass the DB fence.
+    const stale = { ...claim, leaseUntil: fresh.leaseUntil };
+    await expect(repo.dispatch(owner, saved, row.id, stale)).rejects.toMatchObject({ code: 'state_conflict' });
+    expect((await repo.interrupted(ctx, orderId, row.id, stale)).status).toBe('created');
+    expect(await rows('reconciliation_jobs')).toEqual([job]);
+    expect((await rows('payments_requests'))[0]).toMatchObject({ dispatched: false, dispatch_fence: '0' });
+    const recovered = await repo.prepareRecovery(ctx, fresh);
+    expect(recovered.status).toBe('unknown');
+    expect(await provider.read(repo.request(recovered))).toBeNull();
+    await repo.finishRecovery(ctx, fresh, false, 1);
+    await expect(repo.dispatch(owner, saved, row.id, stale)).rejects.toMatchObject({ code: 'state_conflict' });
+    expect((await rows('reconciliation_jobs'))[0]).toMatchObject({ status: 'needs_retry', lease_token: '2' });
+    expect(provider.creates).toHaveLength(0); expect(provider.reads).toBe(1);
+  });
+
+  it('lease expiry during dispatch rolls back send authorization and uncertainty together', async () => {
+    await confirm(); const saved = await app.orders.revalidate(owner, orderId, version, bound);
+    const repo = app.payments.repository;
+    const begun = await repo.begin(owner, saved, { version_id: version, operation_key: 'expiry' });
+    if (!begun.inserted) throw new Error('expected initial dispatch claim');
+    const { row, claim } = begun, [job] = await rows('reconciliation_jobs');
+    // Move the deadline inside the transaction, after its first lease check.
+    await pool.query(`CREATE FUNCTION payments_test_expire_dispatch() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        UPDATE reconciliation_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE payment_attempt_id=NEW.attempt_id;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER payments_test_expire_dispatch BEFORE UPDATE ON payments_requests
+        FOR EACH ROW WHEN (NEW.dispatched AND NOT OLD.dispatched) EXECUTE FUNCTION payments_test_expire_dispatch()`);
+    await expect(repo.dispatch(owner, saved, row.id, claim)).rejects.toMatchObject({ code: 'state_conflict' });
+    expect(await rows('reconciliation_jobs')).toEqual([job]);
+    expect((await rows('payment_attempts'))[0].status).toBe('created');
+    expect((await rows('payments_requests'))[0]).toMatchObject({ dispatched: false, dispatch_fence: '0' });
+    expect(provider.creates).toHaveLength(0); expect(await rows('outbox')).toEqual([]);
+    await pool.query('DROP TRIGGER payments_test_expire_dispatch ON payments_requests');
+    expect((await repo.interrupted(app.payments.context, orderId, row.id, claim)).status).toBe('unknown');
+    expect((await rows('reconciliation_jobs'))[0]).toMatchObject({ status: 'pending', lease_until: null });
+  });
+
+  it('a delayed begin cannot interrupt or release recovery owned by a newer replica claim', async () => {
+    await confirm();
+    const entered = deferred<void>(), release = deferred<void>(), reading = deferred<void>(), finishRead = deferred<void>();
+    const repo = app.payments.repository, dispatch = repo.dispatch.bind(repo);
+    repo.dispatch = async (...args) => { entered.resolve(); await release.promise; return dispatch(...args); };
+    const work = begin(); let recovery: Promise<void> | undefined;
+    try {
+      await entered.promise;
+      await pool.query(`UPDATE reconciliation_jobs SET lease_until=clock_timestamp()-interval '1 second'`);
+      provider.onRead = async () => { reading.resolve(); await finishRead.promise; };
+      const restart = new PaymentsService(app.orders, provider, origin);
+      recovery = new PaymentRecovery(restart).runOnce();
+      await reading.promise;
+      const [job] = await rows('reconciliation_jobs');
+      expect(job).toMatchObject({ status: 'processing', lease_token: '2' });
+      release.resolve();
+      expect((await work).status).toBe('unknown');
+      expect(await rows('reconciliation_jobs')).toEqual([job]);
+      expect(provider.creates).toHaveLength(0);
+    } finally { release.resolve(); finishRead.resolve(); await work; await recovery; }
+    expect((await rows('reconciliation_jobs'))[0]).toMatchObject({ status: 'needs_retry', lease_token: '2' });
+    expect((await rows('payments_requests'))[0].dispatched).toBe(false);
+    expect((await begin('new-key')).status).toBe('unknown'); expect(provider.creates).toHaveLength(0);
+  });
+
+  it('recovery after dispatch commit cannot revoke the one send; a lost reply stays unknown until verified read', async () => {
+    await confirm(); provider.mode = 'lost';
+    const entered = deferred<void>(), release = deferred<void>();
+    const repo = app.payments.repository, dispatch = repo.dispatch.bind(repo);
+    repo.dispatch = async (...args) => {
+      const sent = await dispatch(...args);
+      entered.resolve(); await release.promise;
+      return sent;
+    };
+    const work = begin();
+    try {
+      await entered.promise;
+      expect((await rows('payment_attempts'))[0].status).toBe('unknown');
+      expect((await rows('payments_requests'))[0]).toMatchObject({ dispatched: true, dispatch_fence: '1' });
+      expect((await rows('reconciliation_jobs'))[0]).toMatchObject({ status: 'pending', lease_until: null });
+      await new PaymentRecovery(new PaymentsService(app.orders, provider, origin)).runOnce();
+      expect((await rows('reconciliation_jobs'))[0]).toMatchObject({ status: 'needs_retry', lease_token: '2' });
+      expect(provider.creates).toHaveLength(0); expect(provider.reads).toBe(1);
+    } finally { release.resolve(); await work; }
+    expect((await work).status).toBe('unknown'); expect(provider.creates).toHaveLength(1);
+    expect((await begin('new-key')).id).toBe((await work).id); expect(provider.creates).toHaveLength(1);
+    await succeed(); await due(); await app.paymentRecovery.runOnce();
+    expect((await latest()).status).toBe('succeeded'); expect(await rows('outbox')).toHaveLength(1);
+    expect((await rows('reconciliation_jobs'))[0].status).toBe('delivered');
+    expect(provider.creates).toHaveLength(1); expect(provider.reads).toBe(2);
   });
 
   it('timeout keeps unknown and applies the original late create success after an edit without a resend', async () => {
