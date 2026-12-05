@@ -1,0 +1,6 @@
+Source: 24fb2617f8a265dec898dd85bca04eaed509b3c2
+Source tree: c9ece9733ab0f60fcffc7520c04ac68968110401
+Date: 2026-12-05 UTC
+Docker Engine: 29.1.3
+Docker Compose: 5.8.0
+Evidence-only continuation; no application, test or packaging implementation changed.
