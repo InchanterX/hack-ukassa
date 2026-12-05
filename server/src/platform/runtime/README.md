@@ -139,3 +139,48 @@ checks service with a temporary `COMPOSE_FILE` override assigning only
 active checks containers' dependency writes; image, harness, test selection and
 assertions were unchanged. Dependency-failure probes still substitute PG/Redis
 client seams; no production restart or existing-Loki evidence is claimed.
+
+## Attempt 6 history recovery and verification (2026-12-05)
+
+The fresh checkout and fetched remote T20 both contained
+`ae513111f573aa1b5066dec946f07f3e4769d8b0` (left/right count 0/0).
+That HEAD was preserved as `backup/8638c40e-attempt6-start` before fetching.
+No earlier HANDOFF or additional local commits were available in the checkout,
+reflog or unreachable objects; unpublished attempt-5 progress cannot be recovered
+from this clone. No push, force operation or remote/config change was performed.
+
+The requested verification base `065ba2b62efd9d67c5e410b33b84cdc822272da2`
+was missing from T20. Merge commit
+`2f61153504a013ccd9bb890a4acc46de6617a533` preserves both histories without
+conflicts or rewriting published commits. Its diff against that base contains
+only the seven runtime files, with runtime contents unchanged from `ae51311`.
+The base's existing checks isolation and Q20 documentation were incorporated
+without manually editing their files. The unrelated newer main fixture-timeout
+commit was not included.
+
+Verification at **`2f61153504a013ccd9bb890a4acc46de6617a533`**, before these
+documentation-only additions:
+
+| Check | Result |
+| --- | --- |
+| `npx vitest run server/src/platform/runtime` in pinned Compose checks, fresh dependency volume | 13/13, 4 files, exit 0 (7.06s) |
+| `sh scripts/checks/run.sh validate` | pass, exit 0 |
+| `sh scripts/checks/run.sh component` | running; final result pending |
+
+The preliminary run at `ae51311` also passed validate and component (859/859,
+38 files, exit 0, 190.52s). The historical store-b lost-reply timeout at
+`dev/fixtures/src/runtime.test.ts:146` did not reproduce: that case passed in
+997ms with its existing 5000ms limit. This does not establish the historical
+timeout's root cause; no speculative runtime fix or test weakening was made.
+
+Complete stdout and stderr are saved separately, with actual shell exit codes,
+under `/tmp/ukassa-T20-attempt6/` for the preliminary run and its `merged/`
+subdirectory for the merged revision. These local artifacts are not committed
+and may not survive a fresh workspace. The merged configured commands use the
+base's isolated-volume harness without Compose overrides or test exclusions.
+Fastify deprecation warnings are retained in stderr, not treated as failures.
+
+Q19 boundaries remain: HTTP/MCP/financial modules and real checkout/payment
+integration were not modified. The unconnected correlation paths and unavailable
+financial reconciliation/Live/Loki evidence described above remain open; passing
+component checks do not establish that end-to-end operational evidence.
