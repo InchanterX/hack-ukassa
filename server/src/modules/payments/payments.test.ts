@@ -219,10 +219,12 @@ describe('checkout with PostgreSQL 17 and explicit offline provider (no live MCP
 
   it('final dispatch refuses an edited card and an interrupted attempt remains durable unknown', async () => {
     await confirm(); const saved = await app.orders.revalidate(owner, orderId, version, bound);
-    const { row } = await app.payments.repository.begin(owner, saved, { version_id: version, operation_key: 'crash' });
+    const begun = await app.payments.repository.begin(owner, saved, { version_id: version, operation_key: 'crash' });
+    if (!begun.inserted) throw new Error('expected initial dispatch claim');
+    const { row, claim } = begun;
     await seedVersion();
-    await expect(app.payments.repository.dispatch(owner, saved, row.id)).rejects.toMatchObject({ code: 'stale_version' });
-    expect((await app.payments.repository.interrupted(app.payments.context, orderId, row.id)).status).toBe('unknown');
+    await expect(app.payments.repository.dispatch(owner, saved, row.id, claim)).rejects.toMatchObject({ code: 'stale_version' });
+    expect((await app.payments.repository.interrupted(app.payments.context, orderId, row.id, claim)).status).toBe('unknown');
     expect(provider.creates).toEqual([]); expect(await rows('reconciliation_jobs')).toHaveLength(1);
   });
 
@@ -277,6 +279,7 @@ describe('checkout with PostgreSQL 17 and explicit offline provider (no live MCP
   it('crash between persistence and send becomes unknown with a durable unresolved job, never a blind replay', async () => {
     await confirm(); const saved = await app.orders.revalidate(owner, orderId, version, bound);
     await app.payments.repository.begin(owner, saved, { version_id: version, operation_key: 'crash' });
+    await pool.query(`UPDATE reconciliation_jobs SET lease_until=clock_timestamp()-interval '1 second'`);
     await new PaymentRecovery(new PaymentsService(app.orders, provider, origin)).runOnce();
     expect((await rows('payment_attempts'))[0].status).toBe('unknown');
     expect((await rows('reconciliation_jobs'))[0].status).toBe('needs_retry');

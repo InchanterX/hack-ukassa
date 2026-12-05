@@ -19,6 +19,8 @@ export interface RecordAttempt extends Attempt {
   dispatched: boolean; dispatch_fence: string; expires_at: Date | null;
 }
 export type ResultSource = { kind: 'create'; fence: string } | { kind: 'read'; lease: Lease } | { kind: 'notification' };
+type BeginResult = { row: RecordAttempt; inserted: false } | { row: RecordAttempt; inserted: true; claim: Lease };
+const dispatchLeaseMs = 30000;
 const conflict = (): never => { throw new DomainError('state_conflict'); };
 const terminal = (state: string) => ['succeeded', 'canceled', 'failed_to_create'].includes(state);
 const evidence = (ref: string) => /^sha256:[a-f0-9]{64}#[A-Za-z0-9_.:-]+$/.test(ref);
@@ -119,7 +121,7 @@ export class PaymentsRepository {
       AND status='active' AND expires_at>clock_timestamp()+($4::bigint*interval '1 millisecond') FOR UPDATE`,
       [order.id, latest.snapshot.version_id, latest.snapshot.reservation.reservation_id, this.provider.minimumReserveMs])).rowCount) throw new DomainError('reservation_invalid');
   }
-  async begin(owner: Identity, saved: SavedOrder, input: PaymentRequest): Promise<{ row: RecordAttempt; inserted: boolean }> {
+  async begin(owner: Identity, saved: SavedOrder, input: PaymentRequest): Promise<BeginResult> {
     return withLogicalOrder(this.pool, ownerContext(owner), saved.order.id, async (client, order) => {
       await this.orders.sessions.liveGuest(client, owner);
       const previous = await this.replayLocked(client, order, input);
@@ -137,26 +139,46 @@ export class PaymentsRepository {
         operation_key,correlation,args_fingerprint,expected_minor,currency) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
       [id, order.id, input.version_id, owner.storeId, owner.principalId, this.provider.name, input.operation_key, correlation, argsFingerprint, request.money.minor, request.money.currency]);
       await client.query(`INSERT INTO payments_requests(attempt_id,return_url,begin_revision) VALUES ($1,$2,$3)`, [id, request.returnUrl, order.revision]);
-      await client.query(`INSERT INTO reconciliation_jobs(id,logical_order_id,payment_attempt_id,kind) VALUES ($1,$2,$3,'payment')`, [randomUUID(), order.id, id]);
-      return { row: await this.row(client, order.id, id), inserted: true };
+      // The inserting request owns the initial send until lease expiry. A
+      // recovery replica must not turn created into unknown before dispatch.
+      const job = (await client.query(`INSERT INTO reconciliation_jobs(id,logical_order_id,payment_attempt_id,kind,status,lease_token,lease_until)
+        VALUES ($1,$2,$3,'payment','processing',1,clock_timestamp()+($4::bigint*interval '1 millisecond')) RETURNING *`,
+      [randomUUID(), order.id, id, dispatchLeaseMs])).rows[0];
+      return { row: await this.row(client, order.id, id), inserted: true,
+        claim: { id: job.id, logicalOrderId: order.id, leaseToken: job.lease_token,
+          leaseUntil: job.lease_until, payload: { attemptId: id } } };
     });
   }
   /** Commit uncertainty before sending. A crash on either side is recoverable,
    * and no replica can acquire another create authorization for this attempt.
    */
-  async dispatch(owner: Identity, saved: SavedOrder, id: string): Promise<RecordAttempt> {
+  async dispatch(owner: Identity, saved: SavedOrder, id: string, claim: Lease): Promise<RecordAttempt> {
     return withLogicalOrder(this.pool, ownerContext(owner), saved.order.id, async (client, order) => {
       const row = await this.row(client, order.id, id, true);
       if (row.dispatched || row.status !== 'created') conflict();
+      await this.lease(client, claim, id);
       await this.guard(client, owner, order, saved);
-      await client.query(`UPDATE payments_requests SET dispatched=true,dispatch_fence=dispatch_fence+1 WHERE attempt_id=$1`, [id]);
+      await client.query(`UPDATE payments_requests SET dispatched=true,dispatch_fence=$2 WHERE attempt_id=$1`, [id, claim.leaseToken]);
       await client.query(`UPDATE payment_attempts SET status='unknown' WHERE id=$1`, [id]);
+      // Check expiry again after guards. Releasing this claim and authorizing
+      // the one send are atomic; recovery after commit is read-only and cannot
+      // revoke that send or authorize another one.
+      if (!await this.releaseDispatch(client, claim, id)) conflict();
       return this.row(client, order.id, id);
     });
   }
-  async interrupted(ctx: ServiceContext, orderId: string, id: string): Promise<RecordAttempt> {
+  private async releaseDispatch(client: PoolClient, claim: Lease, id: string): Promise<boolean> {
+    return (await client.query(`UPDATE reconciliation_jobs SET status='pending',lease_until=NULL,next_at=clock_timestamp()
+      WHERE id=$1 AND logical_order_id=$2 AND payment_attempt_id=$3 AND kind='payment'
+      AND status='processing' AND lease_token=$4 AND lease_until>clock_timestamp()`,
+    [claim.id, claim.logicalOrderId, id, claim.leaseToken])).rowCount === 1;
+  }
+  async interrupted(ctx: ServiceContext, orderId: string, id: string, claim: Lease): Promise<RecordAttempt> {
     return withLogicalOrder(this.pool, ctx, orderId, async client => {
       const row = await this.row(client, orderId, id, true);
+      // A stale request may observe its successor, but cannot change its state
+      // or reschedule/release the successor's job.
+      if (!await this.releaseDispatch(client, claim, id)) return row;
       if (row.status === 'created') await client.query(`UPDATE payment_attempts SET status='unknown' WHERE id=$1`, [id]);
       return this.row(client, orderId, id);
     });

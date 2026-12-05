@@ -36,14 +36,15 @@ export class PaymentsService {
     const replay = await this.repository.replay(owner, orderId, input);
     if (replay) return this.repository.view(replay);
     const saved = await this.orders.revalidate(owner, orderId, input.version_id, tools, true, this.provider.minimumReserveMs);
-    const { row, inserted } = await this.repository.begin(owner, saved, input);
-    if (!inserted) return this.repository.view(row);
+    const begun = await this.repository.begin(owner, saved, input);
+    const { row } = begun;
+    if (!begun.inserted) return this.repository.view(row);
     let sent: RecordAttempt;
-    try { sent = await this.repository.dispatch(owner, saved, row.id); }
+    try { sent = await this.repository.dispatch(owner, saved, row.id, begun.claim); }
     catch {
       // Durable job owns an interrupted dispatch. No implicit resend, even when
       // another tab edited/declined after the attempt was committed.
-      return this.repository.view(await this.repository.interrupted(this.context, orderId, row.id));
+      return this.repository.view(await this.repository.interrupted(this.context, orderId, row.id, begun.claim));
     }
     const task = Promise.resolve().then(() => this.provider.create(this.repository.request(sent), AbortSignal.timeout(this.timeoutMs)))
       .then(async result => {
