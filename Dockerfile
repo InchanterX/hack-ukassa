@@ -9,6 +9,7 @@ ENV NODE_ENV=production PORT=8080
 COPY --from=build --chown=node:node /workspace/node_modules ./node_modules
 COPY --from=build --chown=node:node /workspace/server/dist ./server/dist
 COPY --from=build --chown=node:node /workspace/server/db ./server/db
+COPY --from=build --chown=node:node /workspace/contracts ./contracts
 COPY --from=build --chown=node:node /workspace/server/package.json ./server/package.json
 COPY --from=build --chown=node:node /workspace/web/dist ./web/dist
 COPY --from=build --chown=node:node /workspace/dev/checks/runtime-env.mjs /workspace/dev/checks/connection-env.mjs ./dev/checks/
