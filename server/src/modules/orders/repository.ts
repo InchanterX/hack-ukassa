@@ -12,7 +12,7 @@ import type { Identity } from '../../platform/security/primitives.js';
 import { OrdersError, itemKey, requestPolicy, verifySnapshot, type RequestPolicy } from './policy.js';
 
 type Cart = components['schemas']['Cart'];
-export type CartSelection = { selected_snapshot_id: string; quantity: number };
+export type CartSelection = { selected_snapshot_id: string; quantity: number; request_item_id?: string };
 export const ownerContext = (owner: Identity): OwnerContext => ({ kind: 'owner', storeId: owner.storeId, principalId: owner.principalId });
 export interface VersionProof { policy: RequestPolicy; products: Product[]; checkout_block: string | null; consent_verified: boolean; cart_id: string | null; cart_revision: string | null }
 export const canConsent = (proof?: Pick<VersionProof, 'checkout_block'>): boolean => !!proof && !proof.checkout_block;
@@ -150,6 +150,12 @@ export class OrdersRepository {
     const policy = requestPolicy(suppliedPolicy);
     if (!Number.isSafeInteger(revision) || revision < 0 || !Array.isArray(selections) || selections.length !== policy.items.length
       || selections.some(s => !s || typeof s.selected_snapshot_id !== 'string' || !Number.isInteger(s.quantity) || s.quantity < 1 || s.quantity > 1000)) throw new OrdersError('request_incomplete', 'invalid_request');
+    if (policy.constraint_version === 1
+      ? selections.some(selection => !policy.items.some(item => item.request_item_id === selection.request_item_id))
+        || new Set(selections.map(selection => selection.request_item_id)).size !== selections.length
+      : selections.some(selection => selection.request_item_id !== undefined)) {
+      throw new OrdersError('request_incomplete', 'invalid_request');
+    }
     return transaction(this.pool, async client => {
       await this.sessions.liveGuest(client, owner);
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [JSON.stringify(['orders-owner', owner.storeId, owner.principalId])]);
@@ -173,6 +179,10 @@ export class OrdersRepository {
         if (!row || row.detail.integration_version_id !== integration) throw new DomainError('not_found');
         const product = row.detail.product;
         Money.fromJSON(product.price);
+        if (policy.constraint_version === 1) {
+          const item = policy.items.find(item => item.request_item_id === selection.request_item_id)!;
+          if (itemKey(item) !== itemKey(product) || item.quantity !== selection.quantity) throw new OrdersError('items_changed');
+        }
         items.push({ product_id: product.product_id, ...(product.variant_id === undefined ? {} : { variant_id: product.variant_id }),
           selected_snapshot_id: selection.selected_snapshot_id, name: product.name, quantity: selection.quantity, unit_price: product.price });
       }
@@ -261,7 +271,9 @@ export class OrdersRepository {
       if (fingerprint(fulfillment) !== fingerprint(policy.fulfillment)) throw new OrdersError('fulfillment_changed');
       if (!cart.items.length || policy.items.some(item => !cart.items.some(i => itemKey(i) === itemKey(item) && i.quantity === item.quantity))) throw new OrdersError('items_changed');
       await this.active(client, owner);
-      const input: PrepareInput = { local_order_id: order.id, operation_key: operationKey, items: policy.items as PrepareInput['items'], fulfillment, requested_ttl_seconds: ttl };
+      const input: PrepareInput = { local_order_id: order.id, operation_key: operationKey, items: policy.items.map(({ product_id, variant_id, quantity }) => ({
+        product_id, ...(variant_id === undefined ? {} : { variant_id }), quantity,
+      })) as PrepareInput['items'], fulfillment, requested_ttl_seconds: ttl };
       return (await client.query<Preparation>(`INSERT INTO orders_preparations(store_id,principal_id,operation_key,order_id,cart_id,cart_revision,input,policy,request_fingerprint)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`, [owner.storeId, owner.principalId, operationKey, order.id, cart.id, cart.revision, JSON.stringify(input), JSON.stringify(policy), requestFingerprint])).rows[0];
     });

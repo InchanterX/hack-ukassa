@@ -88,6 +88,68 @@ describe('current-request checkout policy', () => {
   });
 });
 
+describe('scoped request composition', () => {
+  const scoped = () => {
+    const data = fixture('soups');
+    data.policy.constraint_version = 1;
+    data.policy.excluded_ingredients = [];
+    data.policy.items = data.policy.items.map((item, index) => ({
+      ...item, request_item_id: index === 0 ? 'soup-request' : 'drink-request',
+      excluded_ingredients: index === 0 ? ['лука'] : [],
+    }));
+    return data;
+  };
+  it.each([{ ingredients: null }, { ingredients: ['лук'] }, { ingredients: ['неизвестный компонент'] }])('restricts only its matching item with drink composition %j', ({ ingredients }) => {
+    const { policy, products, snapshot } = scoped();
+    products[1].ingredients = ingredients; snapshot.lines[1].ingredients = ingredients;
+    expect(requestPolicy(policy)).toEqual(policy);
+    expect(() => verifySnapshot(policy, snapshot, products, 0)).not.toThrow();
+    products.reverse(); policy.items.reverse(); snapshot.lines.reverse();
+    expect(() => verifySnapshot(policy, snapshot, products, 0)).not.toThrow();
+  });
+  it.each([{ ingredients: null }, { ingredients: ['лук'] }, { ingredients: ['неизвестный компонент'] }])('refuses unproven restricted composition %j', ({ ingredients }) => {
+    const { policy, products, snapshot } = scoped();
+    products[0].ingredients = ingredients; snapshot.lines[0].ingredients = ingredients;
+    expect(() => verifySnapshot(policy, snapshot, products, 0)).toThrow(ingredients?.includes('лук') ? 'ingredient_excluded' : 'composition_unknown');
+  });
+  it('keeps distinct variants of the same product separate even with identical names', () => {
+    const { policy, products, snapshot } = scoped();
+    for (const [index, variant_id] of ['small', 'large'].entries()) {
+      Object.assign(policy.items[index], { product_id: 'same', variant_id });
+      Object.assign(products[index], { product_id: 'same', variant_id, name: 'Одинаковое название' });
+      Object.assign(snapshot.lines[index], { product_id: 'same', variant_id, name: 'Одинаковое название' });
+    }
+    products[1].ingredients = null; snapshot.lines[1].ingredients = null;
+    expect(requestPolicy(policy)).toEqual(policy);
+    expect(() => verifySnapshot(policy, snapshot, products, 0)).not.toThrow();
+    products[0].ingredients = ['лук']; snapshot.lines[0].ingredients = ['лук'];
+    expect(() => verifySnapshot(policy, snapshot, products, 0)).toThrow('ingredient_excluded');
+  });
+  it('combines global and local restrictions and checks order lines too', () => {
+    const { policy, products, snapshot } = scoped();
+    policy.excluded_ingredients = ['клюквы'];
+    expect(() => verifySnapshot(policy, snapshot, products, 0)).toThrow('ingredient_excluded');
+    policy.excluded_ingredients = [];
+    snapshot.lines[0].ingredients = ['луком'];
+    expect(() => verifySnapshot(policy, snapshot, products, 0)).toThrow('ingredient_excluded');
+  });
+  it('rejects partial, duplicate and unversioned scoped fields without changing legacy policy bytes', () => {
+    const { policy: old } = fixture('soups');
+    const before = JSON.stringify(old);
+    expect(JSON.stringify(requestPolicy(old))).toBe(before);
+    for (const change of [
+      (p: RequestPolicy) => { delete p.constraint_version; },
+      (p: RequestPolicy) => { delete p.items[0].request_item_id; },
+      (p: RequestPolicy) => { delete p.items[0].excluded_ingredients; },
+      (p: RequestPolicy) => { p.items[1].request_item_id = p.items[0].request_item_id; },
+      (p: RequestPolicy) => { p.items[1].product_id = p.items[0].product_id; },
+    ]) {
+      const { policy } = scoped(); change(policy);
+      expect(() => requestPolicy(policy)).toThrow('request_incomplete');
+    }
+  });
+});
+
 describe('separate and unambiguous owner consent', () => {
   it('buy only prepares; declines and ambiguous replies never confirm', () => {
     expect(consentAction('Купи', 'A', ['A'])).toBe('prepare');

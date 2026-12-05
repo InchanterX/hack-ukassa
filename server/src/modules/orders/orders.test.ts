@@ -114,6 +114,45 @@ describe('orders authority with PostgreSQL 17 and substituted external tools; no
     expect((await app.inject({ method: 'GET', url: '/api/session/state', headers: { cookie } })).json().cart.items).toEqual(cart.items);
     await expect(pool.query('UPDATE order_versions SET total_minor=1 WHERE id=$1', [order.version_id])).rejects.toMatchObject({ code: '23514' });
   });
+  it('retains scoped IDs through storage, reload, preparation and consent without rewriting old proof', async () => {
+    const old = await confirm(await prepare());
+    const oldProof = structuredClone(await rows('orders_version_proofs'));
+    const oldVersion = structuredClone(await rows('order_versions'));
+    const scoped: RequestPolicy = {
+      ...policy(), constraint_version: 1, excluded_ingredients: [],
+      items: [
+        { product_id: 'soup', quantity: 2, request_item_id: 'soup-request', excluded_ingredients: ['лука'] },
+        { product_id: 'mors', quantity: 3, request_item_id: 'drink-request', excluded_ingredients: [] },
+      ],
+    };
+    const scopedSelections = selected.map((selection, index) => ({
+      ...selection, request_item_id: index === 0 ? 'soup-request' : 'drink-request',
+    }));
+    await expect(service.editCart(owner, cartId, 1, scopedSelections.map(s => ({ ...s, request_item_id: 'soup-request' })), scoped)).rejects.toMatchObject({ code: 'invalid_request' });
+    await expect(service.editCart(owner, cartId, 1, scopedSelections.map(selection => ({ ...selection, request_item_id: selection.request_item_id === 'soup-request' ? 'drink-request' : 'soup-request' })), scoped)).rejects.toMatchObject({ reason: 'items_changed' });
+    await service.editCart(owner, cartId, 1, [...scopedSelections].reverse(), scoped);
+    expect((await rows('orders_cart_bindings'))[0].policy).toEqual(scoped);
+    expect((await service.pendingVersion(owner, old.id))!.policy).toEqual(scoped);
+    expect(await rows('orders_version_proofs')).toEqual(oldProof);
+    expect(await rows('order_versions')).toEqual(oldVersion);
+    currentProducts[1].ingredients = null;
+    const { OrdersService } = await import('./service.js');
+    service = new OrdersService(app.security);
+    const order = await service.prepare(owner, { cart_id: cartId, cart_revision: 2, operation_key: 'scoped-prepare', fulfillment: scoped.fulfillment }, tools());
+    const prep = (await rows('orders_preparations')).find(p => p.result_version_id === order.version_id);
+    expect(prep.policy).toEqual(scoped);
+    expect(prep.input.items).toEqual(scoped.items.map(({ product_id, quantity }) => ({ product_id, quantity })));
+    expect((await service.repository.read(owner, order.id)).proof!.policy).toEqual(scoped);
+    const savedFingerprint = (await service.repository.read(owner, order.id)).fingerprint;
+    await confirm(order);
+    expect((await service.repository.read(owner, order.id)).fingerprint).toBe(savedFingerprint);
+    currentProducts[0].ingredients = ['лук'];
+    await expect(confirm(order)).rejects.toMatchObject({ reason: 'ingredient_excluded' });
+    await expect(service.beginAttempt(owner, order.id, attemptInput(order.version_id), bound())).rejects.toBeDefined();
+    expect(await rows('payment_attempts')).toEqual([]);
+    expect((await rows('orders_version_proofs')).find(p => p.version_id === old.version_id)).toEqual(oldProof[0]);
+    expect((await rows('order_versions')).find(v => v.id === old.version_id)).toEqual(oldVersion[0]);
+  });
   it('edits through the owner service port and rejects foreign, stale and inconsistent edits atomically', async () => {
     const revised = policy(); revised.items[0].quantity = 1;
     const selection = [{ ...selected[0], quantity: 1 }, selected[1]];

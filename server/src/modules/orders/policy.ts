@@ -2,6 +2,7 @@ import type { Fulfillment, Item, Money as MoneyJSON, OrderOutput, PrepareOutput,
 import { checkOrderMoney, Money } from '../../domain/money.js';
 import { fingerprint } from '../../domain/fingerprint.js';
 import { compile } from '../executor/runtime.js';
+import { compositionReason } from './composition.js';
 
 export type OrdersReason = 'request_incomplete' | 'composition_unknown' | 'ingredient_excluded' | 'items_changed'
   | 'fulfillment_changed' | 'over_budget' | 'product_unavailable' | 'price_changed' | 'store_changed'
@@ -14,8 +15,13 @@ export class OrdersError extends Error {
  * Product IDs come from store results. No pizza/quantity/fulfillment/budget defaults.
  * Each excluded term is checked against API ingredients, never against product names.
  */
+export interface PolicyItem extends Item {
+  request_item_id?: string;
+  excluded_ingredients?: string[];
+}
 export interface RequestPolicy {
-  items: Item[];
+  constraint_version?: 1;
+  items: PolicyItem[];
   excluded_ingredients: string[];
   fulfillment: Fulfillment;
   budget?: MoneyJSON;
@@ -26,8 +32,10 @@ const money = { type: 'object', additionalProperties: false, required: ['minor',
 } };
 const policySchema = compile({ type: 'object', additionalProperties: false,
   required: ['items', 'excluded_ingredients', 'fulfillment'], properties: {
+    constraint_version: { const: 1 },
     items: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', additionalProperties: false,
-      required: ['product_id', 'quantity'], properties: { product_id: text, variant_id: text, quantity: { type: 'integer', minimum: 1, maximum: 1000 } } } },
+      required: ['product_id', 'quantity'], properties: { product_id: text, variant_id: text,
+        request_item_id: text, excluded_ingredients: { type: 'array', maxItems: 100, items: text }, quantity: { type: 'integer', minimum: 1, maximum: 1000 } } } },
     excluded_ingredients: { type: 'array', maxItems: 100, items: text },
     fulfillment: { type: 'object', additionalProperties: false, required: ['method'], properties: { method: text,
       details: { type: 'object', additionalProperties: { type: 'string' } } } }, budget: money,
@@ -37,6 +45,15 @@ export function requestPolicy(supplied: unknown): RequestPolicy {
   const policy = structuredClone(supplied) as RequestPolicy;
   if (policy.budget) Money.fromJSON(policy.budget);
   if (new Set(policy.items.map(itemKey)).size !== policy.items.length) throw new OrdersError('request_incomplete', 'invalid_request');
+  const scoped = policy.constraint_version === 1;
+  if (policy.items.some(item => scoped
+    ? typeof item.request_item_id !== 'string' || !Array.isArray(item.excluded_ingredients)
+    : item.request_item_id !== undefined || item.excluded_ingredients !== undefined)) {
+    throw new OrdersError('request_incomplete', 'invalid_request');
+  }
+  if (scoped && new Set(policy.items.map(item => item.request_item_id)).size !== policy.items.length) {
+    throw new OrdersError('request_incomplete', 'invalid_request');
+  }
   return policy;
 }
 export const itemKey = (item: { product_id: string; variant_id?: string }) => JSON.stringify([item.product_id, item.variant_id ?? null]);
@@ -53,6 +70,11 @@ export function checkIngredients(ingredients: Product['ingredients'], excluded: 
   if (!Array.isArray(ingredients)) throw new OrdersError('composition_unknown');
   if (excluded.some(term => ingredients.some(ingredient => ingredientMatches(ingredient, term)))) throw new OrdersError('ingredient_excluded');
 }
+function checkItemIngredients(policy: RequestPolicy, item: PolicyItem, ingredients: Product['ingredients']): void {
+  if (policy.constraint_version !== 1) return checkIngredients(ingredients, policy.excluded_ingredients);
+  const reason = compositionReason(ingredients, [...policy.excluded_ingredients, ...item.excluded_ingredients!]);
+  if (reason) throw new OrdersError(reason);
+}
 export function verifyProducts(policy: RequestPolicy, products: Product[]): void {
   if (products.length !== policy.items.length) throw new OrdersError('items_changed');
   for (const item of policy.items) {
@@ -60,7 +82,7 @@ export function verifyProducts(policy: RequestPolicy, products: Product[]): void
     if (!product) throw new OrdersError('items_changed');
     if (product.availability !== 'available') throw new OrdersError('product_unavailable');
     Money.fromJSON(product.price);
-    checkIngredients(product.ingredients, policy.excluded_ingredients);
+    checkItemIngredients(policy, item, product.ingredients);
   }
 }
 /** Confirmed total is authoritative, including fulfillment. A line sum cannot
@@ -77,7 +99,7 @@ export function verifySnapshot(policy: RequestPolicy, snapshot: Pick<PrepareOutp
     const product = products.find(product => itemKey(product) === itemKey(line))!;
     if (!Money.fromJSON(line.unit_price).equals(Money.fromJSON(product.price))) throw new OrdersError('price_changed');
     if (line.ingredients !== undefined) {
-      checkIngredients(line.ingredients, policy.excluded_ingredients);
+      checkItemIngredients(policy, policy.items.find(item => itemKey(item) === itemKey(line))!, line.ingredients);
       if (fingerprint(line.ingredients) !== fingerprint(product.ingredients)) throw new OrdersError('store_changed');
     }
   }

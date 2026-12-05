@@ -47,6 +47,20 @@ is no temporary cart-edit HTTP endpoint.
   a separate logical ID and separate consent. Never invoke it automatically after
   a conflict. Omitting the logical ID in prepare resolves the existing binding.
 
+Ingredient policies without `constraint_version` retain the original basket-wide
+`excluded_ingredients` semantics and original matching rules. They are never
+upgraded in place or re-fingerprinted. New policies use `constraint_version: 1`:
+every item requires a unique, stable `request_item_id` and an explicit local
+`excluded_ingredients` array; the root array still holds global exclusions.
+Mixed/partial formats and duplicate product/variant selections are rejected.
+Selections must carry the same item IDs and match the corresponding product,
+variant and quantity. Display names and list order do not bind restrictions.
+New scoped policies use the same conservative ingredient vocabulary for selection,
+prepare, consent and payment revalidation. Unknown composition blocks only items
+with effective exclusions. Policy metadata persists in existing JSONB drafts and
+proofs; only normalized product/variant/quantity is sent to the store. No SQL or
+contract migration is required, and existing immutable proofs stay unchanged.
+
 An edit persists B in the immutable `orders_cart_drafts` table. It never clones
 A's order version, lines, fulfillment, total, products or reservation. Shared
 `logical_orders.current_version_id` remains the last **prepared** version A until
