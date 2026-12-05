@@ -1,0 +1,30 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { components } from '../../../server/src/generated/browser-api';
+import type { UiModule } from '../ports';
+import { money, OrderCard, Products } from './components';
+import './widget.css';
+import logo from './logo.svg';
+type State = components['schemas']['State'];
+type Order = components['schemas']['Order'];
+async function call<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(path, { credentials: 'same-origin', ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+  if (!response.ok) { if (response.status === 401) throw new Error('Сессия истекла. Начните новый диалог.'); let reason = ''; try { const data = await response.json(); reason = typeof data.message === 'string' ? data.message : ''; } catch { /* no JSON */ } throw new Error(reason || 'Операция недоступна. Обновите состояние и попробуйте позже.'); }
+  return response.json() as Promise<T>;
+}
+function Widget() {
+  const [state, setState] = useState<State>(); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [cart, setCart] = useState(false); const [text, setText] = useState(''); const [expired, setExpired] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const refresh = useCallback(async () => { try { setState(await call<State>('/api/session/state')); setExpired(false); setError(''); } catch (e) { const message = (e as Error).message; if (message.startsWith('Сессия истекла')) { setState(undefined); setExpired(true); } setError(message); } }, []);
+  useEffect(() => { void refresh(); const timer = setInterval(() => void refresh(), 5000); return () => clearInterval(timer); }, [refresh]);
+  async function run(action: () => Promise<unknown>) { if (busy) return; setBusy(true); try { await action(); await refresh(); } catch (e) { setError((e as Error).message); await refresh(); setError((e as Error).message); } finally { setBusy(false); } }
+  function consent(o: Order, decision: 'confirm' | 'decline') { void run(() => call(`/api/orders/${encodeURIComponent(o.id)}/consent`, { version_id: o.current_version_id, decision })); }
+  function payment(o: Order) { void run(() => call(`/api/orders/${encodeURIComponent(o.id)}/payment`, { version_id: o.current_version_id, operation_key: crypto.randomUUID() })); }
+  function send(e: React.FormEvent) { e.preventDefault(); const value = text.trim(); if (!value || !state) return; void run(async () => { await call('/api/chat/runs', { conversation_id: state.conversation.id, text: value, operation_key: crypto.randomUUID() }); setText(''); if (input.current) input.current.style.height = ''; }); }
+  return <div className="widget"><header className="w-header"><div><strong>Ассистент</strong><img className="w-logo" src={logo} alt="ЮKassa" /></div><div className="w-actions"><button type="button" disabled={!state?.cart.items.length} onClick={() => setCart(!cart)}>{cart ? 'Закрыть корзину' : 'Корзина'}</button><button type="button" disabled={!state?.cart.items.length} onClick={() => { setCart(false); setText('Оформить заказ'); input.current?.focus(); }}>Оформить</button></div></header>
+    {!state && <div className="w-empty"><p>{expired ? 'Начните новый диалог, чтобы продолжить.' : 'Загружаем диалог…'}</p>{expired && <button disabled={busy} onClick={() => void run(() => call('/api/session', {}))}>Новый диалог</button>}</div>}
+    {state && <><div className="w-dialogue" hidden={cart} aria-label="Диалог">{state.conversation.messages.length === 0 && <p>Расскажите, что вы хотите найти или заказать.</p>}{state.conversation.messages.map(m => <article className={`w-message w-${m.role}`} key={m.id}><strong>{m.role === 'user' ? 'Вы' : 'Ассистент'}</strong><p>{m.text}</p>{m.product_view && <Products products={m.product_view.products} resultId={m.product_view.result_id} historyEnabled={state.capabilities.price_history} />}</article>)}{state.orders.map(o => <OrderCard key={o.id} order={o} busy={busy} onConsent={consent} onPayment={payment} />)}{!state.capabilities.checkout_available && <p className="w-notice">Оформление недоступно: {state.capabilities.checkout_reason}</p>}</div>
+    {cart && <div className="w-cart"><h3>Корзина</h3>{state.cart.items.map((item, i) => <p key={i}>{item.name} × {item.quantity} — {money(item.unit_price)} за шт.</p>)}<p>Чтобы изменить количество, напишите об этом в диалоге.</p><button onClick={() => { setCart(false); input.current?.focus(); }}>Вернуться к диалогу</button></div>}
+    <form className="w-composer" onSubmit={send}><label className="w-sr" htmlFor="widget-message">Сообщение ассистенту</label><textarea id="widget-message" ref={input} rows={1} maxLength={8000} value={text} onChange={e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 84)}px`; }} placeholder="Напишите сообщение" /><button disabled={busy || !text.trim()}>Отправить</button></form></>}
+    <div aria-live="polite">{error && <p className="w-error">{error}</p>}</div></div>;
+}
+const module: UiModule = { id: 'widget', title: 'Покупки', component: Widget }; export default module;
