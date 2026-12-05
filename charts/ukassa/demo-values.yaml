@@ -1,6 +1,6 @@
 # Demo inputs are rendered by scripts/render-deploy.sh IMAGE demo.
 # Replace this reserved host and provide matching operator-managed DNS/TLS before deploy.
-image: ukassa-app:source-88bcb99
+image: ukassa-app:source-43e12af
 host: app.demo.ukassa.test
 publicOrigin: https://app.demo.ukassa.test
 tlsSecret: ukassa-tls

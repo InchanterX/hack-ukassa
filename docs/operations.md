@@ -1,12 +1,14 @@
-# Operations scaffold
+# Operations
 
 The pipeline build owns final builds, publication, registry digests and release
 manifest rendering; deployment owns cluster installation. Nothing here publishes
 or deploys. `deploy/images.yaml` distinguishes production/check upstream images
 from app/fixtures build contexts, Dockerfiles and local source-revision refs.
-Upstream version+OCI index digests were obtained from Docker Hub/MCR on
-2026-12-03. Local refs identify runtime source commit `88bcb99`; release digests
-remain `pending-build`, never Docker config IDs. T22/T23 repeat verification
+Upstream version+OCI index digests were obtained from Docker Hub/MCR; the
+Kubernetes tooling digest was verified on 2026-12-05. Default local refs identify
+the source baseline in the inventory. Packaging builds use the current Git revision
+as their local tag and OCI revision label; commit changes before recording final
+evidence. Release digests remain `pending-build`, never Docker config IDs. T22/T23 repeat verification
 against final source, and pipeline build supplies actual release digests.
 
 ## Docker-only checks
@@ -17,6 +19,7 @@ Use Docker Engine, Compose v2 and POSIX shell/tar utilities:
 sh scripts/checks/run.sh validate
 sh scripts/checks/run.sh component
 sh scripts/checks/render.sh
+sh scripts/checks/run.sh packaging
 ```
 
 The first two stream source into a pinned Node container with a temporary
@@ -25,12 +28,26 @@ and removes it after its one-off container exits.
 No host Node or daemon-visible workspace bind mount is required. Tests discover
 co-located module tests through the locked Vitest configuration.
 
-`render.sh` runs pinned Helm lint, negative mode checks, all internal/external
-DB/Redis combinations, configuration overrides and generated drift checks.
-`packaging` dispatch is reserved for T22 and fails explicitly until its
-independent packaging suite is supplied.
+`render.sh` runs pinned Helm lint for store A/B across every internal/external
+DB/Redis combination, negative mode diagnostics, overrides and double-render
+drift checks. It then runs `kubectl kustomize` for base/demo and kubeconform
+with strict Kubernetes 1.32.3 schemas at a fixed upstream repository commit.
+Unknown fields, invalid types and unknown kinds must fail validation; missing
+schemas/network errors fail rather than skip.
 
-Compose project/network `ukassa-check` owns disposable volumes. PostgreSQL 17,
+`packaging` runs the focused deployment/runner checks, rendering, clean builds
+of both Dockerfiles, packaged imports, non-root/8080 checks, saved-layer credential
+pattern/excluded-file scans, a fresh Compose stack, idempotent migrations,
+UI/API/authenticated MCP and four fixture roles, verified Node/Chromium TLS,
+and graceful app shutdown. A unique project isolates each invocation's network
+and volumes; cleanup removes only that invocation's disposable data and preserves
+the original check failure. It disables host port publication for its proxy and
+streams the browser workspace, so a remote daemon is supported. Requires Compose
+2.24.4+ (`!reset`/`!override`) and network access to pinned images, npm and schemas.
+Credential pattern scans detect known forms and excluded files; they are not a
+proof against arbitrary undisclosed secrets. Never build with real credentials.
+
+Compose project `ukassa-check` owns its disposable network and volumes. Compose project names isolate concurrent stacks; do not reuse a production project name. PostgreSQL 17,
 Redis 7.4 and fixture roles have no published ports. The check DB uses trust auth
 and Redis has no password; these isolated synthetic settings never apply to the
 chart. CPU/memory constraints cover every service. App starts after successful
@@ -56,9 +73,12 @@ to 120s for verified TLS and `/health/ready` before running the suite. NSS tools
 are installed in the disposable runner if absent. Playwright's real nonzero
 exit code (including no discovered tests) is preserved. The workspace bind mount
 for this future integration interface requires the daemon to see the workspace.
-This task does not create or run e2e tests. Current app infrastructure readiness
-and UI-serving modules are later-owned prerequisites; full Compose startup is
-not claimed as verified.
+This task does not create or run integration e2e tests. The packaging browser
+smoke has a separate locked Playwright driver under `dev/checks/browser`; it
+checks TLS/rendering and the local API, without replacing integration scenarios.
+The proxy configuration is inline to work with remote daemons and is checked
+against `dev/proxy/Caddyfile`. Production UI serving is included in the app image;
+UI/API/MCP all use the same non-root process on port 8080.
 
 Remove only disposable check data, explicitly:
 
@@ -78,22 +98,22 @@ mounted read-only at that path. The seed includes verified ingredient lists,
 stock, integer-string RUB amounts, pickup and delivery for both acceptance
 requests. No credentials or real customer data are included.
 
-Internal-only scaffold endpoints:
+Internal-only synthetic endpoints:
 
 | Method/path | Behavior |
 | --- | --- |
-| GET `/health` | Role, seed ID and explicit `implementation: scaffold` |
+| GET `/health` | Role, seed ID and explicit synthetic implementation |
 | GET `/__fixtures/state` | Seed copy, controlled clock, faults and effects |
 | POST `/__fixtures/reset` | Restore initial seed/clock; clear faults/effects |
 | POST `/__fixtures/time` | JSON `now` RFC3339 timestamp |
 | POST `/__fixtures/faults` | JSON boolean flags, e.g. `outage`; control state only |
 | GET `/products` (A), `/catalog` (B) | Distinct catalog wire shapes |
 
-Unknown/business operations return 501. Model completions, payment effects,
-reservations, two-step B checkout and operational fault effects remain feature
-implementation, never fake successful financial evidence. Later fixture source
-must preserve the seed-loading/control interface and take over the four roles;
-T22/T23 verify full behavior after that source arrives.
+Feature-owned fixture sources implement model scripts, payment effects,
+reservations and two-step B checkout. Their component and integration scenarios
+own that behavior; packaging checks role health/runtime assets. Synthetic output
+never establishes Live payment guarantees. Missing implementation uses the
+explicit scaffold fallback, whose unknown/business operations return 501.
 
 ## Kubernetes configuration
 
@@ -115,8 +135,8 @@ sh scripts/render-deploy.sh "$UKASSA_RELEASE_IMAGE" demo > deploy/overlays/demo/
 
 The renderer writes deterministic YAML to stdout, accepts image refs as arguments
 and uses pinned Helm without daemon bind mounts. Re-render both derivatives after
-chart changes; do not hand-edit them. T22 adds strict Kubernetes version/schema
-and kustomize checks. Operator install/upgrade commands after namespace, Secret,
+chart changes; do not hand-edit them. Run `sh scripts/checks/render.sh` before
+handoff. Operator install/upgrade commands after namespace, Secret,
 TLS and backup provisioning are `helm upgrade --install ukassa charts/ukassa
 --namespace ukassa-demo --create-namespace -f charts/ukassa/demo-values.yaml
 --set-string image="$UKASSA_RELEASE_IMAGE" --wait --timeout 5m`. Run Helm through
@@ -185,6 +205,52 @@ estimates, not load measurements. The same-image migration init waits for DB
 serialize with PostgreSQL advisory lock; failure blocks the app. No DB hook runs
 before internal PG is available. Compose app waits for migration exit 0.
 
+## Secrets, upgrades and recovery
+
+Before installation, the deploy owner provisions namespace, storage class,
+DNS/TLS and each inventory Secret through the operator's approved secret
+mechanism. Supply values through that mechanism, never CLI literals, chart
+values or committed YAML. Secret names and required keys above are the complete
+interface; a missing Secret/key blocks pods. Rotate credentials in the external
+Secret objects, then restart the app (and the relevant internal DB/cache workload
+when its credential changes). Keep old/new credentials compatible during rollout.
+
+For external services, use an operator-owned override file with
+`postgres.internal: false`, `postgres.host`, `postgres.secret`, and/or
+`redis.internal: false`, `redis.host`, `redis.secret`. Configure `ports.postgres`
+and `ports.redis` for those endpoints. Database/user and network access must exist
+before migration init starts. Never flip a live internal database to an empty
+external endpoint as an upgrade; migrate/verify data and backups first.
+
+Before upgrading, record the Helm revision, release image and PostgreSQL claim
+identity. Take a consistent PostgreSQL backup (including schema, finances,
+outbox/reconciliation jobs and installation configuration) to protected storage
+and verify it can be restored. Apply the pipeline-provided image using the same
+`helm upgrade --install ... --wait` command above. Check init completion,
+`kubectl rollout status deployment/ukassa-app`, `/health/ready`, the unchanged
+claim UID and application state. App replicas run the same advisory-locked
+migrations; never bypass a failed migration to force readiness. A chart/image
+rollback does not undo SQL migrations: verify backward schema compatibility
+before `helm rollback`.
+
+For recovery, stop application writers/workers, preserve the current claim and
+backups, and restore into a separate database/claim first. Verify migration
+history, financial attempts, paid versions and pending jobs before pointing the
+installation at it. Reconcile unresolved external effects before allowing new
+checkout; a database restore cannot undo provider effects. Reattach the retained
+`data-ukassa-postgresql-0` claim when reinstalling the same StatefulSet identity;
+inspect its namespace, storage class and UID before proceeding. Never delete or
+replace a production claim to repair a failed upgrade. Redis can start empty;
+it is never the authority for finances or jobs.
+
+Session (86400s), dialogue (30 days) and requested reservation (7200s) retention
+are independent. Financial retention defaults to 0; automatic financial and
+unfinished-job deletion stays disabled in the first release. Backup retention is
+an operator policy independent of those application settings. Deleting a guest
+session must not stop financial reconciliation. Destructive Compose cleanup
+above is exclusively for disposable synthetic projects; it never applies to
+production data or retained Kubernetes PVCs.
+
 ## S5 verification ownership
 
 | Artifacts | T22 packaging | T23 integrated local evidence |
@@ -197,4 +263,31 @@ before internal PG is available. Compose app waits for migration exit 0.
 
 Only actual runs count as evidence. Integration owns `tests/e2e`, pipeline build
 owns final publication/digests, deploy owns rollout, and public/Live evidence is
-separate. No cluster install/upgrade, recovery, full app TLS or e2e is claimed here.
+separate. Packaging verifies disposable local TLS in Node and Chromium; no cluster
+install/upgrade, recovery, public TLS or integration e2e is claimed here.
+
+## Recorded local packaging verification
+
+On 2026-12-05, `sh scripts/checks/run.sh packaging` completed with **exit 0**
+against committed source `aa392d2aa70f972634a177ce10e1bafbdf0247d3`, using Docker
+Engine 28.5.2 and Compose 5.8.1. This was an executed check, independent of Live
+payment prerequisites. The local app and fixture image tags used that full source
+revision, and their OCI revision labels matched it.
+
+| Observed check | Result |
+| --- | --- |
+| Focused packaging contracts, including failing missing-lockfile/missing-suite/empty-suite cases | 9 files, 19 tests passed |
+| Helm A/B and all internal/external PostgreSQL/Redis combinations, invalid mode diagnostics and render drift | Passed |
+| Base/demo kustomize, double renders and strict Kubernetes 1.32.3 schemas | Each 8 valid resources, 0 invalid, 0 errors, 0 skipped; validator negative cases passed |
+| Both Dockerfiles built without cache; packaged imports, non-root/8080 and revision labels | Passed |
+| Saved-layer credential pattern and excluded-file scans, including client assets | Passed: app 13 layers, fixtures 11 layers |
+| Fresh Compose dependencies, migration completion and idempotent migration rerun | Passed |
+| UI/assets, API/session, authenticated MCP and four fixture roles | Passed; checkout explicitly unavailable |
+| Verified Node/Chromium TLS, rendered UI and same-origin API | Passed |
+| Graceful app shutdown and disposable cleanup | Exit 0; project container/volume/network queries returned no resources |
+
+The execution log was `/tmp/ukassa-packaging-attempt3.log` on the check host;
+this temporary path is not a portable release artifact. `validate` also exited 0
+on the same source. Repeat packaging after integrated feature changes (T23).
+Integration e2e, pipeline publication/registry digests, deployment and mandatory
+Live/public acceptance retain their separate owners and evidence requirements.
