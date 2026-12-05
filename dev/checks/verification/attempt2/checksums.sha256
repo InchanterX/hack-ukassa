@@ -1,3 +1,6 @@
 e0c65e76ca15c8012db55611a4e4a870fb77d49d1836b3963a0e67dd51e3a6e1  dev/checks/verification/attempt2/component.stdout-stderr.log.gz
+b79ba8dc4de68cb2827fd53472d2e79d9d520b7180a41548299f61738d25892c  dev/checks/verification/attempt2/dialogue-file.stdout-stderr.log.gz
 8b02a773dcb1160c09bc3a0fe2166ccbb0f58da4a56153682724eb726bd77e34  dev/checks/verification/attempt2/dialogue-focused.stdout-stderr.log.gz
+b34ac6fada6b53e98b229699681753a02b91431f6d443d1b27cc045d0e97b3a9  dev/checks/verification/attempt2/packaging.stdout-stderr.log.gz
+ecf6b785c49a567e0fe28d44196416d29daeb49be1d5c7e22427da6ceec52e49  dev/checks/verification/attempt2/playwright-pull.stdout-stderr.log.gz
 df1dff8c9f74a8d16ac6552ac4c7095b9f71f5417e96fcadbb5966cc97a75dd2  dev/checks/verification/attempt2/validate.stdout-stderr.log.gz

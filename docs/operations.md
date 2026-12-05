@@ -303,3 +303,32 @@ Node/Chromium TLS and graceful shutdown were therefore not verified in this run;
 repeat the complete packaging command when the pinned Playwright image is
 available. The earlier successful run above remains evidence only for its
 specified source revision.
+
+The continuation on 2026-12-05 completed `sh scripts/checks/run.sh packaging`
+with **exit 0** against source
+`24fb2617f8a265dec898dd85bca04eaed509b3c2`, using Docker Engine 29.1.3 and
+Compose 5.8.0. The pinned Playwright pull succeeded, clearing the earlier
+registry connectivity limitation. All 19 focused tests, Helm A/B/dependency
+combinations, strict schemas/drift, clean image builds/imports/non-root/8080/
+revision checks, layer scans, isolated stack health/migrations, UI/API/MCP and
+four fixture roles passed. Node rejected the CA before trust was installed,
+then passed verified HTTPS readiness; Chromium passed verified TLS, UI rendering
+and the same-origin API. Graceful app shutdown exited 0, and post-cleanup project
+queries found no containers, volumes or networks. Checkout remained explicitly
+unavailable; this is independent packaging evidence.
+
+On that same source, `validate` exited 0, but **component exited 1**: 47 files /
+1,085 tests passed and the agent consent case failed at
+`server/src/modules/agent/dialogue.test.ts:187`, with only a decline decision
+instead of decline followed by confirm. That case passed in isolation. A whole
+dialogue-file rerun exited 1 with 74 passed / 1 failed at line 453: Buy returned
+`completed` instead of `stopped` / `composition_ambiguous` for an unresolved
+soup/bread request. The cause is unproven, and these feature-owned failures remain
+unresolved; no application code, assertion, seed or timeout was changed.
+
+[Portable verification evidence](../dev/checks/verification/attempt2/README.md)
+contains complete lossless stdout/stderr archives, source/tool versions,
+checksums and actual exit codes, including the failures. The continuation commits
+add evidence/documentation only. T23 still repeats packaging after integrated
+feature changes; integration e2e, final build/push/registry digests, deployment
+and mandatory Live/public acceptance retain their separate owners.
