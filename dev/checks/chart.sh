@@ -18,10 +18,18 @@ for setting in store.mode=manual widget.embedding.mode=iframe payment.profile=li
   fi
   grep -q 'must be one of' /tmp/invalid.log
   grep -q "${setting%%=*}" /tmp/invalid.log
+  case "$setting" in
+    store.mode=*) grep -q 'openapi_autogenerate' /tmp/invalid.log ;;
+    widget.embedding.mode=*) grep -q 'same_origin' /tmp/invalid.log ;;
+    payment.profile=*) grep -q 'test' /tmp/invalid.log ;;
+  esac
  done
+for store in a b; do
 for postgres in true false; do
   for redis in true false; do
-    helm template ukassa "$chart" --set "postgres.internal=$postgres,redis.internal=$redis,postgres.host=db.external.test,redis.host=cache.external.test" > /tmp/external.yaml
+    settings="postgres.internal=$postgres,redis.internal=$redis,postgres.host=db.external.test,redis.host=cache.external.test,store.url=https://store-$store.example.test,store.openapiUrl=https://store-$store.example.test/openapi.json,store.docsUrl=https://store-$store.example.test/docs,store.allowlist[0]=https://store-$store.example.test"
+    helm lint --strict "$chart" --set "$settings"
+    helm template ukassa "$chart" --set "$settings" > /tmp/external.yaml
     if [ "$postgres" = false ]; then
       ! grep -q 'kind: StatefulSet' /tmp/external.yaml
       ! grep -q 'volumeClaimTemplates:' /tmp/external.yaml
@@ -36,6 +44,7 @@ for postgres in true false; do
     grep -q 'value: "db.external.test"' /tmp/external.yaml
     grep -q 'value: "cache.external.test"' /tmp/external.yaml
   done
+done
 done
 helm template ukassa "$chart" \
   --set-string image=ukassa-app:source-render-check \
