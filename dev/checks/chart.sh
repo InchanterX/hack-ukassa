@@ -2,6 +2,7 @@
 set -eu
 chart=/workspace/charts/ukassa
 helm lint --strict "$chart"
+helm lint --strict "$chart" -f "$chart/demo-values.yaml"
 helm template ukassa "$chart" > /tmp/base.yaml
 helm template ukassa "$chart" > /tmp/base-repeat.yaml
 cmp /tmp/base.yaml /tmp/base-repeat.yaml
