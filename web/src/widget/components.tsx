@@ -9,13 +9,13 @@ export function money(value: Money) { return `${value.minor.replace(/\B(?=(\d{3}
 // too; this prevents a compromised/old result from turning into an arbitrary
 // browser destination while still allowing a separately configured store CDN.
 function hostAllowed(url: URL, allowedHosts?: readonly string[]): boolean {
-  if (!allowedHosts?.length) return true;
-  return allowedHosts.some(raw => {
+  return Array.isArray(allowedHosts) && allowedHosts.some(raw => {
     try {
-      const configured = /^https:\/\//i.test(raw) ? new URL(raw) : new URL(`https://${raw}`);
-      if (configured.username || configured.password) return false;
-      const samePort = !configured.port || configured.port === url.port;
-      return samePort && (url.hostname === configured.hostname || url.hostname.endsWith(`.${configured.hostname}`));
+      if (typeof raw !== 'string' || /[\\\s]/.test(raw)) return false;
+      const allowed = new URL(raw);
+      if (allowed.protocol !== 'https:' || allowed.username || allowed.password || allowed.search || allowed.hash) return false;
+      const prefix = allowed.pathname;
+      return url.origin === allowed.origin && (url.pathname === prefix || url.pathname.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`));
     } catch { return false; }
   });
 }
@@ -23,7 +23,7 @@ export function safeUrl(value: string | undefined, payment = false, allowedHosts
   if (!value || !/^https:\/\//i.test(value) || /[\\\u0000-\u0020\u007f]/.test(value)) return;
   try {
     const url = new URL(value);
-    if (url.protocol !== 'https:' || url.username || url.password || !hostAllowed(url, allowedHosts)) return;
+    if (url.protocol !== 'https:' || url.username || url.password || (!payment && !hostAllowed(url, allowedHosts))) return;
     if (payment && !['yookassa.ru', 'yoomoney.ru'].includes(url.hostname)) return;
     return url.href;
   } catch { /* malformed URL */ }
