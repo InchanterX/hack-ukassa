@@ -5,8 +5,14 @@ import { Products, OrderCard, safeUrl, HistoryView } from './components';
 import type { Product } from '../../../server/src/generated/store-tools';
 import type { components } from '../../../server/src/generated/browser-api';
 const product: Product = { product_id:'p', name:'<script>bad</script>', price:{minor:'12300',currency:'RUB'}, availability:'available', url:'javascript:alert(1)' };
-const snapshot = { version_id:'B', lines:[], fulfillment:{method:'pickup'}, total:{minor:'100',currency:'RUB'} };
-const order = { id:'o', current_version_id:'B', snapshot, paid_version_id:null, status:'awaiting_confirmation', consent:'none', refunds:[] } as unknown as components['schemas']['Order'];
+type Order = components['schemas']['Order'];
+const snapshot: Order['snapshot'] = {
+ local_order_id:'o', logical_order_id:'o', version_id:'B', external_order_id:'external-B', integration_version_id:'integration',
+ lines:[{product_id:'p-B',name:'Текущий товар B',quantity:2,unit_price:{minor:'200',currency:'RUB'},line_total:{minor:'400',currency:'RUB'}}],
+ fulfillment:{method:'pickup'}, total:{minor:'400',currency:'RUB'},
+ reservation:{reservation_id:'reserve-B',status:'active',expires_at:'2026-01-02T00:00:00Z'}, prepared_at:'2026-01-01T00:00:00Z'
+};
+const order: Order = { id:'o', logical_order_id:'o', version_id:'B', current_version_id:'B', snapshot, paid_version_id:null, status:'awaiting_confirmation', consent:'none', refunds:[] };
 const renderOrder = (o: typeof order) => renderToStaticMarkup(<OrderCard order={o} busy={false} onConsent={() => {}} onPayment={() => {}} />);
 describe('widget display contracts', () => {
  it('renders server-normalized HTTPS store links and CDN images across origins', () => {
@@ -52,7 +58,7 @@ describe('widget display contracts', () => {
  });
  it('escapes external content and rejects unsafe URLs and missing media', () => { const html = renderToStaticMarkup(<Products products={[product]} />); expect(html).toContain('&lt;script&gt;'); expect(html).not.toContain('javascript:'); expect(html).toContain('Нет изображения'); expect(safeUrl('https://evil.example/x', true)).toBeUndefined(); });
  it('compares only shared typed characteristics', () => { const p = {...product, characteristics:[{name:'Вес',value:1,value_type:'number' as const,unit:'г'}]}; expect(renderToStaticMarkup(<Products products={[p,p]} />)).toContain('Сравнение характеристик'); expect(renderToStaticMarkup(<Products products={[p,product]} />)).not.toContain('Сравнение характеристик'); });
- it('guards consent and never treats an acknowledgement alone as fulfillment', () => { expect(renderOrder(order)).toContain('Не подтверждать'); const html = renderOrder({...order,status:'paid_confirmed',paid_version_id:'A',paid_snapshot:{...snapshot,version_id:'A'} as unknown as typeof order.snapshot}); expect(html).toContain('Оплаченная версия'); expect(html).toContain('оформление заказа завершается'); expect(html).not.toContain('Заказ оформлен'); });
+ it('guards consent and never treats an acknowledgement alone as fulfillment', () => { expect(renderOrder(order)).toContain('Не подтверждать'); const html = renderOrder({...order,status:'paid_confirmed',paid_version_id:'A',paid_snapshot:{...snapshot,version_id:'A'}}); expect(html).toContain('Оплаченная версия'); expect(html).toContain('оформление заказа завершается'); expect(html).not.toContain('Заказ оформлен'); });
 });
 
 describe('history and paid business outcomes', () => {
@@ -71,21 +77,53 @@ describe('history and paid business outcomes', () => {
   expect(renderToStaticMarkup(<HistoryView history={history} currency="USD" />)).toBe('');
   expect(renderToStaticMarkup(<HistoryView history={{...history,points:[{...history.points[0],date:'bad'}]}} currency="RUB" />)).toBe('');
  });
- it('shows review reason and only shows success for fulfilled committed', () => {
-  const base = {...order, paid_version_id:'A',paid_snapshot:{...snapshot,version_id:'A'} as unknown as typeof order.snapshot};
-  const ack = {event_id:'e',result:'processed' as const,fulfillment_outcome:'fulfilled' as const,reservation_status:'committed' as const};
-  const success = renderOrder({...base,status:'paid_confirmed',business_ack:ack});
-  expect(success).toContain('Текущая версия — B');
-  expect(success).toContain('Оплаченная версия — A');
-  expect(success).toContain('Заказ оформлен');
-  for (const reservation_status of ['released', 'expired'] as const) {
-   const review = renderOrder({...base,status:'requires_review',business_ack:{...ack,fulfillment_outcome:'cannot_fulfill',reservation_status,reason:'Нет товара'}});
-   expect(review).toContain('Оплата: succeeded; доставка уведомления: delivered');
-   expect(review).toContain('Требуется сотрудник: Нет товара');
-   expect(review).not.toContain('Заказ оформлен');
-  }
-  const outage = renderOrder({...base,status:'paid_pending_business',business_ack:ack});
-  expect(outage).toContain('Оплата получена, оформление заказа завершается');
-  expect(outage).not.toContain('Заказ оформлен');
+ const paid: Order = {
+  ...order, consent:'confirmed', paid_version_id:'A', status:'paid_pending_business', delivery_status:'needs_retry',
+  paid_snapshot:{...snapshot,version_id:'A',external_order_id:'external-A',
+   lines:[{product_id:'p-A',name:'Оплаченный товар A',quantity:1,unit_price:{minor:'100',currency:'RUB'},line_total:{minor:'100',currency:'RUB'}}],
+   total:{minor:'100',currency:'RUB'},reservation:{...snapshot.reservation,reservation_id:'reserve-A'}},
+  attempt:{id:'attempt-A',order_id:'o',logical_order_id:'o',version_id:'A',order_version_id:'A',status:'succeeded',amount:{minor:'100',currency:'RUB'}}
+ };
+ const ack = {event_id:'e-A',result:'processed' as const,fulfillment_outcome:'fulfilled' as const,reservation_status:'committed' as const};
+ function expectSeparateVersions(html: string) {
+  expect(html).toContain('Текущая версия — B');
+  expect(html).toContain('Текущий товар B × 2 — 400 коп. RUB');
+  expect(html).toContain('Оплаченная версия — A');
+  expect(html).toContain('Оплаченный товар A × 1 — 100 коп. RUB');
+  expect(html).not.toContain('Получить ссылку для оплаты');
+  expect(html).not.toContain('Оплатить в ЮKassa');
+ }
+ it.each(['processed', 'already_processed'] as const)('shows order success only with fulfilled+committed (%s)', result => {
+  const html = renderOrder({...paid,status:'paid_confirmed',delivery_status:'delivered',business_ack:{...ack,result}});
+  expectSeparateVersions(html);
+  expect(html).toContain('✓ Заказ оформлен');
+  expect(html).not.toContain('Требуется сотрудник');
+ });
+ it.each(['released', 'expired'] as const)('keeps succeeded/delivered and requires review and staff after cannot_fulfill + %s', reservation_status => {
+  const html = renderOrder({...paid,status:'requires_review',delivery_status:'delivered',business_ack:{...ack,fulfillment_outcome:'cannot_fulfill',reservation_status,reason:'Нет товара'}});
+  expectSeparateVersions(html);
+  expect(html).toContain('requires_review');
+  expect(html).toContain('Оплата: succeeded; доставка уведомления: delivered');
+  expect(html).toContain('Требуется сотрудник: Нет товара');
+  expect(html).not.toContain('Заказ оформлен');
+  expect(html).not.toContain('Возврат:');
+ });
+ it('shows authoritative paid_pending_business during outage after late success A with current B', () => {
+  // No business ack has arrived; a financial success alone cannot fulfill A or B.
+  const html = renderOrder(paid);
+  expectSeparateVersions(html);
+  expect(html).toContain('◷ Оплата получена, оформление заказа завершается');
+  expect(html).not.toContain('Заказ оформлен');
+  expect(html).not.toContain('delivered');
+ });
+ it.each([
+  {name:'ack without terminal status',order:{...paid,business_ack:ack}},
+  {name:'missing ack',order:{...paid,status:'paid_confirmed' as const}},
+  {name:'uncommitted reserve',order:{...paid,status:'paid_confirmed' as const,business_ack:{...ack,reservation_status:'active' as const}}},
+  {name:'missing refusal reason',order:{...paid,status:'requires_review' as const,business_ack:{...ack,fulfillment_outcome:'cannot_fulfill' as const,reservation_status:'released' as const}}}
+ ])('does not invent fulfillment for $name', ({order}) => {
+  const html = renderOrder(order);
+  expect(html).toContain('Оплата получена, оформление заказа завершается');
+  expect(html).not.toContain('Заказ оформлен');
  });
 });
