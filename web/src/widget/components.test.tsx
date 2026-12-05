@@ -56,8 +56,17 @@ describe('widget display contracts', () => {
 });
 
 describe('history and paid business outcomes', () => {
+ const history = {product_id:'p',points:[{date:'2026-01-01T00:00:00Z',price:{minor:'100',currency:'RUB'}}]};
+ it('gates history data and graph through Products, including the flag-off case', () => {
+  const available = renderToStaticMarkup(<Products products={[product]} resultId="result" historyEnabled historyByProduct={{p: history}} />);
+  const unavailable = renderToStaticMarkup(<Products products={[product]} resultId="result" historyEnabled historyByProduct={{p: null}} />);
+  const disabled = renderToStaticMarkup(<Products products={[product]} resultId="result" historyEnabled={false} historyByProduct={{p: history}} />);
+  expect(available).toContain('График истории цены');
+  expect(unavailable).not.toContain('График истории цены');
+  expect(disabled).not.toContain('График истории цены');
+  expect(disabled).not.toContain('История цены');
+ });
  it('requires dated same-currency history for a graph', () => {
-  const history = {product_id:'p',points:[{date:'2026-01-01T00:00:00Z',price:{minor:'100',currency:'RUB'}}]};
   expect(renderToStaticMarkup(<HistoryView history={history} currency="RUB" />)).toContain('График истории цены');
   expect(renderToStaticMarkup(<HistoryView history={history} currency="USD" />)).toBe('');
   expect(renderToStaticMarkup(<HistoryView history={{...history,points:[{...history.points[0],date:'bad'}]}} currency="RUB" />)).toBe('');
@@ -65,8 +74,18 @@ describe('history and paid business outcomes', () => {
  it('shows review reason and only shows success for fulfilled committed', () => {
   const base = {...order, paid_version_id:'A',paid_snapshot:{...snapshot,version_id:'A'} as unknown as typeof order.snapshot};
   const ack = {event_id:'e',result:'processed' as const,fulfillment_outcome:'fulfilled' as const,reservation_status:'committed' as const};
-  expect(renderOrder({...base,status:'paid_confirmed',business_ack:ack})).toContain('Заказ оформлен');
-  expect(renderOrder({...base,status:'requires_review',business_ack:{...ack,fulfillment_outcome:'cannot_fulfill',reservation_status:'released',reason:'Нет товара'}})).toContain('Требуется сотрудник: Нет товара');
-  expect(renderOrder({...base,status:'paid_pending_business',business_ack:ack})).not.toContain('Заказ оформлен');
+  const success = renderOrder({...base,status:'paid_confirmed',business_ack:ack});
+  expect(success).toContain('Текущая версия — B');
+  expect(success).toContain('Оплаченная версия — A');
+  expect(success).toContain('Заказ оформлен');
+  for (const reservation_status of ['released', 'expired'] as const) {
+   const review = renderOrder({...base,status:'requires_review',business_ack:{...ack,fulfillment_outcome:'cannot_fulfill',reservation_status,reason:'Нет товара'}});
+   expect(review).toContain('Оплата: succeeded; доставка уведомления: delivered');
+   expect(review).toContain('Требуется сотрудник: Нет товара');
+   expect(review).not.toContain('Заказ оформлен');
+  }
+  const outage = renderOrder({...base,status:'paid_pending_business',business_ack:ack});
+  expect(outage).toContain('Оплата получена, оформление заказа завершается');
+  expect(outage).not.toContain('Заказ оформлен');
  });
 });
