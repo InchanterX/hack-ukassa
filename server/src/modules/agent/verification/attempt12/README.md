@@ -18,6 +18,7 @@ or substitute checkout path were introduced.
 | `server/src/modules/orders/policy.ts:17` | `RequestPolicy` has only basket-wide `excluded_ingredients: string[]`; `items` are normalized IDs/variants/quantities. |
 | `server/src/modules/orders/policy.ts:27` | The runtime schema sets `additionalProperties: false` both at the root and on items. Neither `items[].excluded_ingredients` nor a root `item_exclusions` map is accepted. `requestPolicy` throws `request_incomplete` / `invalid_request` at line 36. |
 | `server/src/modules/orders/service.ts:35`, `repository.ts:149` | Actual public `OrdersService.editCart` delegates to repository validation before SQL. A TypeScript cast cannot bypass that schema. |
+| `server/src/modules/orders/repository.ts:264` | Preparation currently forwards `policy.items` directly as normalized `PrepareInput.items`; an item-field extension must project IDs/variants/quantities here rather than leaking policy metadata into the store wire schema. |
 | `server/src/modules/orders/policy.ts:63`, `:80` | `verifyProducts` and `verifySnapshot` apply the same exclusions to every product and line. |
 | `server/src/modules/orders/service.ts:45`, `:104`, `:126` | Preparation and subsequent consent/payment revalidation use that persisted policy. A check only in the agent candidate loop cannot express or preserve local scope at these boundaries. |
 
@@ -42,7 +43,9 @@ The Orders owner must expose a durable per-product/variant exclusion policy in
 `RequestPolicy` and its runtime schema, alongside explicit basket-wide exclusions.
 For example, optional `items[].excluded_ingredients` could hold local exclusions;
 the existing root list could retain global semantics. This is a proposed shape,
-not an approved or implemented contract. Both `verifyProducts` and line checks in
+not an approved or implemented contract. An item-field approach also needs the
+normalized wire projection at `orders/repository.ts:264`; a separate scoped map
+must reject references outside the policy's product/variant items. Both `verifyProducts` and line checks in
 `verifySnapshot` must use global plus the matching item's local exclusions.
 The effective constraints must survive cart bindings, immutable version proofs,
 reload, prepare and consent/begin revalidation. Unknown composition must block
