@@ -14,17 +14,22 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 function Widget() {
   const [state, setState] = useState<State>(); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [cart, setCart] = useState(false); const [text, setText] = useState(''); const [expired, setExpired] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null); const refreshSequence = useRef(0);
-  const refresh = useCallback(async () => { const sequence = ++refreshSequence.current; try { const next = await call<State>('/api/session/state'); if (sequence !== refreshSequence.current) return; setState(next); setExpired(false); setError(''); } catch (e) { if (sequence !== refreshSequence.current) return; const message = (e as Error).message; if (message.startsWith('Сессия истекла')) { setState(undefined); setExpired(true); } setError(message); } }, []);
-  useEffect(() => { void refresh(); const timer = setInterval(() => void refresh(), 5000); return () => clearInterval(timer); }, [refresh]);
+  const authoritativeState = useRef<State | undefined>(undefined);
+  const refresh = useCallback(async () => { const sequence = ++refreshSequence.current; try { const next = await call<State>('/api/session/state'); if (sequence !== refreshSequence.current) return; authoritativeState.current = next; setState(next); setExpired(false); setError(''); } catch (e) { if (sequence !== refreshSequence.current) return; const message = (e as Error).message; if (message.startsWith('Сессия истекла')) { authoritativeState.current = undefined; setState(undefined); setExpired(true); } setError(message); } }, []);
+  useEffect(() => { void refresh(); const timer = setInterval(() => void refresh(), 5000); return () => { clearInterval(timer); ++refreshSequence.current; authoritativeState.current = undefined; }; }, [refresh]);
   async function run(action: () => Promise<unknown>) { if (busy) return; setBusy(true); try { await action(); await refresh(); } catch (e) { setError((e as Error).message); await refresh(); setError((e as Error).message); } finally { setBusy(false); } }
   function consent(o: Order, decision: 'confirm' | 'decline') { void run(() => call(`/api/orders/${encodeURIComponent(o.id)}/consent`, { version_id: o.current_version_id, decision })); }
   function payment(o: Order) {
-    const capabilities = state?.capabilities;
-    if (!isPaymentActionAllowed(o, capabilities?.checkout_available)) {
-      setError(capabilities?.checkout_reason ? `Оформление недоступно: ${capabilities.checkout_reason}` : 'Оформление недоступно. Обновите состояние и попробуйте позже.');
+    // A retained card callback may outlive its render. Recheck the latest
+    // accepted server state rather than treating its captured order as authority.
+    const latest = authoritativeState.current;
+    const capabilities = latest?.capabilities;
+    const currentOrder = latest?.orders.find(current => current.id === o.id);
+    if (!currentOrder || !isPaymentActionAllowed(currentOrder, capabilities?.checkout_available) || !isPaymentActionAllowed(o, capabilities?.checkout_available) || o.current_version_id !== currentOrder.current_version_id) {
+      setError(capabilities?.checkout_available !== true ? `Оформление недоступно: ${capabilities?.checkout_reason || 'причина не указана сервером'}` : 'Версия или согласие изменились. Обновите текущую карту и подтвердите согласие заново.');
       return;
     }
-    void run(() => call(`/api/orders/${encodeURIComponent(o.id)}/payment`, { version_id: o.current_version_id, operation_key: crypto.randomUUID() }));
+    void run(() => call(`/api/orders/${encodeURIComponent(currentOrder.id)}/payment`, { version_id: currentOrder.current_version_id, operation_key: crypto.randomUUID() }));
   }
   function send(e: React.FormEvent) { e.preventDefault(); const value = text.trim(); if (!value || !state) return; void run(async () => { await call('/api/chat/runs', { conversation_id: state.conversation.id, text: value, operation_key: crypto.randomUUID() }); setText(''); if (input.current) input.current.style.height = ''; }); }
   return <div className="widget"><header className="w-header"><div><strong>Ассистент</strong><img className="w-logo" src={logo} alt="ЮKassa" /></div><div className="w-actions"><button type="button" disabled={!state?.cart.items.length} onClick={() => setCart(!cart)}>{cart ? 'Закрыть корзину' : 'Корзина'}</button><button type="button" disabled={!state?.cart.items.length} onClick={() => { setCart(false); setText('Оформить заказ'); input.current?.focus(); }}>Оформить</button></div></header>
