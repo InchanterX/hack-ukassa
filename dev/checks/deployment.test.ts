@@ -95,3 +95,12 @@ it('accounts for upstream and local image references without inventing release d
   expect(Object.keys(yaml('deploy/secrets.yaml'))).toEqual(['secrets']);
   for (const secret of yaml('deploy/secrets.yaml').secrets) expect(Object.keys(secret).sort()).toEqual(['keys', 'name']);
 });
+
+it('leaves the disposable Compose network and volumes scoped to the project', () => {
+  const compose = yaml('compose.yaml');
+  expect(compose.networks?.default?.name).toBeUndefined();
+  for (const volume of Object.values(compose.volumes) as any[]) {
+    expect(volume?.name).toBeUndefined();
+    expect(volume?.external).not.toBe(true);
+  }
+});
