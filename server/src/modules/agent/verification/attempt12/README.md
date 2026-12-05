@@ -125,6 +125,30 @@ evidence. No implementation was changed between these runs. These are behavioral
 assertion failures, not installation errors or Fastify warnings.
 
 Exact `sh scripts/checks/run.sh validate`: actual exit **0**. Contract generation,
-typechecks, workspace builds and schema compilation passed. The standard
-`component` result and full retained logs will be recorded before handoff. Passing
-existing checks does not close the six new observed scope failures.
+typechecks, workspace builds and schema compilation passed.
+
+Exact `sh scripts/checks/run.sh component`: actual exit **0**, 37 files / 921 tests
+passed, duration 224.32s. This includes all 64 original production dialogue cases.
+No FAIL / Failed Tests / Failed Suites / Unhandled Errors / Unhandled Rejection /
+Uncaught Exception markers occur in its complete log. Passing existing checks
+does not close the six new observed scope failures.
+
+Complete stdout/stderr is retained losslessly in the corresponding `.log.gz`
+archives; each decompression was compared byte-for-byte. `.exit` files preserve
+the actual exits captured immediately after each command, without a pipeline.
+`production-scope.failures.txt` retains the corrected FAIL/assertion/stack traces
+and summary without repeating passing tests. That full diagnostic log also has
+no Unhandled Errors / Unhandled Rejection / Uncaught Exception markers. The
+initial invalid-case-data diagnostic log is explicitly named
+`production-initial-invalid` and is not the authoritative reproduction.
+
+`source.txt` identifies the received baseline SHA/tree and verifies unchanged
+runtime/test/interface file hashes against that commit. Owned diagnostic artifacts
+were present during checks; the complete checkout was not a clean baseline tree.
+Subsequent documentation/log commits do not change the checked runtime, registered
+tests or probe sources. `raw-logs.sha256` records uncompressed log hashes;
+`checksums.sha256` covers retained artifacts. Original logs and exits are also
+available at `/tmp/agent-attempt12-*.{stdout-stderr.log,exit}` in this workspace.
+
+No scope implementation or Live success is claimed. Conductor retains scheduling,
+cross-owner work assignment, standard checks, review and acceptance.
