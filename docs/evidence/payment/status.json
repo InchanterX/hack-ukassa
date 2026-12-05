@@ -1,6 +1,6 @@
 {
   "task": "T03",
-  "recordedAt": "2026-12-04T12:30:36Z",
+  "recordedAt": "2026-12-04T22:07:09Z",
   "implementationRevision": "eed63f9f20bdf34913612ec6712534b0681bb608",
   "status": "open",
   "requirement": "R04",
@@ -9,6 +9,7 @@
   "T16": "blocked",
   "livePaymentCallsAttempted": 0,
   "realEvidenceBundle": null,
+  "reviewedMcpMapping": null,
   "authorizedNetworkRunner": null,
   "operatorChannel": {
     "status": "specified_not_executed",
@@ -28,7 +29,7 @@
     "secretScope": "operator_to_verify_test_shop_1555147",
     "musicianSecretAccess": false,
     "tokenValueSupplied": false,
-    "runbook": "scripts/payment-probe/k8s-node1.md"
+    "runbook": "scripts/payment-probe/README.md"
   },
   "notifications": {
     "configurationSource": "human task instruction, attempt 5",
@@ -66,18 +67,36 @@
   ],
   "liveGuarantees": "not_verified",
   "localTestsAreLiveEvidence": false,
-  "runbook": "scripts/payment-probe/k8s-node1.md",
+  "runbook": "scripts/payment-probe/README.md",
   "T22Handoff": "Align runtime/chart endpoint, PAYMENT_MCP_TOKEN Secret ref, public origin/callback route and namespace against operatorChannel and notifications; deployment is not verified by these references",
   "mapping": "docs/contracts/payment-observed.md",
   "localChecks": {
     "validate": "pass",
     "component": "pass",
-    "componentTests": 150,
+    "componentTests": 846,
+    "componentFiles": 34,
     "ownedPaymentTests": 131,
-    "environment": "pinned Node24.11.1 check image; dedicated t03-a5 dependency volume; details distinguish task and main overlay",
+    "environment": "pinned Node24.11.1 check image; dedicated t03-q20-a2-check-sohiv4-dependencies volume; task checks run sequentially; other check containers observed on shared Docker host",
     "details": "docs/evidence/payment/local-checks.md",
-    "testedRevision": "2bbc975bac143d2b7820221ae468a4d169860097",
-    "recordedAt": "2026-12-04"
+    "testedRevision": "e19ce455592ad52f29214fe8af90f0168cfb8673",
+    "validateTestedRevision": "393612376447cbf22b13cb873ca760d68de212a9",
+    "mainRevision": "4c5678f8368dfd0a86a44df07b01eefb064e863c",
+    "recordedAt": "2026-12-04T22:07:09Z",
+    "componentStartUtc": "2026-12-04T22:02:56Z",
+    "componentDurationSeconds": 209.3,
+    "scope": "Q20 attempt 2 local checks only; executable sources unchanged between tested revisions and this evidence update; no live MCP proof"
+  },
+  "q20PreviousCheckFeedback": {
+    "source": "Conductor feedback supplied with Q20 attempt 2",
+    "component": "fail",
+    "passedTests": 844,
+    "failedTests": 2,
+    "failures": [
+      "dev/fixtures/src/runtime.test.ts: store-b lost-reply replay after restart exceeded 5000ms",
+      "server/src/modules/executor/orders-policy.test.ts: concurrent first-order identity allocation had no fulfilled outcome"
+    ],
+    "cause": "not_established",
+    "paymentProviderTests": "26 passed in supplied feedback; this does not establish a full-suite pass or live MCP evidence"
   },
   "accessDiscovery": {
     "scope": "current authoring continuation; operator execution is external",
@@ -98,6 +117,15 @@
     "component": "pass",
     "componentTests": 504,
     "componentFiles": 20,
-    "cliStartup": "pass_expected_usage_exit_2_no_network"
+    "cliStartup": "pass_expected_usage_exit_2_no_network",
+    "historicalNote": "Historical pre-merge overlay at mainRevision; T03 was subsequently merged at mergeRevision. These checks do not verify a later revision or live behavior."
+  },
+  "mergeRevision": "d61c589b89bbebf5fd227559e17c974475f34105",
+  "decisionQ20": {
+    "t03Merged": true,
+    "operatorLiveProbe": "not_executed",
+    "verifiedBundleProvided": false,
+    "t16Prerequisite": "open",
+    "operatorInstructions": "scripts/payment-probe/README.md in current main"
   }
 }

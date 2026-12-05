@@ -120,7 +120,7 @@ services:
     working_dir: /workspace
     tmpfs: [/workspace:exec]
     volumes:
-      - check_node_modules:/workspace/node_modules
+      - /workspace/node_modules
     environment: {CI: 'true'}
     entrypoint: [sh, dev/checks/entrypoint.sh]
     profiles: [check]
@@ -145,7 +145,6 @@ volumes:
   postgres_data:
   caddy_data:
   public_ca:
-  check_node_modules:
   e2e_node_modules:
 
 networks:

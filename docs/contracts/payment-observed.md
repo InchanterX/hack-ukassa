@@ -1,7 +1,8 @@
 # Payment MCP observation and binding status
 
 **T03 OPEN; T16 BLOCKED; R04 BLOCKER.** Updated 2026-12-04 from the attempt-5
-human instruction. The operator channel is specified: `k8s-node1`, MCP
+human instruction and Q20 continuation. The operator channel is specified:
+`k8s-node1`, MCP
 `https://mcp.yookassa.ru`, test shop `1555147`, Bearer MCP token. The agreed
 credential reference is namespace `hack-ukassa`, Secret `ukassa-yookassa`, key
 `mcp-token`, backend env `PAYMENT_MCP_TOKEN`. This supersedes the earlier missing
@@ -10,6 +11,16 @@ arrived; the Secret's presence, scope and accessibility are not established.
 Musician has no Kubernetes Secret access. No external payment or Secret lookup
 was attempted in this authoring continuation. No token value is supplied,
 requested or stored here. This document contains no observed external wire mapping.
+
+## Q20 continuation (2026-12-04)
+
+T03 was merged at `d61c589b89bbebf5fd227559e17c974475f34105`, but the
+operator live probe has not been executed and no verified bundle has been
+provided through the Orchestra attachment channel. Merge is not live evidence:
+T03 remains open, `checkout=false`, no real bundle or reviewed MCP mapping is
+available, and the T16 prerequisite remains open (T16 blocked). For operator
+execution, use [`scripts/payment-probe/README.md`](../../scripts/payment-probe/README.md)
+in current main; do not treat historical local checks as verification.
 
 Notifications are reported configured at
 `https://ukassa.hack.faberge-eggs.ru/api/provider/notifications` for
