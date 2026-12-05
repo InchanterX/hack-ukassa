@@ -1,5 +1,7 @@
 # Upstream OCI index digests verified against Docker Hub/MCR on 2026-12-03.
 # Local source refs are development inputs; pipeline build owns release digests.
+# Kubernetes validator ref verified 2026-12-05; includes kubectl 1.32.3,
+# kustomize 5.6.0 and kubeconform 0.6.7. Schema commit is pinned in kubernetes.sh.
 images:
   - {role: app, environment: production, sourceRevision: 88bcb99, context: ., dockerfile: Dockerfile, local: 'ukassa-app:source-88bcb99', releaseDigest: pending-build}
   - {role: fixtures, environment: check, sourceRevision: 88bcb99, context: ., dockerfile: dev/fixtures/Dockerfile, local: 'ukassa-fixtures:source-88bcb99', releaseDigest: pending-build}

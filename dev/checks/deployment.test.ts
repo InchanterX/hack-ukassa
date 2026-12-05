@@ -94,6 +94,24 @@ it('accounts for upstream and local image references without inventing release d
   expect(renderer).toContain(inventory.find((i: any) => i.role === 'renderer').ref);
   expect(Object.keys(yaml('deploy/secrets.yaml'))).toEqual(['secrets']);
   for (const secret of yaml('deploy/secrets.yaml').secrets) expect(Object.keys(secret).sort()).toEqual(['keys', 'name']);
+  // Every pinned script tool is inventoried too, including schema tooling.
+  for (const file of ['scripts/checks/render.sh', 'scripts/checks/run.sh', 'scripts/checks/packaging.sh', 'scripts/render-deploy.sh']) {
+    for (const match of read(file).matchAll(/[a-z0-9][a-z0-9./_-]*:[a-zA-Z0-9._-]+@sha256:[a-f0-9]{64}/g)) expect(refs.has(match[0]), `${file}: ${match[0]}`).toBe(true);
+  }
+  const expected = yaml('deploy/secrets.yaml').secrets.flatMap((s: any) => s.keys.map((key: string) => `${s.name}/${key}`)).sort();
+  for (const path of ['deploy/base/resources.yaml', 'deploy/overlays/demo/resources.yaml']) {
+    const actual = new Set<string>();
+    function walk(value: any) {
+      if (!value || typeof value !== 'object') return;
+      if (value.secretKeyRef) actual.add(`${value.secretKeyRef.name}/${value.secretKeyRef.key}`);
+      if (value.secretName) for (const key of ['tls.crt', 'tls.key']) actual.add(`${value.secretName}/${key}`);
+      for (const child of Object.values(value)) walk(child);
+    }
+    const docs = documents(path);
+    walk(docs);
+    expect([...actual].sort()).toEqual(expected);
+    expect(read(path)).not.toMatch(/ukassa-fixtures|store-a:8080|store-b:8080|kind: Secret/);
+  }
 });
 
 it('leaves the disposable Compose network and volumes scoped to the project', () => {
@@ -103,4 +121,9 @@ it('leaves the disposable Compose network and volumes scoped to the project', ()
     expect(volume?.name).toBeUndefined();
     expect(volume?.external).not.toBe(true);
   }
+  expect(compose.services.proxy.environment.CADDY_CONFIG).toBe(read('dev/proxy/Caddyfile'));
+  expect(compose.services.proxy.volumes).not.toContain('./dev/proxy/Caddyfile:/etc/caddy/Caddyfile:ro');
+  expect(compose.services.app.depends_on.migrations.condition).toBe('service_completed_successfully');
+  expect(compose.services.e2e.depends_on.proxy.condition).toBe('service_healthy');
+  expect(compose.services.proxy.healthcheck.test.join(' ')).toContain('--cacert /public-ca/root.crt');
 });
