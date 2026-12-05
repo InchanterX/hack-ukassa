@@ -26,17 +26,22 @@ export function HistoryView({ history, currency }: { history: History; currency:
   const points = values.map((value, i) => `${values.length === 1 ? 50 : i * 100 / (values.length - 1)},${90 - (value - min) * 80 / (max - min || 1)}`).join(' ');
   return <section><h5>История цены</h5><svg viewBox="0 0 100 100" role="img" aria-label="График истории цены"><polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" /></svg><ul>{history.points.map((p, i) => <li key={i}>{p.date}: {money(p.price)}</li>)}</ul></section>;
 }
-function ProductHistory({ resultId, product }: { resultId: string; product: Product }) {
-  const [history, setHistory] = useState<History>();
-  useEffect(() => { const controller = new AbortController(); void fetch(`/api/results/${encodeURIComponent(resultId)}/products/${encodeURIComponent(product.product_id)}/price-history`, { credentials: 'same-origin', signal: controller.signal }).then(r => r.ok ? r.json() : undefined).then((value: History | undefined) => { if (value?.product_id === product.product_id && Array.isArray(value.points)) setHistory(value); }).catch(() => {}); return () => controller.abort(); }, [resultId, product.product_id]);
+function ProductHistory({ resultId, product, initialHistory, hasInitial }: { resultId: string; product: Product; initialHistory?: History | null; hasInitial: boolean }) {
+  const [history, setHistory] = useState<History | undefined>(initialHistory ?? undefined);
+  useEffect(() => {
+    // A cached server response is already authoritative for this display. A
+    // null entry records an unavailable response and must not retry on render.
+    if (hasInitial) return;
+    const controller = new AbortController(); void fetch(`/api/results/${encodeURIComponent(resultId)}/products/${encodeURIComponent(product.product_id)}/price-history`, { credentials: 'same-origin', signal: controller.signal }).then(r => r.ok ? r.json() : undefined).then((value: History | undefined) => { if (value?.product_id === product.product_id && Array.isArray(value.points)) setHistory(value); }).catch(() => {}); return () => controller.abort();
+  }, [hasInitial, resultId, product.product_id]);
   return history ? <HistoryView history={history} currency={product.price.currency} /> : null;
 }
-export function Products({ products, resultId, historyEnabled = false }: { products: Product[]; resultId?: string; historyEnabled?: boolean }) {
+export function Products({ products, resultId, historyEnabled = false, historyByProduct }: { products: Product[]; resultId?: string; historyEnabled?: boolean; historyByProduct?: Record<string, History | null> }) {
   const comparable = products.length > 1 ? (products[0].characteristics ?? []).filter(c => products.slice(1).every(p => p.characteristics?.some(x => x.name === c.name && x.unit === c.unit && x.value_type === c.value_type))) : [];
   return <><div className="w-products">{products.map((p, i) => <article className="w-card" key={`${p.product_id}-${i}`}>
     {safeUrl(p.image_url) ? <img src={safeUrl(p.image_url)} alt={p.name} referrerPolicy="no-referrer" /> : <div className="w-placeholder" aria-label="Нет изображения">Нет изображения</div>}
     <h4>{p.name}</h4><strong>{money(p.price)}</strong>{p.discount && <p>Скидка: {money(p.discount)}</p>}{p.description && <p>{p.description}</p>}
-    {historyEnabled && resultId && <ProductHistory resultId={resultId} product={p} />}
+    {historyEnabled && resultId && <ProductHistory resultId={resultId} product={p} initialHistory={historyByProduct?.[p.product_id]} hasInitial={!!historyByProduct && Object.prototype.hasOwnProperty.call(historyByProduct, p.product_id)} />}
     {safeUrl(p.url) && <a href={safeUrl(p.url)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Открыть товар</a>}
   </article>)}</div>{comparable.length > 0 && <div className="w-table"><table><caption>Сравнение характеристик</caption><thead><tr><th>Характеристика</th>{products.map((p, i) => <th key={i}>{p.name}</th>)}</tr></thead><tbody>{comparable.map((c, i) => <tr key={i}><th>{c.name}{c.unit ? `, ${c.unit}` : ''}</th>{products.map((p, j) => <td key={j}>{String(p.characteristics?.find(x => x.name === c.name && x.unit === c.unit && x.value_type === c.value_type)?.value ?? '—')}</td>)}</tr>)}</tbody></table></div>}</>;
 }
