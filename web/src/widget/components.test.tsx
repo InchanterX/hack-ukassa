@@ -120,10 +120,22 @@ describe('history and paid business outcomes', () => {
   {name:'ack without terminal status',order:{...paid,business_ack:ack}},
   {name:'missing ack',order:{...paid,status:'paid_confirmed' as const}},
   {name:'uncommitted reserve',order:{...paid,status:'paid_confirmed' as const,business_ack:{...ack,reservation_status:'active' as const}}},
+  {name:'refused fulfillment despite committed reserve',order:{...paid,status:'paid_confirmed' as const,business_ack:{...ack,fulfillment_outcome:'cannot_fulfill' as const,reason:'Нет товара'}}},
+  {name:'non-refusal with a released reserve',order:{...paid,status:'requires_review' as const,business_ack:{...ack,reservation_status:'released' as const,reason:'Нет товара'}}},
   {name:'missing refusal reason',order:{...paid,status:'requires_review' as const,business_ack:{...ack,fulfillment_outcome:'cannot_fulfill' as const,reservation_status:'released' as const}}}
  ])('does not invent fulfillment for $name', ({order}) => {
   const html = renderOrder(order);
   expect(html).toContain('Оплата получена, оформление заказа завершается');
+  expect(html).not.toContain('Заказ оформлен');
+ });
+ it('does not invent succeeded or delivered when the server omits those statuses', () => {
+  const html = renderOrder({...paid,status:'requires_review',attempt:undefined,delivery_status:undefined,
+   business_ack:{...ack,fulfillment_outcome:'cannot_fulfill',reservation_status:'expired',reason:'Нет товара'}});
+  expect(html).toContain('requires_review');
+  expect(html).toContain('Оплата: статус недоступен; доставка уведомления: статус недоступен');
+  expect(html).toContain('Требуется сотрудник: Нет товара');
+  expect(html).not.toContain('succeeded');
+  expect(html).not.toContain('delivered');
   expect(html).not.toContain('Заказ оформлен');
  });
 });
