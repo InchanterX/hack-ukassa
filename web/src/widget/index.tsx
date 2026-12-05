@@ -13,8 +13,8 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 }
 function Widget() {
   const [state, setState] = useState<State>(); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [cart, setCart] = useState(false); const [text, setText] = useState(''); const [expired, setExpired] = useState(false);
-  const input = useRef<HTMLTextAreaElement>(null);
-  const refresh = useCallback(async () => { try { setState(await call<State>('/api/session/state')); setExpired(false); setError(''); } catch (e) { const message = (e as Error).message; if (message.startsWith('Сессия истекла')) { setState(undefined); setExpired(true); } setError(message); } }, []);
+  const input = useRef<HTMLTextAreaElement>(null); const refreshSequence = useRef(0);
+  const refresh = useCallback(async () => { const sequence = ++refreshSequence.current; try { const next = await call<State>('/api/session/state'); if (sequence !== refreshSequence.current) return; setState(next); setExpired(false); setError(''); } catch (e) { if (sequence !== refreshSequence.current) return; const message = (e as Error).message; if (message.startsWith('Сессия истекла')) { setState(undefined); setExpired(true); } setError(message); } }, []);
   useEffect(() => { void refresh(); const timer = setInterval(() => void refresh(), 5000); return () => clearInterval(timer); }, [refresh]);
   async function run(action: () => Promise<unknown>) { if (busy) return; setBusy(true); try { await action(); await refresh(); } catch (e) { setError((e as Error).message); await refresh(); setError((e as Error).message); } finally { setBusy(false); } }
   function consent(o: Order, decision: 'confirm' | 'decline') { void run(() => call(`/api/orders/${encodeURIComponent(o.id)}/consent`, { version_id: o.current_version_id, decision })); }
