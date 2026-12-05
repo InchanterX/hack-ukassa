@@ -228,6 +228,59 @@ describe('checkout with PostgreSQL 17 and explicit offline provider (no live MCP
     expect(provider.creates).toEqual([]); expect(await rows('reconciliation_jobs')).toHaveLength(1);
   });
 
+  it.each(['session', 'reserve', 'integration', 'decline'])('final dispatch rejects %s changes after the attempt committed', async fault => {
+    await confirm(); const saved = await app.orders.revalidate(owner, orderId, version, bound);
+    const repo = app.payments.repository;
+    const begun = await repo.begin(owner, saved, { version_id: version, operation_key: 'paused-send' });
+    if (!begun.inserted) throw new Error('expected initial dispatch claim');
+    const { row, claim } = begun;
+    if (fault === 'session') await pool.query(`UPDATE guest_sessions SET revoked_at=clock_timestamp() WHERE id=$1`, [owner.sessionId]);
+    if (fault === 'reserve') await pool.query(`UPDATE reservations SET expires_at=clock_timestamp()-interval '1 second' WHERE order_version_id=$1`, [version]);
+    if (fault === 'integration') await pool.query(`UPDATE integration_versions SET status='rejected' WHERE id='integration'`);
+    if (fault === 'decline') await app.orders.consent(owner, orderId, version, 'decline', bound);
+    const expected = fault === 'session' ? { code: 'unauthenticated' }
+      : fault === 'reserve' ? { code: 'reservation_invalid' }
+      : fault === 'integration' ? { code: 'dependency_unavailable', reason: 'integration_inactive' }
+      : { code: 'stale_version' };
+    await expect(repo.dispatch(owner, saved, row.id, claim)).rejects.toMatchObject(expected);
+    expect((await rows('payments_requests'))[0]).toMatchObject({ dispatched: false, dispatch_fence: '0' });
+    expect((await repo.interrupted(app.payments.context, orderId, row.id, claim)).status).toBe('unknown');
+    expect((await rows('reconciliation_jobs'))[0]).toMatchObject({ status: 'pending', lease_until: null });
+    expect(provider.creates).toEqual([]); expect(await rows('outbox')).toEqual([]);
+    // Neither another key nor a valid guest replay may authorize a second send.
+    if (fault !== 'session') expect((await begin('another-tab')).id).toBe(row.id);
+    else await expect(begin('another-tab')).rejects.toMatchObject({ code: 'unauthenticated' });
+    expect(provider.creates).toEqual([]);
+  });
+
+  it('dispatch authorization is one use and create results require its persisted fence', async () => {
+    await confirm(); const saved = await app.orders.revalidate(owner, orderId, version, bound);
+    const repo = app.payments.repository, ctx = app.payments.context;
+    const begun = await repo.begin(owner, saved, { version_id: version, operation_key: 'one-send' });
+    if (!begun.inserted) throw new Error('expected initial dispatch claim');
+    const { row, claim } = begun;
+    const snapshot = { ...provider.snapshot(repo.request(row)), status: 'succeeded' as const };
+    await expect(repo.apply(ctx, row.id, orderId, { kind: 'snapshot', snapshot }, { kind: 'create', fence: '0' }))
+      .rejects.toMatchObject({ code: 'state_conflict' });
+    expect((await rows('payment_attempts'))[0].status).toBe('created');
+    const sent = await repo.dispatch(owner, saved, row.id, claim);
+    await expect(repo.dispatch(owner, saved, row.id, claim)).rejects.toMatchObject({ code: 'state_conflict' });
+    await expect(repo.apply(ctx, row.id, orderId, { kind: 'snapshot', snapshot }, { kind: 'create', fence: '0' }))
+      .rejects.toMatchObject({ code: 'state_conflict' });
+    expect((await rows('payment_attempts'))[0].status).toBe('unknown');
+    expect((await persistence.readOrder(ownerContext(owner), orderId)).paid_version_id).toBeNull();
+    expect(await rows('outbox')).toEqual([]);
+    // A newer recovery token does not revoke the already committed single send.
+    const [lease] = await repo.claim(ctx, 1, 30000);
+    expect(lease.leaseToken).not.toBe(sent.dispatch_fence);
+    const result = await provider.create(repo.request(sent));
+    await repo.apply(ctx, row.id, orderId, result, { kind: 'create', fence: sent.dispatch_fence });
+    expect(provider.creates).toHaveLength(1);
+    expect((await rows('payment_attempts'))[0].status).toBe('pending');
+    await repo.apply(ctx, row.id, orderId, { kind: 'snapshot', snapshot }, { kind: 'create', fence: sent.dispatch_fence });
+    expect((await rows('payment_attempts'))[0].status).toBe('succeeded'); expect(await rows('outbox')).toHaveLength(1);
+  });
+
   it('A lost reply → confirm B → denied begin → late success preserves current B and paid/reserve/outbox A, one effect', async () => {
     await confirm(); provider.mode = 'lost';
     const attempt = await begin(); expect(attempt.status).toBe('unknown');
@@ -485,6 +538,29 @@ describe('checkout with PostgreSQL 17 and explicit offline provider (no live MCP
     await confirm(); expect((await begin('third-key')).status).toBe('pending'); expect(provider.creates).toHaveLength(3);
   });
 
+  it.each(['price', 'expired', 'store-version'])('proven non-creation still requires a new card and consent after %s drift', async fault => {
+    await confirm(); provider.mode = 'reject';
+    expect((await begin()).status).toBe('failed_to_create');
+    provider.mode = 'pending';
+    if (fault === 'price') changedProduct.price = money('61000');
+    if (fault === 'expired') {
+      [...store.values()][0].reservation.expires_at = '2000-01-01T00:00:00Z';
+      await pool.query(`UPDATE reservations SET expires_at='2000-01-01' WHERE order_version_id=$1`, [version]);
+    }
+    if (fault === 'store-version') [...store.values()][0].store_version = '2';
+    await expect(begin('retry-key')).rejects.toMatchObject({ reason: fault === 'price' ? 'price_changed' : 'store_changed' });
+    expect(provider.creates).toHaveLength(1); expect(await rows('payment_attempts')).toHaveLength(1);
+    expect((await rows('payment_attempts'))[0].status).toBe('failed_to_create');
+    expect((await rows('orders_version_proofs'))[0].checkout_block).toBeTruthy();
+    // Restoring the upstream data cannot silently restore the old consent/card.
+    changedProduct = structuredClone(product);
+    [...store.values()][0].store_version = '1';
+    [...store.values()][0].reservation.expires_at = '2100-01-01T00:00:00Z';
+    await pool.query(`UPDATE reservations SET expires_at='2100-01-01' WHERE order_version_id=$1`, [version]);
+    await expect(begin('retry-key')).rejects.toMatchObject({ reason: 'reprepare_required' });
+    expect(provider.creates).toHaveLength(1); expect(await rows('outbox')).toEqual([]);
+  });
+
   it('rolls back succeeded, paid_version and outbox together when enqueue fails; retry repairs one bundle', async () => {
     await confirm(); await begin(); const snapshot = await succeed();
     await pool.query(`CREATE FUNCTION payments_test_outbox_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected'; END $$;
@@ -536,10 +612,11 @@ describe('checkout with PostgreSQL 17 and explicit offline provider (no live MCP
     expect((await latest()).status).toBe('succeeded'); expect(await rows('outbox')).toHaveLength(1);
   });
 
-  it.each(['id', 'minor', 'currency', 'status', 'method'])('authenticated read rejects mismatched %s and leaves the job retryable', async fault => {
+  it.each(['id', 'correlation', 'minor', 'currency', 'status', 'method'])('authenticated read rejects mismatched %s and leaves the job retryable', async fault => {
     await confirm(); await begin(); await succeed();
     provider.transform = snapshot => {
       if (fault === 'id') snapshot.providerPaymentId = 'wrong-payment';
+      if (fault === 'correlation') snapshot.correlation = 'wrong-correlation';
       if (fault === 'minor') snapshot.money.minor = '120001';
       if (fault === 'currency') snapshot.money.currency = 'USD';
       if (fault === 'status') (snapshot as any).status = 'paid';
