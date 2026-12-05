@@ -146,6 +146,25 @@ correcting an extra argument to the concrete test adapter. The final focused run
 completed in 66.04 seconds. Existing lease/takeover/rollback/read-only recovery
 regressions remain intact.
 
+Current configured checks:
+
+- `sh scripts/checks/run.sh validate`: passed, exit 0 (contract generation,
+  workspace typecheck/builds and schema compilation).
+- `sh scripts/checks/run.sh component`: passed, exit 0, **48 files / 1095 tests**
+  in 619.80 seconds, including **71/71** payment tests and shared PostgreSQL
+  constraint/race/rollback and outbox checks.
+- `git diff --check`: passed; changes are confined to this payment module.
+
+Both first configured invocations stopped during `npm ci` with a registry TLS
+certificate error, before build/tests. Unchanged retries passed with TLS
+verification enabled. Those setup failures are not behavioral failures or
+evidence of a payment defect.
+
+Restart coverage here uses new service/connection instances against retained
+PostgreSQL state; the API limiter uses a test Redis port. Physical PostgreSQL/PVC
+restart, Redis flush and browser/store preparation remain integration evidence,
+separate from these real-SQL and deterministic-adapter checks.
+
 ## Live limitations
 
 Default `unavailableMcp` remains permanently fail-closed. No environment setting,
