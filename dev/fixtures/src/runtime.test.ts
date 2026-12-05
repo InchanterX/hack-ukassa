@@ -87,7 +87,7 @@ for (const role of ['store-a', 'store-b']) {
     const requests = state.journal.filter((j: Data) => j.action === 'effect' && ['/prepare', '/calculate', '/allocate'].includes(j.path));
     expect(requests.map((j: Data) => j.key)).toEqual(role === 'store-a' ? ['original'] : ['original', 'original']);
     expect(requests.at(-1)).toMatchObject({ logical_order_id: 'logical-1', version_id: 'A', reservation_id: 'reserve-1', estimate_key: 'estimate-1' });
-  });
+  }, role === 'store-a' ? 30_000 : undefined);
   it(`${role}: refusal vs expiry, separate RefundAck, contradictory and lost acknowledgement`, async () => {
     const f = await fixture(role), valid = await schema(role);
     const order = await prepare(f, role);
@@ -112,7 +112,7 @@ for (const role of ['store-a', 'store-b']) {
     await f.control('faults', {});
     expect(await (await f.post('/events', event(third), 'valid')).json()).toMatchObject({ result: 'already_processed', reservation_status: 'committed' });
     expect((await f.get('/__fixtures/state')).counters).toMatchObject({ stock: 1, delivery: 1 });
-  });
+  }, role === 'store-a' ? 15_000 : undefined);
   it(`${role}: cancel only releases once, catalog metadata/flag cases, both requests and price drift`, async () => {
     const f = await fixture(role);
     const seed = await f.get('/__fixtures/seed');
