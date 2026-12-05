@@ -6,11 +6,11 @@ import type { Identity } from '../../platform/security/primitives.js';
 import type { ModelLimits } from '../model/config.js';
 import type { BoundStoreTools } from '../executor/service.js';
 import type { OrdersTools } from '../orders/service.js';
-import { consentAction, requestPolicy, type RequestPolicy } from '../orders/policy.js';
+import { consentAction, itemKey, requestPolicy, type RequestPolicy } from '../orders/policy.js';
 import type { ChatInput } from './input.js';
 import { AgentRepository, type Reply } from './repository.js';
 import { checkRequestedProduct, conditions, continueRequest, DialogueError, extractRequest, failureText, groundedItems, pendingCondition, proposalSchema, validateProposal, type ShoppingProposal } from './request.js';
-import { compositionReason, orderExclusions } from './composition.js';
+import { compositionReason } from './composition.js';
 
 type Order = components['schemas']['Order'];
 const emptySchema = { type: 'object', additionalProperties: false, properties: {} };
@@ -49,10 +49,10 @@ export class Dialogue {
     // A previous basket is not evidence that the latest request was resolved.
     // Keep this fence through harmless short control messages and reloads.
     const unresolved = context.unresolved ?? (context.pending ? { text: context.pending.text,
-      reason: context.pending.field === 'scope' ? 'composition_ambiguous' : `${context.pending.field}_required`, target: context.pending.target } : undefined);
+      reason: ['scope', 'exclusion_scope'].includes(context.pending.field) ? 'composition_ambiguous' : `${context.pending.field}_required`, target: context.pending.target } : undefined);
     const blockedBuy = action === 'prepare' ? unresolved : undefined;
     if (blockedBuy) conditionsError = new DialogueError(blockedBuy.reason, blockedBuy.target);
-    const extracted = extractRequest(requestText);
+    const extracted = extractRequest(requestText, requestText !== input.text ? context.pending : undefined);
     if (action === 'shopping') {
       try { policyConditions = conditions(extracted); }
       catch (error) { conditionsError = new DialogueError(errorReason(error), error instanceof DialogueError ? error.target : undefined); }
@@ -113,7 +113,7 @@ export class Dialogue {
               await checkpoint(); response = this.card(order);
             } else {
               const items = groundedItems(extracted, args as ShoppingProposal);
-              const selected: { product: Product; snapshot: string; quantity: number }[] = [];
+              const selected: { product: Product; snapshot: string; quantity: number; request_item_id: string; excluded_ingredients: string[] }[] = [];
               for (const item of items) {
                 await effect();
                 const search = await this.app.store.search(owner, { query: item.query, limit: 6 }, toolContext.signal);
@@ -135,19 +135,20 @@ export class Dialogue {
                   try {
                     if (detail.output.product.availability !== 'available') continue;
                     checkRequestedProduct(item, detail.output.product);
-                    const compositionFailure = compositionReason(detail.output.product.ingredients, policyConditions!.excluded_ingredients);
+                    const compositionFailure = compositionReason(detail.output.product.ingredients, [...policyConditions!.excluded_ingredients, ...item.excluded_ingredients]);
                     if (compositionFailure) throw new DialogueError(compositionFailure);
-                    chosen = { product: detail.output.product, snapshot: detail.selectedSnapshotId, quantity: item.quantity };
+                    chosen = { product: detail.output.product, snapshot: detail.selectedSnapshotId, quantity: item.quantity, request_item_id: item.request_item_id, excluded_ingredients: item.excluded_ingredients };
                     // Save current detail, never a model-generated product JSON blob.
                     views[views.length - 1].product_view!.products = [structuredClone(detail.output.product)];
                     break;
                   } catch (error) { unsuitable = errorReason(error); }
                 }
                 if (!chosen) throw new DialogueError(unsuitable);
+                if (selected.some(other => itemKey(other.product) === itemKey(chosen!.product))) throw new DialogueError('composition_ambiguous');
                 selected.push(chosen);
               }
-              const policy = requestPolicy({ ...policyConditions!, excluded_ingredients: orderExclusions(policyConditions!.excluded_ingredients), items: selected.map(({ product, quantity }) => ({
-                product_id: product.product_id, ...(product.variant_id === undefined ? {} : { variant_id: product.variant_id }), quantity,
+              const policy = requestPolicy({ ...policyConditions!, constraint_version: 1, items: selected.map(({ product, quantity, request_item_id, excluded_ingredients }) => ({
+                product_id: product.product_id, ...(product.variant_id === undefined ? {} : { variant_id: product.variant_id }), quantity, request_item_id, excluded_ingredients,
               })) });
               const currency = selected[0].product.price.currency;
               const subtotal = selected.reduce((sum, item) => sum.add(Money.fromJSON(item.product.price).multiply(item.quantity)), Money.fromMinor('0', currency));
@@ -157,7 +158,7 @@ export class Dialogue {
               }
               await effect();
               const edited = await this.app.orders.editCart(owner, cart.id, cart.revision,
-                selected.map(item => ({ selected_snapshot_id: item.snapshot, quantity: item.quantity })), policy);
+                selected.map(item => ({ selected_snapshot_id: item.snapshot, quantity: item.quantity, request_item_id: item.request_item_id })), policy);
               await effect();
               const order = await this.app.orders.prepare(owner, { cart_id: edited.id, cart_revision: edited.revision,
                 operation_key: `agent:${runId}`, fulfillment: policy.fulfillment }, tools, toolContext.signal);
@@ -173,7 +174,7 @@ export class Dialogue {
     if (result.status !== 'completed' || !response) {
       const reason = result.status === 'stopped' ? (result.reason === 'tool_failed' && failure ? failure : result.reason === 'canceled' && signal?.aborted ? 'time_limit' : result.reason) : 'no_tool_outcome';
       const stoppedRequest = action === 'shopping' ? { text: requestText, reason, ...(failureTarget ? { target: failureTarget } : {}) } : unresolved;
-      const pending = stoppedRequest ? pendingCondition(stoppedRequest.text, stoppedRequest.reason, stoppedRequest.target) : undefined;
+      const pending = action !== 'shopping' ? context.pending : stoppedRequest ? pendingCondition(stoppedRequest.text, stoppedRequest.reason, stoppedRequest.target, extracted) : undefined;
       return { replies: [...views, { text: failureText(reason, failureTarget), ...(pending ? { pending } : {}),
         ...(stoppedRequest ? { unresolved: stoppedRequest } : {}) }], reason };
     }

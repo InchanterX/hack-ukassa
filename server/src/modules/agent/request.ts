@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Money } from '../../domain/money.js';
 import type { RequestPolicy } from '../orders/policy.js';
 import { compile } from '../executor/runtime.js';
@@ -9,12 +10,15 @@ export class DialogueError extends Error { constructor(readonly reason: string, 
 export const normalize = (text: string) => text.normalize('NFKC').toLocaleLowerCase('ru').replaceAll('ё', 'е');
 export interface RequestedItem { query: string; quantity: number; source: string }
 export interface ShoppingProposal { items: RequestedItem[] }
-export interface GroundedItem extends RequestedItem { required_terms: string[]; ingredient_terms: string[] }
-export interface PendingCondition { text: string; field: 'fulfillment' | 'quantity' | 'budget' | 'composition' | 'scope' | 'people' | 'quantity_scope'; target?: string }
-export function pendingCondition(text: string, reason: string, target?: string): PendingCondition | undefined {
+export interface RequestPosition { request_item_id: string; clause: string; excluded_ingredients: string[] }
+export interface GroundedItem extends RequestedItem { request_item_id: string; excluded_ingredients: string[]; required_terms: string[]; ingredient_terms: string[] }
+export interface PendingCondition { text: string; field: 'fulfillment' | 'quantity' | 'budget' | 'composition' | 'scope' | 'people' | 'quantity_scope' | 'exclusion_scope'; target?: string; target_request_item_id?: string; positions?: RequestPosition[]; unbound?: string[] }
+export function pendingCondition(text: string, reason: string, target?: string, request?: ExtractedRequest): PendingCondition | undefined {
   const fields: Record<string, PendingCondition['field']> = { fulfillment_required: 'fulfillment', quantity_required: 'quantity', budget_required: 'budget', composition_required: 'composition', composition_ambiguous: 'scope', people_required: 'people', quantity_scope_required: 'quantity_scope' };
   const field = fields[reason];
-  return field ? { text, field, ...(target ? { target } : {}) } : undefined;
+  return field ? { text, field: reason === 'composition_ambiguous' && request?.unbound.length ? 'exclusion_scope' : field, ...(target ? { target } : {}),
+    ...(request ? { positions: structuredClone(request.positions), unbound: [...request.unbound],
+      target_request_item_id: request.positions.find(item => item.clause === target)?.request_item_id } : {}) } : undefined;
 }
 export const proposalSchema = { type: 'object', additionalProperties: false, required: ['items'], properties: {
   items: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', additionalProperties: false,
@@ -29,6 +33,8 @@ const cap = () => /(?:до|бюджет(?:ом)?|under|budget)\s*\d[\d \u00a0]*(
 export interface ExtractedRequest {
   readonly text: string;
   readonly clauses: readonly string[];
+  readonly positions: RequestPosition[];
+  readonly unbound: readonly string[];
   readonly excluded: readonly string[];
   readonly ambiguities: readonly string[];
   readonly incompleteComposition: boolean;
@@ -40,37 +46,54 @@ export interface ExtractedRequest {
  * uncounted continuation with uncertain scope stays in BOTH the clause ledger
  * and ambiguity ledger; no proposal may resolve or silently discard it.
  */
-export function extractRequest(text: string): ExtractedRequest {
+export function extractRequest(text: string, previous?: PendingCondition): ExtractedRequest {
   const value = normalize(text);
   const { content: withoutPeople, people } = extractHeadcount(value);
   const content = withoutPeople.replace(cap(), '')
     .replace(/самовывоз[\p{L}]*|доставк[\p{L}]*|pickup|delivery/gu, '')
     .replace(/(?:собери|собрать|оформи)\s+заказ/gu, '');
-  const clauses: string[] = [], excluded: string[] = [], ambiguities: string[] = [];
+  const clauses: string[] = [], excluded: string[] = [], ambiguities: string[] = [], unbound: string[] = [];
+  const positions: RequestPosition[] = [];
+  let destination: string[] | undefined, connector: string | undefined;
   let excluding = false, incompleteComposition = emptyComposition().test(value);
+  const addPosition = (clause: string) => {
+    clauses.push(clause);
+    // Persisted identity is reused only for one unambiguous source-ledger match.
+    // Neither catalogue names nor array order assign ingredient restrictions.
+    const prior = previous?.positions?.filter(item => item.clause === clause
+      || (item.request_item_id === previous.target_request_item_id
+        && JSON.stringify(itemWords(item.clause).filter(word => !['или', 'or'].includes(word))) === JSON.stringify(itemWords(clause).filter(word => !['или', 'or'].includes(word)))));
+    const identity = prior?.length === 1 ? prior[0].request_item_id : randomUUID();
+    positions.push({ request_item_id: identity, clause, excluded_ingredients: [] });
+    return positions.at(-1)!.excluded_ingredients;
+  };
   for (const raw of content.split(/([.,;!?/]|\s+(?:и|and)\s+)/u)) {
     const part = raw.trim();
-    if (/^[.;!?]$/u.test(part)) { excluding = false; continue; }
-    if (!part || /^[,/]|^(?:и|and)$/u.test(part)) continue;
+    if (/^[.;!?]$/u.test(part)) { excluding = false; destination = undefined; continue; }
+    if (!part) continue;
+    if (/^[,/]|^(?:и|and)$/u.test(part)) { connector = part; continue; }
+    const global = /^(?:во всем заказе|для всего заказа)\s+(?:исключить|без)\s+(.+)$/u.exec(part);
+    if (global) { excluded.push(global[1]); destination = excluded; excluding = true; continue; }
     const marker = /(?<![\p{L}])(?:без|without)(?![\p{L}])/u.exec(part);
     if (marker) {
       const product = part.slice(0, marker.index).trim(), ingredient = part.slice(marker.index + marker[0].length).trim();
-      if (product) clauses.push(product);
-      if (ingredient) excluded.push(ingredient); else incompleteComposition = true;
+      destination = product ? addPosition(product) : excluding && destination
+        && (positions.length === 1 || destination === excluded || connector === 'и' || connector === 'and') ? destination : unbound;
+      if (ingredient) destination.push(ingredient); else incompleteComposition = true;
       excluding = true;
     } else {
       const first = words(part)[0];
       const explicitProduct = first !== undefined && (counts[first] !== undefined || /^\d+$/u.test(first)
         || /^(?:по|нужна|нужен|нужно|нужны|хочу|закажи|купи|добавь|мне|a|an|the)$/u.test(first));
-      if (excluding && !explicitProduct && exclusionContinuation(part)) excluded.push(part);
+      if (excluding && !explicitProduct && exclusionContinuation(part)) destination!.push(part);
       else {
         if (excluding && !explicitProduct) ambiguities.push(part);
-        clauses.push(part);
-        excluding = false;
+        addPosition(part);
+        excluding = false; destination = undefined;
       }
     }
   }
-  return { text: value, clauses, excluded, ambiguities, incompleteComposition, people, quantities: extractQuantities(clauses, people) };
+  return { text: value, clauses, positions, unbound, excluded, ambiguities, incompleteComposition, people, quantities: extractQuantities(clauses, people) };
 }
 const words = (value: string) => value.match(/[\p{L}]+|\d+/gu) ?? [];
 const itemWords = (value: string) => words(value).filter(word => counts[word] === undefined && !/^\d+$/.test(word)
@@ -95,10 +118,11 @@ export function conditions(source: string | ExtractedRequest): Omit<RequestPolic
   const pickup = /самовывоз|pickup|pick.up/u.test(value), delivery = /доставк|delivery/u.test(value);
   if (pickup === delivery) throw new DialogueError('fulfillment_required');
   if (request.incompleteComposition) throw new DialogueError('composition_required');
+  if (request.unbound.length) throw new DialogueError('composition_ambiguous');
   if (request.ambiguities.length) throw new DialogueError('composition_ambiguous', request.ambiguities[0]);
   if (request.people.sources.length && request.people.value === undefined) throw new DialogueError('people_required');
   const excluded = [...request.excluded];
-  if (/(?:^|[^\p{L}])(?:без|without)(?=[^\p{L}]|$)/u.test(value) && !excluded.length) throw new DialogueError('composition_required');
+  if (/(?:^|[^\p{L}])(?:без|without)(?=[^\p{L}]|$)/u.test(value) && !excluded.length && !request.positions.some(item => item.excluded_ingredients.length)) throw new DialogueError('composition_required');
   const budgets = [...value.matchAll(/(?:до|бюджет(?:ом)?|under|budget)\s*(\d[\d \u00a0]*(?:[.,]\d{1,2})?)\s*(₽|руб(?:лей|ля|ль)?\.?|rub)/gu)];
   if (budgets.length > 1) throw new DialogueError('budget_required');
   // An unrecognized stated cap must not silently become an unlimited request.
@@ -118,6 +142,7 @@ export function groundedItems(sourceRequest: string | ExtractedRequest, proposal
   if (!validateProposal(proposal)) throw new DialogueError('items_required');
   const request = typeof sourceRequest === 'string' ? extractRequest(sourceRequest) : sourceRequest;
   if (request.incompleteComposition) throw new DialogueError('composition_required');
+  if (request.unbound.length) throw new DialogueError('composition_ambiguous');
   if (request.ambiguities.length) throw new DialogueError('composition_ambiguous', request.ambiguities[0]);
   if (request.people.sources.length && request.people.value === undefined) throw new DialogueError('people_required');
   for (const fact of request.quantities) {
@@ -143,7 +168,8 @@ export function groundedItems(sourceRequest: string | ExtractedRequest, proposal
     const quantity = evidence.total;
     if (quantity !== item.quantity) throw new DialogueError('quantity_required', clause);
     const [attributes, ingredients = ''] = clause.split(/\s+(?:с|со|with)\s+/u);
-    return { ...item, quantity, required_terms: itemWords(attributes), ingredient_terms: itemWords(ingredients) };
+    const position = request.positions.find(position => position.clause === clause)!;
+    return { ...item, quantity, request_item_id: position.request_item_id, excluded_ingredients: [...position.excluded_ingredients], required_terms: itemWords(attributes), ingredient_terms: itemWords(ingredients) };
   });
   // Every remaining product clause must be represented, even without a count or
   // a request prefix. An omitted uncounted bread is a missing quantity, not assent
@@ -159,7 +185,7 @@ export const reasonText: Record<string, string> = {
   quantity_required: 'Уточните количество каждого товара.', composition_required: 'Уточните, какие ингредиенты нужно исключить.', composition_unknown: 'Магазин не подтвердил состав. Без проверки исключённых ингредиентов оформить заказ нельзя.',
   people_required: 'Уточните точное число людей. Остальные товары и условия запроса сохранены.',
   quantity_scope_required: 'Уточните, количество указано всего или на каждого человека. Ответьте, например, «всего 2» или «по 2». Остальной запрос сохранён.',
-  composition_ambiguous: 'Уточните, где заканчивается список исключённых ингредиентов и начинается следующий товар, и укажите его количество.',
+  composition_ambiguous: 'Уточните область исключения: «во всём заказе» или «только» и однозначно указанный товар из запроса. Для одинаковых товаров уточните разные варианты; автоматически объединять позиции нельзя.',
   ingredient_excluded: 'Подходящих товаров без указанных ингредиентов не найдено.', no_basket: 'Подходящей корзины из доступных товаров не найдено.',
   attributes_unverified: 'Магазин не подтвердил запрошенный вид или характеристики товара. Подходящий товар не выбран.',
   over_budget: 'Подтверждённая стоимость превышает ваш бюджет. Уменьшите заказ или измените бюджет.',
@@ -183,6 +209,29 @@ export function failureText(reason: string, target?: string): string {
 export function continueRequest(text: string, pending?: PendingCondition): string {
   const value = normalize(text).trim().replace(/[.!]+$/u, '').trim();
   if (!pending) return text;
+  if (pending.field === 'exclusion_scope' && pending.unbound?.length && pending.positions) {
+    const global = /^(?:во всем заказе|для всего заказа|для всех)$/u.test(value);
+    const local = /^(?:только для|только|для)\s+(.+)$/u.exec(value);
+    const targets = local ? pending.positions.filter(item => {
+      const requested = itemWords(local[1]).map(stem), clause = itemWords(item.clause).map(stem);
+      return requested.length > 0 && requested.every(term => clause.includes(term));
+    }) : [];
+    if (!global && targets.length !== 1) return text;
+    const previous = normalize(pending.text);
+    const escape = (term: string) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const list = pending.unbound.map(escape).join('(?:\\s*,\\s*|\\s+(?:и|and)\\s+)(?:(?:без|without)\\s+)?');
+    const matches = [...previous.matchAll(new RegExp(`(?:без|without)\\s+${list}(?![\\p{L}])`, 'gu'))];
+    if (matches.length !== 1) return text;
+    const marker = matches[0][0];
+    const at = previous.indexOf(marker);
+    if (at < 0 || previous.indexOf(marker, at + 1) >= 0) return text;
+    const cleared = previous.slice(0, at) + previous.slice(at + marker.length);
+    if (global) return `${cleared}. Во всем заказе исключить ${pending.unbound.join(' и ')}`;
+    const target = targets[0];
+    const clauseAt = cleared.indexOf(target.clause);
+    if (clauseAt < 0 || cleared.indexOf(target.clause, clauseAt + 1) >= 0) return text;
+    return cleared.slice(0, clauseAt) + target.clause + ` без ${pending.unbound.join(' и ')}` + cleared.slice(clauseAt + target.clause.length);
+  }
   if (pending.field === 'people') {
     const answer = value.replace(/^(?:на|for)\s+/u, '').replace(/\s+(?:человек[\p{L}]*|людей|people|persons?)$/u, '');
     const quantity = count(answer);

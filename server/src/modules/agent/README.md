@@ -53,12 +53,18 @@ composition. Exclusion matching uses an explicit supported ingredient vocabulary
 including Russian noun/adjective forms and English aliases (e.g. «лука»/«лук»/
 «луковый»/«onions»). Opaque excluded terms or store composition components refuse
 as composition_unknown; substring absence is not evidence that they are safe.
-Conservative aliases are retained in the OrdersService policy for revalidation.
-Ingredient exclusion scope is currently unresolved: the ledger and Orders policy
-flatten local exclusions across the basket. The [attempt 12 diagnosis](verification/attempt12/README.md)
-records six failing production scope scenarios and the required Orders interface
-extension outside this task's ownership. Existing passing fixtures do not prove
-correct local/global scope or ambiguous-scope handling.
+Ingredient restrictions retain their source scope: «два супа без лука и три морса»
+restricts only soup; «во всём заказе исключить лук» restricts every item. An
+unattached «без лука» after multiple items needs «во всём заказе» or «только»
+with one unambiguous source item before prepare. The pending source ledger stores
+server-generated item IDs, retained through short clarification and reload. The
+model does not supply those IDs or decide scope. Cart selections and versioned
+Orders policies carry the IDs and local/global exclusions through persistence,
+prepare and consent revalidation using the shared Orders composition checker.
+Opaque ingredients block only items which must prove an ingredient's absence.
+Distinct request positions selecting the same product/variant need clarification;
+they are never automatically merged. The [attempt 12 diagnosis](verification/attempt12/README.md)
+is historical evidence of the original defect; registered regressions now cover it.
 Candidate exploration and basket size are bounded. The cheapest
 verified candidate for each requested item is tried; if no basket fits, the user
 can change the request. This is not an exhaustive catalogue/knapsack optimizer.
