@@ -263,4 +263,5 @@ production data or retained Kubernetes PVCs.
 
 Only actual runs count as evidence. Integration owns `tests/e2e`, pipeline build
 owns final publication/digests, deploy owns rollout, and public/Live evidence is
-separate. No cluster install/upgrade, recovery, full app TLS or e2e is claimed here.
+separate. Packaging verifies disposable local TLS in Node and Chromium; no cluster
+install/upgrade, recovery, public TLS or integration e2e is claimed here.
