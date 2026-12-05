@@ -21,10 +21,15 @@ full production acceptance or completion of Live R24.
   exact saved Money, integration/store version, reserve, draft and mutation
   intents. Attempt, immutable return URL/request fingerprint/key/correlation,
   and reconciliation job commit before provider I/O.
-- Dispatch rechecks the guarded state and reserve deadline, commits `unknown`
-  and a one-use dispatch fence before sending. Only the inserting request may
-  dispatch. Another tab/key reuses a same-version barrier/link; a different
-  version conflicts. No create retries are implemented, including after timeout.
+- Begin atomically claims its reconciliation job with a 30-second PostgreSQL
+  execution lease and fencing token. Recovery cannot claim that job while the
+  lease is active. Dispatch requires that live claim, rechecks the guarded state
+  and reserve deadline, then atomically commits `unknown`, the one-use send fence
+  and release of the job for read-only recovery. It rechecks lease expiry after
+  the guards; expiry rolls back send authorization. Only the inserting request
+  receives the claim. Another tab/key reuses a same-version barrier/link; a
+  different version conflicts. No create retries are implemented, including
+  after timeout.
 - Provider ID, exact correlation/Money/status, evidence reference and HTTPS URL
   host are validated before storage. A failed/lost response remains unknown;
   the original asynchronous response may still settle its original attempt.
@@ -37,8 +42,12 @@ full production acceptance or completion of Live R24.
   leave finances unchanged and write a protected, payload-free incident.
 - `recovery.ts` runs in every replica, claims retained PostgreSQL payment jobs
   with leases/fencing and performs read-only recovery, independent of sessions,
-  Redis and the store. A pre-send crash is uncertain too. Empty reads never
-  establish absence. Recovery never creates a payment. The shared partial unique
+  Redis and the store. After a pre-send owner's lease expires, recovery advances
+  the token and treats the attempt as uncertain. Expired/stale dispatch is denied
+  even before recovery changes `created`; an interrupted stale request cannot
+  release or rewrite its successor's job. Recovery after send authorization
+  cannot revoke the one authorized send. Empty reads never establish absence.
+  Recovery never creates a payment. The shared partial unique
   barrier survives restart and refund. Unresolved jobs use durable capped
   exponential backoff with jitter and no retry-count cutoff.
 - Co-located schema installation uses the existing migration advisory lock, as
@@ -46,13 +55,26 @@ full production acceptance or completion of Live R24.
 
 ## Offline evidence
 
+Attempt 5 first reproduced the review's begin/recovery race against PostgreSQL:
+recovery changed the paused active attempt from `created` to `unknown`. The
+regression passed after execution leasing was implemented. Additional controlled
+interleavings cover recovery before dispatch, expiry before takeover, reclaimed
+token with a still-created attempt, late begin during a successor's read, and
+recovery after dispatch commit but before create. An injected deadline expiry
+inside dispatch checks atomic rollback. Database deadlines are advanced directly;
+promise gates control interleaving without arbitrary sleeps. Tests assert attempt
+and job state/fences, zero or exactly one create, retained barriers, and eventual
+verified settlement. Production MCP remains disabled throughout.
+
 `payments.test.ts` supplies an explicit deterministic internal provider through
 server construction. Its synthetic callback proof/hosts/rejection semantics are
-**not** assertions about the real MCP. Tests were added after implementation.
+**not** assertions about the real MCP. Original checkout tests were added after
+implementation; the attempt-5 race regression preceded its fix, with additional
+expiry/takeover/rollback coverage added afterward.
 PostgreSQL 17 owns all tested transactions, constraints and competing writers;
 only external store/provider seams are substituted.
 
-Initial focused run: 39/40 passed; the remaining failure was an expired-session
+Attempt-4 focused run: 39/40 passed; the remaining failure was an expired-session
 fixture that violated `expires_at > issued_at`, before recovery was exercised.
 After correcting the fixture: 40/40 passed; the expanded suite subsequently
 passed **57/57** using the pinned Node 24.11.1 Alpine check image and real
@@ -71,7 +93,7 @@ Prepared A/B snapshots are seeded through shared persistence; this is not browse
 or real store preparation evidence. The orders module separately rejects an
 unprepared B draft; these tests do not certify its full browser edit workflow.
 
-Final checks:
+Attempt-4 checks (historical baseline):
 
 - `sh scripts/checks/run.sh validate`: passed (build, typecheck, contract schemas).
 - `sh scripts/checks/run.sh component`: **35 files / 903 tests passed**, including
