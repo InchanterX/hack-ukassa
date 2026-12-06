@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { buildFixtures, testDatabase, world, money, type World } from './harness.js';
+import { buildFixtures, testDatabase, world, money, emit, type World } from './harness.js';
 
 let build: Awaited<ReturnType<typeof buildFixtures>>, db: Awaited<ReturnType<typeof testDatabase>>, w: World;
 beforeAll(async () => { build = await buildFixtures(); db = await testDatabase(); }, 120000);
@@ -27,7 +27,8 @@ describe.each(['store-a', 'store-b'] as const)('real PG + fixture HTTP/MCP %s (o
     await w.payment.control('barriers', { id: 'tab', path: '/payments', phase: 'before_effect' });
     const first = w.begin(order, 'tab-A');
     await expect.poll(async () => (await w.payment.get('/__fixtures/state')).barriers.tab.arrivals).toBe(1);
-    expect((await w.begin(order, 'tab-B', replica)).statusCode).toBe(409);
+    const held = await w.begin(order, 'tab-B', replica); expect(held.statusCode).toBe(200);
+    expect(held.json()).toMatchObject({ status: 'unknown', version_id: order.current_version_id });
     await w.payment.control('barriers/tab/release', {});
     const response = await first; expect(response.statusCode).toBe(200);
     const attempt = response.json();
@@ -80,7 +81,7 @@ describe.each(['store-a', 'store-b'] as const)('real PG + fixture HTTP/MCP %s (o
     // Public edited drafts are separately tested; they correctly require reprepare.
     const current = await w.persistence.readOrder(w.owner, a.id), b = 'B-' + a.current_version_id;
     await w.persistence.saveVersion(w.owner, a.id, current.revision, { id: b, externalOrderId: 'external-B', integrationVersionId: a.snapshot.integration_version_id,
-      lines: [{ product_id: 'mors', name: 'Морс', quantity: 1, unit_price: money('20000'), line_total: money('20000'), ingredients: ['вода', 'клюква'] }],
+      lines: [{ product_id: 'mors', name: 'Морс', quantity: 1, unit_price: money('20000'), line_total: money('20000') }],
       fulfillment: { method: 'pickup' }, total: money('20000'), reservationId: 'reserve-B', reservationExpiresAt: new Date('2100-01-01'), fingerprint: 'fingerprint-B' });
     const edited = await w.persistence.readOrder(w.owner, a.id);
     await w.persistence.confirmVersion(w.owner, a.id, edited.revision, b, 'fingerprint-B');
@@ -111,6 +112,7 @@ describe.each(['store-a', 'store-b'] as const)('real PG + fixture HTTP/MCP %s (o
     expect((await w.pool.query('SELECT id,operation_key,correlation FROM payment_attempts')).rows).toEqual([{ id: attempt.id, operation_key: 'pay-A', correlation: attempt.correlation }]);
     const reload = (await w.state(replica)).orders[0]; expect(reload).toMatchObject({ current_version_id: b, paid_version_id: a.current_version_id });
     expect(reload.paid_snapshot.version_id).toBe(a.current_version_id);
+    emit('lost-A-current-B-late-A', { role, current: 'B', paid: 'A', event: 'A', reserve: 'A', attempts: 1, events: events.length, provider_effects: (await w.payment.get('/__fixtures/state')).counters.provider, store: (await w.store.get('/__fixtures/state')).counters });
   }, 30000);
 
   it.each(['forged', 'money', 'currency', 'correlation', 'provider-id'])('R25: rejects %s callback and permits only verified read settlement', async fault => {
@@ -136,3 +138,33 @@ describe.each(['store-a', 'store-b'] as const)('real PG + fixture HTTP/MCP %s (o
     expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(1);
   }, 30000);
 });
+
+it('verified settlement/outbox is atomic even when PG rejects event insertion', async () => {
+  w = await world('store-a', build.directory, db.url);
+  const order = await w.prepare(); await w.consent(order); await w.payment.control('faults', { payment_pending: true }); await w.begin(order);
+  const payment = Object.values((await w.payment.get('/__fixtures/state')).payments)[0] as any;
+  await w.payment.post('/payments/settle', { payment_id: payment.id }, 'settle');
+  await w.pool.query(`CREATE FUNCTION component_reject_event() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected event failure'; END $$;
+    CREATE TRIGGER component_reject BEFORE INSERT ON outbox FOR EACH ROW EXECUTE FUNCTION component_reject_event()`);
+  await w.due(); await w.app.paymentRecovery.runOnce();
+  expect((await w.pool.query('SELECT status FROM payment_attempts')).rows).toEqual([{ status: 'pending' }]);
+  expect((await w.pool.query('SELECT paid_version_id FROM logical_orders')).rows).toEqual([{ paid_version_id: null }]);
+  expect((await w.pool.query('SELECT event_id FROM outbox')).rows).toEqual([]);
+  await w.pool.query('DROP TRIGGER component_reject ON outbox'); await w.due(); await w.app.paymentRecovery.runOnce();
+  expect((await w.pool.query('SELECT status FROM payment_attempts')).rows).toEqual([{ status: 'succeeded' }]);
+  expect((await w.pool.query('SELECT event_id FROM outbox')).rows).toHaveLength(1);
+}, 30000);
+
+it('late verified success after reserve expiry remains paid and terminates delivered/requires_review', async () => {
+  w = await world('store-b', build.directory, db.url);
+  const order = await w.prepare(); await w.consent(order); await w.payment.control('faults', { lost_reply: true });
+  expect((await w.begin(order)).json().status).toBe('unknown');
+  await w.store.control('faults', { reserve_expired: true });
+  await w.due(); await w.app.paymentRecovery.runOnce();
+  expect((await w.pool.query('SELECT status FROM payment_attempts')).rows).toEqual([{ status: 'succeeded' }]);
+  expect(await w.app.outbox.runOnce()).toEqual(['delivered']);
+  expect(await w.persistence.readOrder(w.owner, order.id)).toMatchObject({ status: 'requires_review', paid_version_id: order.current_version_id });
+  expect((await w.pool.query('SELECT ack FROM outbox')).rows[0].ack).toMatchObject({ fulfillment_outcome: 'cannot_fulfill', reservation_status: 'expired', reason: 'reserve_expired' });
+  expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(1);
+  expect((await w.store.get('/__fixtures/state')).counters).toMatchObject({ reserve: 1, stock: 0, release: 1 });
+}, 30000);

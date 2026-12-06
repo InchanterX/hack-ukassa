@@ -33,6 +33,7 @@ import { createOutboxModule } from '../../server/src/modules/outbox/index.js';
 import type { PaymentAttempt, PaymentSnapshot } from '../../server/src/modules/payment-provider/index.js';
 
 export const execute = promisify(execFile);
+export const emit = (scenario: string, data: Record<string, unknown>) => console.info(JSON.stringify({ kind: 'component-evidence', scenario, offline: true, production_dsl: false, live: false, ...data }));
 export const origin = 'https://component.invalid';
 export const evidenceRef = `sha256:${'a'.repeat(64)}#synthetic-component`;
 export const money = (minor: string) => ({ minor, currency: 'RUB' });
@@ -82,6 +83,11 @@ export async function realRedis(cleanups: (() => Promise<unknown>)[]) {
   let child: ChildProcess | undefined;
   const port = await freePort(), url = process.env.COMPONENT_REDIS_URL ?? `redis://127.0.0.1:${port}`;
   if (!process.env.COMPONENT_REDIS_URL) {
+    try { await execute('redis-server', ['--version'], { timeout: 5000 }); }
+    catch {
+      if (process.getuid?.() !== 0 || !/^ID=alpine$/m.test(await readFile('/etc/os-release', 'utf8'))) throw new Error('Real Redis required: install redis-server or set COMPONENT_REDIS_URL to a disposable database');
+      await execute('apk', ['add', '--no-cache', 'redis'], { timeout: 90000 });
+    }
     child = spawn('redis-server', ['--bind', '127.0.0.1', '--port', String(port), '--save', '', '--appendonly', 'no'], { stdio: 'ignore' });
     child.on('error', () => {});
     cleanups.push(() => kill(child!));
@@ -147,7 +153,11 @@ export class FixtureProvider implements CheckoutProvider {
 
 export async function world(role: 'store-a' | 'store-b', build: string, databaseUrl: string, knownRecipe = true) {
   const cleanups: (() => Promise<unknown>)[] = [];
-  const close = async () => { while (cleanups.length) await cleanups.pop()!(); };
+  const close = async () => {
+    const failures: unknown[] = [];
+    while (cleanups.length) { try { await cleanups.pop()!(); } catch (error) { failures.push(error); } }
+    if (failures.length) throw new AggregateError(failures, 'Component cleanup failed');
+  };
   try {
     const schema = `component_${randomUUID().replaceAll('-', '')}`;
     const admin = new pg.Pool({ connectionString: databaseUrl });
@@ -155,6 +165,7 @@ export async function world(role: 'store-a' | 'store-b', build: string, database
     await admin.query(`CREATE SCHEMA "${schema}"`); cleanups.push(() => admin.query(`DROP SCHEMA "${schema}" CASCADE`));
     await runMigrations({ connectionString: databaseUrl, schema });
     const pool = new pg.Pool({ connectionString: databaseUrl, options: `-c search_path=${schema}`, max: 12 });
+    admin.on('error', () => {}); pool.on('error', () => {});
     cleanups.push(() => pool.end());
     const seed = JSON.parse(await readFile('dev/checks/fixtures-seed.json', 'utf8'));
     // Independent known recipe; the original opaque dough seed is also tested.
@@ -185,7 +196,7 @@ export async function world(role: 'store-a' | 'store-b', build: string, database
     const replicas: Awaited<ReturnType<typeof buildApp>>[] = [], clients: Client[] = [];
     cleanups.push(async () => { for (const c of clients) await c.close().catch(() => {}); for (const a of replicas) await a.close(); });
     const makeApp = async (history = true) => {
-      const options = { pool, storeId: 'store', redis: redis.client, env: { RATE_BURST: '1000', RATE_REQUESTS_PER_MINUTE: '1000', MODEL_URL: model.base,
+      const options = { pool, storeId: 'store', redis: redis.client, env: { RATE_BURST: '1000', RATE_REQUESTS_PER_MINUTE: '1000', TURN_MAX_STEPS: '20', MODEL_URL: model.base,
         TARIFF_INPUT_USD_PER_MILLION: '0.28', TARIFF_OUTPUT_USD_PER_MILLION: '0.42', MODEL_API_KEY_ENV: 'COMPONENT_MODEL_KEY', COMPONENT_MODEL_KEY: randomUUID(), RESERVATION_TTL_SECONDS: '7200' } };
       const transport = fixtureTransport(pool, store.base, role, integrationId);
       const app = await buildApp({ publicOrigin: origin, port: 8080, host: '127.0.0.1' }, [createSessionsModule(options),
@@ -232,7 +243,7 @@ export async function world(role: 'store-a' | 'store-b', build: string, database
       const order = (await state()).orders[0]; expect(order).toBeDefined(); return order;
     };
     const consent = (order: any, decision = 'confirm', instance = app) => request('POST', `/api/orders/${order.id}/consent`, { version_id: order.current_version_id, decision }, instance);
-    const begin = (order: any, key = randomUUID(), instance = app) => request('POST', `/api/orders/${order.id}/payment`, { version_id: order.current_version_id, operation_key: key }, instance);
+    const begin = (order: any, key: string = randomUUID(), instance = app) => request('POST', `/api/orders/${order.id}/payment`, { version_id: order.current_version_id, operation_key: key }, instance);
     const due = async () => pool.query(`UPDATE reconciliation_jobs SET next_at='2000-01-01' WHERE status IN ('pending','needs_retry'); UPDATE outbox SET next_at='2000-01-01' WHERE status='needs_retry'`);
     return { app, pool, schema, close, report, validation, plan, store, payment, model, redis, provider, makeApp, guest, cookie, request, state, connect, prepare, chat, script, consent, begin, due,
       persistence: new PostgresPersistence(pool), ctx: { kind: 'financial-worker' as const, storeId: 'store' },

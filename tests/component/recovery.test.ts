@@ -1,0 +1,99 @@
+import { randomUUID } from 'node:crypto';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
+import { DistributedLimiter } from '../../server/src/platform/security/limiter.js';
+import { buildFixtures, testDatabase, world, emit, execute, kill, type World } from './harness.js';
+let build: Awaited<ReturnType<typeof buildFixtures>>, db: Awaited<ReturnType<typeof testDatabase>>, w: World;
+beforeAll(async () => {
+  build = await buildFixtures(); db = await testDatabase();
+  await mkdir(join(build.directory, 'server'), { recursive: true });
+  await symlink(resolve('contracts'), join(build.directory, 'contracts'), 'dir');
+  await execute(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'server/tsconfig.json', '--outDir', join(build.directory, 'server/dist')], { timeout: 60000 });
+}, 120000);
+afterEach(async () => { await w?.close(); });
+afterAll(async () => { await db?.stop(); await build?.stop(); });
+
+async function restartDatabase() {
+  if (process.env.PERSISTENCE_TEST_DATABASE_URL || process.env.DATABASE_URL) {
+    const directory = process.env.COMPONENT_RESTART_MARKER;
+    if (!directory) throw new Error('Configured PG is never restarted by tests: use scripts/scenarios/compose.sh for restart orchestration');
+    const request = randomUUID();
+    await writeFile(join(directory, 'request'), request);
+    await expect.poll(() => readFile(join(directory, 'done'), 'utf8').catch(() => ''), { timeout: 60000, interval: 100 }).toBe(request);
+    return;
+  }
+  // testDatabase created this private cluster. Never stop a configured/shared PG.
+  const data = (await w.pool.query('SHOW data_directory')).rows[0].data_directory;
+  const identity = await stat(data), opts = process.getuid?.() === 0 ? { uid: identity.uid, gid: identity.gid } : {};
+  await execute('pg_ctl', ['-D', data, '-m', 'immediate', '-l', join(data, 'restart.log'), '-w', '-t', '15', 'restart'], { ...opts, timeout: 20000 });
+}
+
+it.each(['before', 'after'] as const)('R20/R29: SIGKILL checkout %s provider effect; PG restarts on same data; recovery never creates', async phase => {
+  w = await world('store-b', build.directory, db.url);
+  const order = await w.prepare(); await w.consent(order);
+  const history = (await w.state()).conversation.messages;
+  await w.payment.control('barriers', { id: 'crash', path: '/payments', phase: 'after_effect', hide_until_release: true });
+  const child = fork(resolve('scripts/scenarios/attempt-process.mjs'), [], { env: { ...process.env,
+    COMPONENT_SERVER_ROOT: join(build.directory, 'server/dist'), COMPONENT_DATABASE_URL: db.url, COMPONENT_SCHEMA: w.schema,
+    COMPONENT_OWNER: JSON.stringify(w.guest.identity), COMPONENT_ORDER: order.id, COMPONENT_PAYMENT_URL: w.payment.base }, silent: true });
+  try {
+    const checkpoint = await Promise.race([once(child, 'message'), once(child, 'exit').then(() => { throw new Error('Checkout process exited before insertion'); })]);
+    expect(checkpoint[0]).toMatchObject({ checkpoint: 'inserted' });
+    const attempt = (await w.pool.query('SELECT id,operation_key,correlation,expected_minor,currency FROM payment_attempts')).rows[0];
+    if (phase === 'after') {
+      child.send({ go: true });
+      await expect.poll(async () => (await w.payment.get('/__fixtures/state')).barriers.crash.arrivals).toBe(1);
+    }
+    await kill(child);
+    expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(phase === 'after' ? 1 : 0);
+    const cluster = (await w.pool.query('SELECT system_identifier::text AS id FROM pg_control_system()')).rows[0].id;
+    await restartDatabase();
+    await expect.poll(async () => w.pool.query('SELECT 1').then(() => true).catch(() => false), { timeout: 15000 }).toBe(true);
+    expect((await w.pool.query('SELECT system_identifier::text AS id FROM pg_control_system()')).rows[0].id).toBe(cluster);
+    expect((await w.pool.query('SELECT id,operation_key,correlation,expected_minor,currency FROM payment_attempts')).rows).toEqual([attempt]);
+    expect((await w.state()).conversation.messages).toEqual(history);
+    await w.payment.restart(); await w.payment.control('barriers/crash/release', {});
+    await w.pool.query("UPDATE reconciliation_jobs SET lease_until=CASE WHEN status='processing' THEN '2000-01-01'::timestamptz ELSE NULL END,next_at='2000-01-01'");
+    const replica = await w.makeApp(); await replica.paymentRecovery.runOnce();
+    expect((await w.pool.query('SELECT status FROM payment_attempts')).rows).toEqual([{ status: phase === 'after' ? 'succeeded' : 'unknown' }]);
+    expect((await w.pool.query('SELECT event_id FROM outbox')).rows).toHaveLength(phase === 'after' ? 1 : 0);
+    if (phase === 'after') expect(await replica.outbox.runOnce()).toEqual(['delivered']);
+    await w.begin(order, 'another-tab', replica);
+    expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(phase === 'after' ? 1 : 0);
+    expect((await w.pool.query('SELECT id FROM payment_attempts')).rows).toEqual([{ id: attempt.id }]);
+    emit('process-crash-' + phase, { same_pg_cluster: true, attempt_id_preserved: true, history_preserved: true, attempts: 1, status: phase === 'after' ? 'succeeded' : 'unknown', provider_effects: phase === 'after' ? 1 : 0 });
+  } finally { await kill(child); }
+}, 90000);
+
+it('Redis flush/outage keeps attempts, IDs, history and PG budgets; limiter fails closed and expired-dialogue financial workers continue', async () => {
+  w = await world('store-a', build.directory, db.url);
+  const order = await w.prepare(); await w.consent(order);
+  await w.payment.control('faults', { lost_reply: true });
+  expect((await w.begin(order)).json().status).toBe('unknown');
+  const history = (await w.state()).conversation.messages, attempts = (await w.pool.query('SELECT id,operation_key,correlation FROM payment_attempts')).rows;
+  const usage = (await w.pool.query('SELECT * FROM agent_usage')).rows;
+  await w.redis.client.flushDb();
+  expect((await w.state()).conversation.messages).toEqual(history);
+  expect((await w.pool.query('SELECT id,operation_key,correlation FROM payment_attempts')).rows).toEqual(attempts);
+  expect((await w.pool.query('SELECT * FROM agent_usage')).rows).toEqual(usage);
+  const limiter = new DistributedLimiter(w.redis.client), replicaLimiter = new DistributedLimiter(w.redis.client);
+  await limiter.consume('component-probe', 'store', 'shared', 1, 1);
+  await expect(replicaLimiter.consume('component-probe', 'store', 'shared', 1, 1)).rejects.toMatchObject({ code: 'limit_exceeded' });
+  w.redis.disconnect();
+  await expect(limiter.consume('component-probe', 'store', 'shared', 1, 1)).rejects.toMatchObject({ code: 'dependency_unavailable' });
+  expect((await w.consent(order)).statusCode).toBe(503);
+  await w.pool.query("UPDATE guest_sessions SET issued_at=clock_timestamp()-interval '2 seconds',expires_at=clock_timestamp()-interval '1 second'; UPDATE conversations SET expires_at=clock_timestamp()-interval '1 second'");
+  await w.app.security.repository.cleanup();
+  expect((await w.pool.query('SELECT id FROM conversations')).rows).toEqual([]);
+  expect((await w.request('GET', '/api/session/state')).statusCode).toBe(401);
+  await w.payment.control('faults', {}); await w.due(); await w.app.paymentRecovery.runOnce();
+  expect((await w.pool.query('SELECT status FROM payment_attempts')).rows).toEqual([{ status: 'succeeded' }]);
+  expect(await w.app.outbox.runOnce()).toEqual(['delivered']);
+  expect(await w.persistence.readOrder(w.owner, order.id)).toMatchObject({ paid_version_id: order.current_version_id, status: 'paid_confirmed' });
+  expect((await w.pool.query('SELECT id,operation_key,correlation FROM payment_attempts')).rows).toEqual(attempts);
+  expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(1);
+  emit('redis-outage-expired-dialogue', { limiter: 'fail-closed', attempts: 1, id_preserved: true, history_preserved_after_flush: true, worker_status: 'paid_confirmed', provider_effects: 1 });
+}, 30000);

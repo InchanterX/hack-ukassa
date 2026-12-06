@@ -46,6 +46,7 @@ export function fixtureTransport(pool: Pool, base: string, role: string, integra
         'content-type': 'application/json', 'idempotency-key': step.derivedKey }, body: JSON.stringify(body) });
       if (!r.ok) throw new Error('Synthetic store mutation unavailable');
       const value = await r.json();
+      if (operation === 'deliver_event') validateOutput(operation, value, input, guard.context, integrationId);
       await persistence.saveStep(principal, token.logical_order_id, token, { ...step, status: 'completed', result: value }); return value;
     };
     let output: any;

@@ -1,0 +1,28 @@
+# Private disposable component network; no host ports, real credentials or e2e.
+services:
+  postgres:
+    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    environment: {POSTGRES_USER: ukassa, POSTGRES_DB: ukassa, POSTGRES_HOST_AUTH_METHOD: trust}
+    volumes: [component_pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U ukassa -d ukassa]
+      interval: 1s
+      timeout: 2s
+      retries: 60
+  redis:
+    image: redis:7.4.5-alpine@sha256:bb186d083732f669da90be8b0f975a37812b15e913465bb14d845db72a4e3e08
+    healthcheck: {test: [CMD, redis-cli, ping], interval: 1s, timeout: 2s, retries: 60}
+  runner:
+    image: node:24.11.1-alpine@sha256:682368d8253e0c3364b803956085c456a612d738bd635926d73fa24db3ce53d7
+    working_dir: /workspace
+    volumes: [component_source:/workspace, component_control:/control]
+    environment:
+      CI: 'true'
+      PERSISTENCE_TEST_DATABASE_URL: postgres://ukassa@postgres:5432/ukassa
+      COMPONENT_REDIS_URL: redis://redis:6379/15
+      COMPONENT_RESTART_MARKER: /control
+    entrypoint: [sh]
+volumes:
+  component_pg:
+  component_source:
+  component_control:
