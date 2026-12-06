@@ -98,7 +98,10 @@ export async function realRedis(cleanups: (() => Promise<unknown>)[]) {
   await expect.poll(async () => {
     try { if (!client.isOpen) await client.connect(); return await client.ping(); } catch { return ''; }
   }, { timeout: 10000, interval: 20 }).toBe('PONG');
-  return { client, url, disconnect: () => client.destroy() };
+  return { client, url, disconnect: async () => {
+    if (child) await kill(child); // actual scenario-owned Redis server outage
+    if (client.isOpen) client.destroy(); // configured Compose service: sever only this client's link
+  } };
 }
 
 /** An official SDK client for our deliberately invented fixture payment schema. */

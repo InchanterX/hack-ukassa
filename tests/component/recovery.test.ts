@@ -5,7 +5,7 @@ import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import { DistributedLimiter } from '../../server/src/platform/security/limiter.js';
-import { buildFixtures, testDatabase, world, emit, execute, kill, type World } from './harness.js';
+import { buildFixtures, testDatabase, world, realRedis, emit, execute, kill, type World } from './harness.js';
 let build: Awaited<ReturnType<typeof buildFixtures>>, db: Awaited<ReturnType<typeof testDatabase>>, w: World;
 beforeAll(async () => {
   build = await buildFixtures(); db = await testDatabase();
@@ -75,14 +75,20 @@ it('Redis flush/outage keeps attempts, IDs, history and PG budgets; limiter fail
   expect((await w.begin(order)).json().status).toBe('unknown');
   const history = (await w.state()).conversation.messages, attempts = (await w.pool.query('SELECT id,operation_key,correlation FROM payment_attempts')).rows;
   const usage = (await w.pool.query('SELECT * FROM agent_usage')).rows;
+  const budget = (await w.pool.query('SELECT * FROM model_budget_accounts')).rows;
   await w.redis.client.flushDb();
   expect((await w.state()).conversation.messages).toEqual(history);
   expect((await w.pool.query('SELECT id,operation_key,correlation FROM payment_attempts')).rows).toEqual(attempts);
   expect((await w.pool.query('SELECT * FROM agent_usage')).rows).toEqual(usage);
+  expect((await w.pool.query('SELECT * FROM model_budget_accounts')).rows).toEqual(budget);
+  await w.pool.query('UPDATE model_budget_accounts SET tokens=100001');
+  const modelBefore = (await w.model.get('/__fixtures/state')).counters.model;
+  expect((await w.chat('Два овощных супа без сельдерея и три морса, доставка, до 1800 ₽.')).json()).toMatchObject({ status: 'stopped', reason: 'session_tokens' });
+  expect((await w.model.get('/__fixtures/state')).counters.model).toBe(modelBefore);
   const limiter = new DistributedLimiter(w.redis.client), replicaLimiter = new DistributedLimiter(w.redis.client);
   await limiter.consume('component-probe', 'store', 'shared', 1, 1);
   await expect(replicaLimiter.consume('component-probe', 'store', 'shared', 1, 1)).rejects.toMatchObject({ code: 'limit_exceeded' });
-  w.redis.disconnect();
+  await w.redis.disconnect();
   await expect(limiter.consume('component-probe', 'store', 'shared', 1, 1)).rejects.toMatchObject({ code: 'dependency_unavailable' });
   expect((await w.consent(order)).statusCode).toBe(503);
   await w.pool.query("UPDATE guest_sessions SET issued_at=clock_timestamp()-interval '2 seconds',expires_at=clock_timestamp()-interval '1 second'; UPDATE conversations SET expires_at=clock_timestamp()-interval '1 second'");
@@ -96,4 +102,19 @@ it('Redis flush/outage keeps attempts, IDs, history and PG budgets; limiter fail
   expect((await w.pool.query('SELECT id,operation_key,correlation FROM payment_attempts')).rows).toEqual(attempts);
   expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(1);
   emit('redis-outage-expired-dialogue', { limiter: 'fail-closed', attempts: 1, id_preserved: true, history_preserved_after_flush: true, worker_status: 'paid_confirmed', provider_effects: 1 });
+}, 30000);
+
+// Retain the task's flush/non-bypass requirement. Redis currently loses the
+// bucket on FLUSHDB; a fresh replica is granted another burst. This is a real
+// negative regression, not an expected failure or a reason to weaken the test.
+it('R29: flushing Redis must not grant an exhausted principal a fresh limiter burst', async () => {
+  const cleanups: (() => Promise<unknown>)[] = [];
+  try {
+    const redis = await realRedis(cleanups);
+    const first = new DistributedLimiter(redis.client), replica = new DistributedLimiter(redis.client);
+    await first.consume('flush-barrier', 'store', 'same-principal', 1, 1);
+    await expect(replica.consume('flush-barrier', 'store', 'same-principal', 1, 1)).rejects.toMatchObject({ code: 'limit_exceeded' });
+    await redis.client.flushDb();
+    await expect(replica.consume('flush-barrier', 'store', 'same-principal', 1, 1)).rejects.toMatchObject({ code: 'limit_exceeded' });
+  } finally { while (cleanups.length) await cleanups.pop()!(); }
 }, 30000);
