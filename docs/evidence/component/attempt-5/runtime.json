@@ -1,0 +1,9 @@
+{
+  "node": "v24.11.1",
+  "platform": "linux",
+  "arch": "arm64",
+  "postgres": "17.6",
+  "redis": "7.4.5",
+  "offline": true,
+  "live": false
+}

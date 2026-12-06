@@ -1,0 +1,23 @@
+[
+  {
+    "role": "postgres",
+    "reference": "postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94",
+    "repo_digests": [
+      "postgres@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94"
+    ]
+  },
+  {
+    "role": "redis",
+    "reference": "redis:7.4.5-alpine@sha256:bb186d083732f669da90be8b0f975a37812b15e913465bb14d845db72a4e3e08",
+    "repo_digests": [
+      "redis@sha256:bb186d083732f669da90be8b0f975a37812b15e913465bb14d845db72a4e3e08"
+    ]
+  },
+  {
+    "role": "runner",
+    "reference": "node:24.11.1-alpine@sha256:682368d8253e0c3364b803956085c456a612d738bd635926d73fa24db3ce53d7",
+    "repo_digests": [
+      "node@sha256:682368d8253e0c3364b803956085c456a612d738bd635926d73fa24db3ce53d7"
+    ]
+  }
+]
