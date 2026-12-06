@@ -1,0 +1,17 @@
+Source: 03ad493 (base 86ea672), exact copied repository source under /tmp/ukassa-refunds-check.
+Only source files in server/src/modules/refunds/** changed.
+Node: v24.11.1 (linux-x64), existing local tool archive.
+PostgreSQL: 17.12 (Debian 17.12-0+deb13u1), real ephemeral clusters created by testDatabase().
+Dependencies: existing npm install; package-lock.json identical by cmp/SHA-256 (a60cc5ce1a7bc028b188131da35cacb3f9a9e2d02051e96fae4a967292b7206e).
+PATH=/tmp/ukassa-reconciliation-tools/node-v24.11.1-linux-x64/bin:/tmp/ukassa-reconciliation-tools/pg/usr/lib/postgresql/17/bin:/tmp/ukassa-reconciliation-tools/redis/usr/bin:$PATH
+LD_LIBRARY_PATH=/tmp/ukassa-reconciliation-tools/pg/usr/lib/x86_64-linux-gnu:/tmp/ukassa-reconciliation-tools/redis/usr/lib/x86_64-linux-gnu
+Working directory=/tmp/ukassa-refunds-check
+Executed: npm exec vitest run server/src/modules/refunds/refunds.test.ts
+Executed: npm run validate
+Executed: npm run component
+Also executed configured wrapper commands in original checkout:
+sh scripts/checks/run.sh validate
+sh scripts/checks/run.sh component
+Both wrappers failed before running checks because /var/run/docker.sock is absent (exit 1).
+Standalone built-module smoke: node -e "import('./server/dist/modules/refunds/index.js').then(m=>console.log(m.default.name))" => refunds, exit 0.
+No external provider access, production mapping or live financial evidence is available. Live remains not_verified.
