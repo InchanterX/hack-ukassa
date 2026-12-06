@@ -1,0 +1,2250 @@
+{
+  "scope": "offline real-PG/HTTP/MCP components with typed fixture transport; production DSL regression separate",
+  "live": "not_verified",
+  "records": [
+    {
+      "kind": "component-evidence",
+      "scenario": "inflight-reprepare-guards",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "blocked": [
+        "edit",
+        "confirm",
+        "begin",
+        "reprepare"
+      ],
+      "attempts": 1,
+      "provider_effects": 1,
+      "stock_effects": 1,
+      "paid": "B"
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "lost-A-current-B-late-A",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "current": "B",
+      "paid": "A",
+      "event": "A",
+      "reserve": "A",
+      "attempts": 1,
+      "events": 1,
+      "provider_effects": 1,
+      "store": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      }
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "inflight-reprepare-guards",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "blocked": [
+        "edit",
+        "confirm",
+        "begin",
+        "reprepare"
+      ],
+      "attempts": 1,
+      "provider_effects": 1,
+      "stock_effects": 1,
+      "paid": "B"
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "lost-A-current-B-late-A",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "current": "B",
+      "paid": "A",
+      "event": "A",
+      "reserve": "A",
+      "attempts": 1,
+      "events": 1,
+      "provider_effects": 1,
+      "store": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      }
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-fulfilled",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-released",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "status": "delivered",
+      "order_status": "requires_review",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "released",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "cannot_fulfill",
+        "reservation_status": "released"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 1,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 1,
+        "fulfillment": 0,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mors": {
+          "available": 30,
+          "reserved": 0,
+          "committed": 0
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-expired",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "status": "delivered",
+      "order_status": "requires_review",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "expired",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "cannot_fulfill",
+        "reservation_status": "expired"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 1,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 1,
+        "fulfillment": 0,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mors": {
+          "available": 30,
+          "reserved": 0,
+          "committed": 0
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-already_processed",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "already_processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-outage",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-lost_ack",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-contradictory_ack",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-malformed",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-foreign",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-missing_reason",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "status": "delivered",
+      "order_status": "requires_review",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "released",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "cannot_fulfill",
+        "reservation_status": "released"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 1,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 1,
+        "fulfillment": 0,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mors": {
+          "available": 30,
+          "reserved": 0,
+          "committed": 0
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-refund_ack",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-fulfilled",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-released",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "status": "delivered",
+      "order_status": "requires_review",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "released",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "cannot_fulfill",
+        "reservation_status": "released"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 1,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 1,
+        "fulfillment": 0,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mors": {
+          "available": 30,
+          "reserved": 0,
+          "committed": 0
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-expired",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "status": "delivered",
+      "order_status": "requires_review",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "expired",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "cannot_fulfill",
+        "reservation_status": "expired"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 1,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 1,
+        "fulfillment": 0,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mors": {
+          "available": 30,
+          "reserved": 0,
+          "committed": 0
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-already_processed",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "already_processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-outage",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-lost_ack",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-contradictory_ack",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-malformed",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-foreign",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-missing_reason",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "status": "delivered",
+      "order_status": "requires_review",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "released",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "cannot_fulfill",
+        "reservation_status": "released"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 1,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 1,
+        "fulfillment": 0,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mors": {
+          "available": 30,
+          "reserved": 0,
+          "committed": 0
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "business-refund_ack",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "status": "delivered",
+      "order_status": "paid_confirmed",
+      "attempt_status": "succeeded",
+      "amount": {
+        "minor": "150000",
+        "currency": "RUB"
+      },
+      "current": "A",
+      "paid": "A",
+      "reserve_status": "committed",
+      "ack": {
+        "result": "processed",
+        "fulfillment_outcome": "fulfilled",
+        "reservation_status": "committed"
+      },
+      "counters": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 1,
+        "stock_units": 5,
+        "delivery": 1,
+        "fulfillment": 1,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      },
+      "inventory": {
+        "pizza-vegetable": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "kvass": {
+          "available": 20,
+          "reserved": 0,
+          "committed": 0
+        },
+        "soup-vegetable": {
+          "available": 18,
+          "reserved": 0,
+          "committed": 2
+        },
+        "mors": {
+          "available": 27,
+          "reserved": 0,
+          "committed": 3
+        },
+        "unknown-ingredients": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "mushroom": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "celery-soup": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        },
+        "overbudget": {
+          "available": 10,
+          "reserved": 0,
+          "committed": 0
+        }
+      },
+      "sends": [
+        {
+          "path": "/events",
+          "same_event_payload": true
+        },
+        {
+          "path": "/events",
+          "same_event_payload": true
+        }
+      ]
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "refund-full",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "captured": "150000",
+      "refunded": [
+        "150000"
+      ],
+      "events": 1,
+      "reserve_status": "active",
+      "order_status": "paid_pending_business",
+      "provider": {
+        "reserve": 0,
+        "release": 0,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 0,
+        "fulfillment": 0,
+        "provider": 1,
+        "refund": 1,
+        "refunded_minor": "150000",
+        "model": 0,
+        "callback": 1
+      },
+      "store": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 1,
+        "fulfillment": 0,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      }
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "refund-partial",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "captured": "150000",
+      "refunded": [
+        "50000",
+        "100000"
+      ],
+      "events": 2,
+      "reserve_status": "active",
+      "order_status": "paid_pending_business",
+      "provider": {
+        "reserve": 0,
+        "release": 0,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 0,
+        "fulfillment": 0,
+        "provider": 1,
+        "refund": 2,
+        "refunded_minor": "150000",
+        "model": 0,
+        "callback": 1
+      },
+      "store": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 2,
+        "fulfillment": 0,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      }
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "refund-full",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "captured": "150000",
+      "refunded": [
+        "150000"
+      ],
+      "events": 1,
+      "reserve_status": "active",
+      "order_status": "paid_pending_business",
+      "provider": {
+        "reserve": 0,
+        "release": 0,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 0,
+        "fulfillment": 0,
+        "provider": 1,
+        "refund": 1,
+        "refunded_minor": "150000",
+        "model": 0,
+        "callback": 1
+      },
+      "store": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 1,
+        "fulfillment": 0,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      }
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "refund-partial",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "captured": "150000",
+      "refunded": [
+        "50000",
+        "100000"
+      ],
+      "events": 2,
+      "reserve_status": "active",
+      "order_status": "paid_pending_business",
+      "provider": {
+        "reserve": 0,
+        "release": 0,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 0,
+        "fulfillment": 0,
+        "provider": 1,
+        "refund": 2,
+        "refunded_minor": "150000",
+        "model": 0,
+        "callback": 1
+      },
+      "store": {
+        "reserve": 1,
+        "release": 0,
+        "stock": 0,
+        "stock_units": 0,
+        "delivery": 2,
+        "fulfillment": 0,
+        "provider": 0,
+        "refund": 0,
+        "refunded_minor": "0",
+        "model": 0,
+        "callback": 0
+      }
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "process-crash-before",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "same_pg_cluster": true,
+      "attempt_id_preserved": true,
+      "history_preserved": true,
+      "attempts": 1,
+      "status": "unknown",
+      "provider_effects": 0
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "process-crash-after",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "same_pg_cluster": true,
+      "attempt_id_preserved": true,
+      "history_preserved": true,
+      "attempts": 1,
+      "status": "succeeded",
+      "provider_effects": 1
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "lost-A-current-B-pg-restart",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-a",
+      "same_pg_cluster": true,
+      "current": "B",
+      "paid": "A",
+      "event": "A",
+      "reserve": "A",
+      "attempts": 1,
+      "provider_effects": 1,
+      "stock_effects": 1,
+      "history_preserved": true
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "lost-A-current-B-pg-restart",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "role": "store-b",
+      "same_pg_cluster": true,
+      "current": "B",
+      "paid": "A",
+      "event": "A",
+      "reserve": "A",
+      "attempts": 1,
+      "provider_effects": 1,
+      "stock_effects": 1,
+      "history_preserved": true
+    },
+    {
+      "kind": "component-evidence",
+      "scenario": "redis-outage-expired-dialogue",
+      "offline": true,
+      "production_dsl": false,
+      "live": false,
+      "limiter": "fail-closed",
+      "outage": "compose-service-stopped",
+      "attempts": 1,
+      "id_preserved": true,
+      "history_preserved_after_flush": true,
+      "worker_status": "paid_confirmed",
+      "provider_effects": 1
+    }
+  ]
+}

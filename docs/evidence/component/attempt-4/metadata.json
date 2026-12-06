@@ -1,0 +1,62 @@
+{
+  "scope": "offline real-PG/HTTP/MCP fixture components; not Live or acceptance",
+  "baseline_revision": "1b4cf9d0023c780c406b405623e7e84c778bcba3",
+  "final_source_revision": "605e698d5c37a24a078428e8c8d229f8063960ee",
+  "node": "24.11.1",
+  "postgres": "17.6",
+  "redis": "7.4.5",
+  "pinned_images_file": "scripts/scenarios/compose.yaml",
+  "source_manifest": "source.sha256.json",
+  "source_comparison": "356 input files byte-identical to running Compose source",
+  "package_lock_sha256": "a60cc5ce1a7bc028b188131da35cacb3f9a9e2d02051e96fae4a967292b7206e",
+  "validate": {
+    "exit": 0,
+    "source": "baseline"
+  },
+  "component_typecheck": {
+    "exit": 0,
+    "source": "final pinned Compose"
+  },
+  "pinned_compose": {
+    "exit": 1,
+    "files": 6,
+    "passed": 83,
+    "failed": 3,
+    "total": 86,
+    "batches": [
+      {
+        "files": 4,
+        "passed": 78,
+        "failed": 0
+      },
+      {
+        "files": 1,
+        "passed": 5,
+        "failed": 1
+      },
+      {
+        "files": 1,
+        "passed": 0,
+        "failed": 2
+      }
+    ],
+    "pg_same_volume_restarts": 4,
+    "redis_service_stop_start": true
+  },
+  "sanitized_observations": 35,
+  "retained_failures": [
+    "store-a static DSL semantic validation",
+    "store-b static DSL semantic validation",
+    "Redis flush grants exhausted limiter a fresh burst"
+  ],
+  "live_model": "not_verified",
+  "live_yookassa_payment_refunds": "not_verified",
+  "public_https": "not_verified",
+  "cluster_pvc": "not_verified",
+  "browser_e2e": "not_created_or_run",
+  "notes": [
+    "Typed fixture HTTP transport substitutes rejected DSL execution; no production mapping pass.",
+    "Known explicit pizza recipe and TURN_MAX_STEPS=20 used for successful shopping scenarios; original opaque recipe denial retained.",
+    "B publication/confirmation in financial race uses repository interface; public B prepare success not inferred."
+  ]
+}
