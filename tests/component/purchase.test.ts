@@ -19,7 +19,7 @@ describe.each(['store-a', 'store-b'] as const)('real PG + fixture HTTP/MCP %s (o
     const pending = w.request('POST', '/api/orders/prepare', { cart_id: state.cart.id, cart_revision: state.cart.revision,
       local_order_id: a.id, operation_key: 'held-reprepare', fulfillment: { method: 'delivery' } });
     try {
-      await expect.poll(async () => (await w.store.get('/__fixtures/state')).barriers.reprepare.arrivals).toBe(1);
+      await expect.poll(async () => (await w.store.get('/__fixtures/state')).barriers.reprepare.arrivals, { timeout: 5000, interval: 20 }).toBe(1);
       expect((await w.pool.query("SELECT scope,status FROM operation_intents WHERE operation_key='held-reprepare'")).rows).toEqual([{ scope: 'reprepare', status: 'processing' }]);
       // The intent is committed, and the shared order lock is free during HTTP.
       await w.pool.query('SELECT id FROM logical_orders WHERE id=$1 FOR UPDATE NOWAIT', [a.id]);
@@ -53,7 +53,10 @@ describe.each(['store-a', 'store-b'] as const)('real PG + fixture HTTP/MCP %s (o
   }, 30000);
 
   it('R17/R18/R21/R24: independent tabs/replicas insert before I/O, replay one pending attempt and reload', async () => {
-    w = await world(role, build.directory, db.url);
+    // This test holds a live provider request while a second tab inspects SQL.
+    // Allow coordination within a bounded checkout deadline; lost-reply tests
+    // keep their separate two-second timeout and unknown-state assertions.
+    w = await world(role, build.directory, db.url, true, { paymentTimeoutMs: 15000 });
     const order = await w.prepare();
     expect((await w.begin(order)).statusCode).toBe(409);
     expect((await w.pool.query('SELECT id FROM payment_attempts')).rows).toEqual([]);
@@ -71,10 +74,11 @@ describe.each(['store-a', 'store-b'] as const)('real PG + fixture HTTP/MCP %s (o
     const replica = await w.makeApp();
     await w.payment.control('barriers', { id: 'tab', path: '/payments', phase: 'before_effect' });
     const first = w.begin(order, 'tab-A');
-    await expect.poll(async () => (await w.payment.get('/__fixtures/state')).barriers.tab.arrivals).toBe(1);
-    const held = await w.begin(order, 'tab-B', replica); expect(held.statusCode).toBe(200);
-    expect(held.json()).toMatchObject({ status: 'unknown', version_id: order.current_version_id });
-    await w.payment.control('barriers/tab/release', {});
+    try {
+      await expect.poll(async () => (await w.payment.get('/__fixtures/state')).barriers.tab.arrivals, { timeout: 5000, interval: 20 }).toBe(1);
+      const held = await w.begin(order, 'tab-B', replica); expect(held.statusCode).toBe(200);
+      expect(held.json()).toMatchObject({ status: 'unknown', version_id: order.current_version_id });
+    } finally { await w.payment.control('barriers/tab/release', {}); await first; }
     const response = await first; expect(response.statusCode).toBe(200);
     const attempt = response.json();
     expect(attempt).toMatchObject({ status: 'pending', amount: money('150000'), version_id: order.current_version_id });
@@ -112,7 +116,7 @@ describe.each(['store-a', 'store-b'] as const)('real PG + fixture HTTP/MCP %s (o
     const a = await w.prepare(); expect((await w.consent(a)).statusCode).toBe(200);
     await w.payment.control('barriers', { id: 'late-A', path: '/payments', phase: 'after_effect', hide_until_release: true });
     const lost = w.begin(a, 'pay-A');
-    await expect.poll(async () => (await w.payment.get('/__fixtures/state')).barriers['late-A'].arrivals).toBe(1);
+    await expect.poll(async () => (await w.payment.get('/__fixtures/state')).barriers['late-A'].arrivals, { timeout: 5000, interval: 20 }).toBe(1);
     expect((await lost).json()).toMatchObject({ status: 'unknown' });
     const attempt = (await w.pool.query('SELECT * FROM payment_attempts')).rows[0];
     const before = await w.store.get('/__fixtures/state');

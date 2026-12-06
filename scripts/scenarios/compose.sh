@@ -1,6 +1,9 @@
 #!/bin/sh
 # Same-volume PG restart is driven outside the runner; no Docker socket mount.
 set -eu
+selection=${1:-all}
+if [ "$#" -gt 1 ]; then echo 'Usage: compose.sh [all|tabs|crash]' >&2; exit 2; fi
+case "$selection" in all|tabs|crash) ;; *) echo 'Usage: compose.sh [all|tabs|crash]' >&2; exit 2;; esac
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$root"
 project="ukassa-component-$$"
@@ -28,7 +31,7 @@ tar --exclude=.git --exclude=.orchestra --exclude=node_modules --exclude=dist --
 compose up -d --wait postgres redis
 # Source streaming works with remote daemons and leaves the checkout untouched.
 compose run --name "$project-runner" --no-deps -T runner -c \
-  'tar -xf - -C /workspace && npm ci && node scripts/scenarios/inside-compose.mjs' < "$archive" > "$log" 2>&1 &
+  'tar -xf - -C /workspace && npm ci && node scripts/scenarios/inside-compose.mjs "$1"' sh "$selection" < "$archive" > "$log" 2>&1 &
 runner_pid=$!
 # Conditions, rather than timed assumptions, establish both checkpoints/readiness.
 while kill -0 "$runner_pid" 2>/dev/null; do

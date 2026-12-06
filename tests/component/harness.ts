@@ -176,7 +176,7 @@ export class FixtureProvider implements CheckoutProvider {
   }
 }
 
-export async function world(role: 'store-a' | 'store-b', build: string, databaseUrl: string, knownRecipe = true) {
+export async function world(role: 'store-a' | 'store-b', build: string, databaseUrl: string, knownRecipe = true, timing: { paymentTimeoutMs?: number } = {}) {
   const cleanups: (() => Promise<unknown>)[] = [];
   const close = async () => {
     const failures: unknown[] = [];
@@ -237,7 +237,7 @@ export async function world(role: 'store-a' | 'store-b', build: string, database
           }])) as any;
           instance.decorate('integration', { execute: async (_id: string, operation: any, args: unknown, principal: any, _trusted: unknown, signal: AbortSignal) => transport(operation, args, principal, signal),
             repository: { drift: async () => {} } } as any);
-        } }, createOrdersModule(options), createPaymentsModule({ ...options, provider, autoStart: false, timeoutMs: 2000 }),
+        } }, createOrdersModule(options), createPaymentsModule({ ...options, provider, autoStart: false, timeoutMs: timing.paymentTimeoutMs ?? 2000 }),
         createReconciliationModule(), createStoreModule({ ...options, execution: config, priceHistoryEnabled: history }),
         createModelModule(options), createAgentModule(options), createMcpModule(options),
         createRefundsModule({ ...options, provider: provider.refundPort(), autoStart: false }),
