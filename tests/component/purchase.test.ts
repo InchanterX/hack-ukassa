@@ -36,4 +36,103 @@ describe.each(['store-a', 'store-b'] as const)('real PG + fixture HTTP/MCP %s (o
     expect((await w.state(replica)).orders[0].attempt).toMatchObject({ id: attempt.id, status: 'pending' });
     expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(1);
   }, 30000);
+
+  it.each(['price-before-consent', 'price-after-consent', 'decline', 'expired', 'stale'])('R17/R18: %s never creates a provider effect', async fault => {
+    w = await world(role, build.directory, db.url);
+    const order = await w.prepare();
+    if (fault === 'price-before-consent') {
+      await w.store.control('faults', { price_after_consent: true });
+      expect((await w.consent(order)).statusCode).toBe(409);
+    } else {
+      expect((await w.consent(order)).statusCode).toBe(200);
+      if (fault === 'price-after-consent') await w.store.control('faults', { price_after_consent: true });
+      if (fault === 'decline') expect((await w.consent(order, 'decline')).statusCode).toBe(200);
+      if (fault === 'expired') await w.store.control('faults', { reserve_expired: true });
+      if (fault === 'stale') {
+        const changed = await w.prepare('pizza');
+        expect(changed.id).toBe(order.id); expect(changed.current_version_id).not.toBe(order.current_version_id);
+        expect(changed.consent).toBe('none');
+        expect((await w.consent(order)).statusCode).toBe(409);
+      }
+    }
+    expect((await w.begin(order)).statusCode).toBe(409);
+    expect((await w.pool.query('SELECT id FROM payment_attempts')).rows).toEqual([]);
+    expect((await w.pool.query('SELECT event_id FROM outbox')).rows).toEqual([]);
+    expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(0);
+  }, 30000);
+
+  it('R20/R25/R27/R29: lost A, edit/confirm B, denied reprepare/begin, late A and concurrent recovery preserve identities', async () => {
+    w = await world(role, build.directory, db.url);
+    const a = await w.prepare(); expect((await w.consent(a)).statusCode).toBe(200);
+    await w.payment.control('barriers', { id: 'late-A', path: '/payments', phase: 'after_effect', hide_until_release: true });
+    const lost = w.begin(a, 'pay-A');
+    await expect.poll(async () => (await w.payment.get('/__fixtures/state')).barriers['late-A'].arrivals).toBe(1);
+    expect((await lost).json()).toMatchObject({ status: 'unknown' });
+    const attempt = (await w.pool.query('SELECT * FROM payment_attempts')).rows[0];
+    const before = await w.store.get('/__fixtures/state');
+    const token = (await w.request('POST', '/api/session/mcp-tokens', {})).json().token;
+    const machine = await w.connect(token);
+    const reprepare = await machine.callTool({ name: 'prepare_order', arguments: { local_order_id: a.id, operation_key: 'mutate-reserve-A',
+      items: [{ product_id: 'mors', quantity: 1 }], fulfillment: { method: 'pickup' }, requested_ttl_seconds: 7200 } });
+    expect(reprepare.isError).toBe(true); expect(JSON.stringify(reprepare.content)).toContain('state_conflict');
+    expect((await w.store.get('/__fixtures/state')).journal).toEqual(before.journal);
+    // Internal repository boundary deliberately publishes B without mutating A's store reserve.
+    // Public edited drafts are separately tested; they correctly require reprepare.
+    const current = await w.persistence.readOrder(w.owner, a.id), b = 'B-' + a.current_version_id;
+    await w.persistence.saveVersion(w.owner, a.id, current.revision, { id: b, externalOrderId: 'external-B', integrationVersionId: a.snapshot.integration_version_id,
+      lines: [{ product_id: 'mors', name: 'Морс', quantity: 1, unit_price: money('20000'), line_total: money('20000'), ingredients: ['вода', 'клюква'] }],
+      fulfillment: { method: 'pickup' }, total: money('20000'), reservationId: 'reserve-B', reservationExpiresAt: new Date('2100-01-01'), fingerprint: 'fingerprint-B' });
+    const edited = await w.persistence.readOrder(w.owner, a.id);
+    await w.persistence.confirmVersion(w.owner, a.id, edited.revision, b, 'fingerprint-B');
+    const replica = await w.makeApp();
+    const denied = await Promise.all([w.begin({ ...a, current_version_id: b }, 'B-tab-1'), w.begin({ ...a, current_version_id: b }, 'B-tab-2', replica)]);
+    expect(denied.map(r => r.statusCode)).toEqual([409, 409]);
+    await expect(w.persistence.beginAttempt(w.owner, a.id, { id: 'B-attempt', versionId: b, revision: edited.revision, fingerprint: 'fingerprint-B',
+      provider: w.provider.name, operationKey: 'B-direct', correlation: 'B-correlation', argsFingerprint: 'B-args', total: money('20000'), minimumReserveMs: 0 })).rejects.toMatchObject({ code: 'state_conflict' });
+    const cancellation = await w.request('POST', `/api/orders/${a.id}/cancel`, { operation_key: 'cancel-unknown', reason: 'cancel' });
+    expect(cancellation.statusCode).toBe(409);
+    // Fixture process stop after effect preserves the hidden outcome and original key.
+    await w.payment.restart();
+    await w.payment.control('barriers/late-A/release', {});
+    await w.due();
+    await Promise.all([w.app.paymentRecovery.runOnce(), replica.paymentRecovery.runOnce()]);
+    const order = await w.persistence.readOrder(w.owner, a.id);
+    expect(order).toMatchObject({ current_version_id: b, paid_version_id: a.current_version_id, status: 'paid_pending_business' });
+    const events = (await w.pool.query('SELECT * FROM outbox')).rows;
+    expect(events).toHaveLength(1);
+    expect(events[0].payload).toMatchObject({ logical_order_id: a.id, order_version_id: a.current_version_id, external_order_id: a.snapshot.external_order_id, amount: money('150000') });
+    expect(await w.app.outbox.runOnce()).toEqual(['delivered']);
+    expect(await w.persistence.readOrder(w.owner, a.id)).toMatchObject({ current_version_id: b, paid_version_id: a.current_version_id, status: 'paid_confirmed' });
+    expect((await w.pool.query('SELECT reservation_id,status FROM reservations ORDER BY reservation_id')).rows).toEqual([
+      { reservation_id: a.snapshot.reservation.reservation_id, status: 'committed' }, { reservation_id: 'reserve-B', status: 'active' },
+    ]);
+    expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(1);
+    expect((await w.store.get('/__fixtures/state')).counters).toMatchObject({ reserve: 1, stock: 1, stock_units: 5 });
+    expect((await w.pool.query('SELECT id,operation_key,correlation FROM payment_attempts')).rows).toEqual([{ id: attempt.id, operation_key: 'pay-A', correlation: attempt.correlation }]);
+    const reload = (await w.state(replica)).orders[0]; expect(reload).toMatchObject({ current_version_id: b, paid_version_id: a.current_version_id });
+    expect(reload.paid_snapshot.version_id).toBe(a.current_version_id);
+  }, 30000);
+
+  it.each(['forged', 'money', 'currency', 'correlation', 'provider-id'])('R25: rejects %s callback and permits only verified read settlement', async fault => {
+    w = await world(role, build.directory, db.url);
+    const order = await w.prepare(); await w.consent(order);
+    await w.payment.control('faults', { payment_pending: true });
+    const pending = await w.begin(order); expect(pending.statusCode).toBe(200);
+    const payment = Object.values((await w.payment.get('/__fixtures/state')).payments)[0] as any;
+    expect((await w.payment.post('/payments/settle', { payment_id: payment.id }, 'settle')).status).toBe(200);
+    const notification = (await w.payment.get('/callbacks')).notifications[0];
+    if (fault === 'forged') notification.marker = 'forged';
+    else w.provider.transform = snapshot => ({ ...snapshot,
+      ...(fault === 'money' ? { money: money('149999') } : fault === 'currency' ? { money: { minor: '150000', currency: 'USD' } }
+        : fault === 'correlation' ? { correlation: 'foreign' } : { providerPaymentId: 'foreign' }) });
+    const result = await w.request('POST', '/api/provider/notifications', notification);
+    expect(result.statusCode).toBeGreaterThanOrEqual(400);
+    expect((await w.pool.query('SELECT status FROM payment_attempts')).rows).toEqual([{ status: 'pending' }]);
+    expect((await w.pool.query('SELECT event_id FROM outbox')).rows).toEqual([]);
+    w.provider.transform = undefined; await w.due(); await w.app.paymentRecovery.runOnce();
+    expect((await w.pool.query('SELECT status FROM payment_attempts')).rows).toEqual([{ status: 'succeeded' }]);
+    await w.request('POST', '/api/provider/notifications', (await w.payment.get('/callbacks')).notifications[0]);
+    expect((await w.pool.query('SELECT event_id FROM outbox')).rows).toHaveLength(1);
+    expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(1);
+  }, 30000);
 });
