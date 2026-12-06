@@ -1,5 +1,9 @@
 # S5 offline component failure matrix
 
+The attempt-4 continuation and pinned Compose execution are recorded separately
+in [attempt-4/RESULTS.md](attempt-4/RESULTS.md). Root-level logs and metadata retain
+the earlier local run; its missing-Docker limitation is historical.
+
 These are **offline fixture/component observations, never Live proof**. No browser
 or `tests/e2e` is created or run. Real model compatibility, actual ЮKassa MCP
 create/status/refund/authenticity mapping, public HTTPS, Helm/PVC cluster execution
@@ -77,6 +81,10 @@ without touching reserve A; its confirmation is a repository guard check, not
 proof of a publicly prepared B card. The ordinary agent edit scenario exercises
 public current-card consent invalidation. The financial barrier still denies B
 and reserve-A reprepare before HTTP, and late settlement keeps current B/paid A.
+`recovery.test.ts` additionally repeats that repository-level A/B timeline across
+an actual PostgreSQL restart on the same Compose volume, then races independent
+tab begins, replica reconciliation and outbox delivery. It asserts the unchanged
+cluster identity, immutable attempt/event payload and one provider/stock effect.
 
 Redis flush also exposes a retained failing no-bypass assertion: an exhausted
 bucket is reset to a fresh burst. PG financial barriers and model budgets survive;
@@ -91,7 +99,7 @@ that passing evidence does not make the rate-limit requirement pass. See
 | R12, R17–R18 | `authority.test.ts`, `purchase.test.ts` | Both requests traverse agent/store/orders, change products/quantities/budget/fulfillment, exact fee-inclusive totals; unknown/overbudget, separate consent/decline/stale/price drift/reserve expiry forbid create. Reload preserves structured history. |
 | R19–R21, R24–R25 | `purchase.test.ts` | Commit attempt/key/correlation/Money/job before MCP; independent SQL NOWAIT lock proves no network transaction. Tabs/replicas share one attempt/effect. Synthetic create uses official HTTP MCP; real R24 remains not_verified. Fake/mismatched callback cannot settle; outbox-insert fault rolls success back atomically. |
 | R20, R25, R27, R29 | `purchase.test.ts`: lost A/current B/late A | Unknown A, reserve-A reprepare conflict before HTTP, confirm B/barrier, replica/reconcile races, fixture restart; current B, paid/event/reserve A, one provider and stock effect. Late expired reserve preserves paid success and delivered/requires_review. |
-| R19, R21, R23, R26 | `delivery.test.ts` A/B matrix | fulfilled+committed confirms existing reserve once; cannot_fulfill+released/expired+reason terminates delivered/review with succeeded/paid A. Preseen event already_processed, outage/lost ack retry same event/payload. Malformed/foreign/contradictory ack never confirms. Inventory/HTTP/DB counters distinguish delivery and stock effects. |
+| R19, R21, R23, R26 | `delivery.test.ts` A/B matrix | fulfilled+committed confirms existing reserve once; cannot_fulfill+released/expired+reason terminates delivered/review with succeeded/paid A. Preseen event already_processed, outage/lost ack retry same event/payload. Malformed/foreign/contradictory ack, missing refusal reason and RefundAck supplied for payment never confirm. Inventory/HTTP/DB counters distinguish delivery and stock effects. |
 | R23 | `delivery.test.ts`: lease expiry | Same event reclaimed with higher token; old ack/retry rejected, deduplicated store effect once. |
 | R22, R28 | `refunds.test.ts` A/B | External full/partial, missed callbacks, concurrent scans, duplicates and overcap; real PG serializes excessive writers. RefundAck delivers without committing purchase reserve; immutable refund payload/IDs remain paid A. |
 | R20, R29 | `recovery.test.ts` | SIGKILL checkout before/after effect; immediate real PG restart uses same cluster/data. Attempts/keys/history retained; no recovery create. Redis flush retains PG attempts/history/usage; shared limiter/outage fails closed; expired session/dialogue cleanup leaves financial delivery/reconciliation running. |
