@@ -146,7 +146,7 @@ correcting an extra argument to the concrete test adapter. The final focused run
 completed in 66.04 seconds. Existing lease/takeover/rollback/read-only recovery
 regressions remain intact.
 
-Current configured checks:
+Configured checks from that continuation:
 
 - `sh scripts/checks/run.sh validate`: passed, exit 0 (contract generation,
   workspace typecheck/builds and schema compilation).
@@ -181,6 +181,37 @@ were not revalidated. Fresh sanitized setup diagnostics are in
 `/tmp/ukassa-payments-5aa91f88-a3-component.log`. A runner with a Docker daemon
 must repeat the configured checks for fresh behavioral evidence. No check,
 dependency, infrastructure or trust configuration was changed.
+
+## Attempt 4: checked-SHA failure diagnosis (2026-12-06)
+
+This checkout started at `db0cda1d9356456df70af47ceeed97c9c64d6bb2`, exactly
+the SHA checked by `chk-5aa91f88-cc64-5144-8013-a9966220b4c2-a3-prereview-30f572`.
+The supplied archive's `kubernetes.checks.snapshot.stdout` records:
+
+- Configured validate: **exit 0**.
+- Payments: **71/71 passed**, 88.334 seconds, using the existing PostgreSQL 17
+  fixture and explicit offline provider.
+- Configured component: **exit 1**, 47 files passed / 1 failed, 1091 tests
+  passed / 4 failed, 752.10 seconds. All four failures are 5000 ms timeouts in
+  `server/src/modules/agent/dialogue.test.ts`: onion forms `лук` and `onions`,
+  unknown composition for `лука`, and retained exclusion aliases during consent.
+
+The downloaded archive is bounded to 1048576 bytes; these results appear in its
+included check snapshot. This is inspected runner evidence, not a local rerun or
+a passing full component check. The dialogue fixture explicitly registers its
+modules without payments, and `buildApp` loads only the supplied modules. Its
+timeouts therefore do not demonstrate a payment runtime failure; their cause
+and any agent/check-runner correction remain unresolved outside owned paths.
+No assertion, deadline, fixture, shared module or runner setting was changed.
+The inherited payment implementation and all lease/fencing regressions remain.
+
+Fresh invocations of `sh scripts/checks/run.sh validate` and
+`sh scripts/checks/run.sh component` each exited **1 before setup** because
+`/var/run/docker.sock` is absent. No build or test ran locally. Diagnostics are
+saved in `/tmp/ukassa-payments-5aa91f88-a4-validate.log` and
+`/tmp/ukassa-payments-5aa91f88-a4-component.log`. There is no local Docker daemon
+or PostgreSQL executable for a supported rerun. The configured full-suite
+failure remains open; previous passing evidence does not supersede it.
 
 ## Live limitations
 
