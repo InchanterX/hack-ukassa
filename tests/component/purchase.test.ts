@@ -7,6 +7,51 @@ afterEach(async () => { await w?.close(); });
 afterAll(async () => { await db?.stop(); await build?.stop(); });
 
 describe.each(['store-a', 'store-b'] as const)('real PG + fixture HTTP/MCP %s (offline)', role => {
+  it('in-flight HTTP reprepare fences edit/confirm/begin and another replica reprepare before further effects', async () => {
+    w = await world(role, build.directory, db.url);
+    const a = await w.prepare(); expect((await w.consent(a)).statusCode).toBe(200);
+    const replica = await w.makeApp(), state = await w.state();
+    const policy = (await w.pool.query('SELECT policy FROM orders_cart_bindings WHERE cart_id=$1', [state.cart.id])).rows[0].policy;
+    const selections = state.cart.items.map((item: any) => ({ ...item, ...(policy.constraint_version === 1
+      ? { request_item_id: policy.items.find((requested: any) => requested.product_id === item.product_id).request_item_id } : {}) }));
+    const machine = await w.connect((await w.request('POST', '/api/session/mcp-tokens', {})).json().token, replica);
+    await w.store.control('barriers', { id: 'reprepare', path: role === 'store-a' ? '/prepare' : '/allocate', phase: 'before_effect' });
+    const pending = w.request('POST', '/api/orders/prepare', { cart_id: state.cart.id, cart_revision: state.cart.revision,
+      local_order_id: a.id, operation_key: 'held-reprepare', fulfillment: { method: 'delivery' } });
+    try {
+      await expect.poll(async () => (await w.store.get('/__fixtures/state')).barriers.reprepare.arrivals).toBe(1);
+      expect((await w.pool.query("SELECT scope,status FROM operation_intents WHERE operation_key='held-reprepare'")).rows).toEqual([{ scope: 'reprepare', status: 'processing' }]);
+      // The intent is committed, and the shared order lock is free during HTTP.
+      await w.pool.query('SELECT id FROM logical_orders WHERE id=$1 FOR UPDATE NOWAIT', [a.id]);
+      const before = await w.store.get('/__fixtures/state');
+      const [consent, begin, reprepare] = await Promise.all([
+        w.consent(a, 'confirm', replica), w.begin(a, 'racing-tab', replica),
+        machine.callTool({ name: 'prepare_order', arguments: { local_order_id: a.id, operation_key: 'competing-reprepare',
+          items: [{ product_id: 'mors', quantity: 1 }], fulfillment: { method: 'pickup' }, requested_ttl_seconds: 7200 } }),
+        expect(replica.orders.editCart(w.guest.identity, state.cart.id, state.cart.revision, selections, policy)).rejects.toMatchObject({ code: 'state_conflict' }),
+      ]);
+      expect([consent.statusCode, begin.statusCode]).toEqual([409, 409]);
+      expect(reprepare.isError).toBe(true); expect(JSON.stringify(reprepare.content)).toContain('state_conflict');
+      expect((await w.store.get('/__fixtures/state')).journal).toEqual(before.journal);
+      expect((await w.pool.query('SELECT id FROM payment_attempts')).rows).toEqual([]);
+      expect((await w.pool.query('SELECT event_id FROM outbox')).rows).toEqual([]);
+      expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(0);
+    } finally { await w.store.control('barriers/reprepare/release', {}); await pending; }
+    const result = await pending; expect(result.statusCode).toBe(201);
+    const b = (await w.state(replica)).orders[0];
+    expect(b.id).toBe(a.id); expect(b.current_version_id).not.toBe(a.current_version_id); expect(b.consent).toBe('none');
+    expect((await w.consent(a)).statusCode).toBe(409);
+    expect((await w.begin(b, 'B-before-consent')).statusCode).toBe(409);
+    expect((await w.consent(b)).statusCode).toBe(200);
+    expect((await w.begin(b, 'B-after-consent', replica)).json().status).toBe('succeeded');
+    expect(await replica.outbox.runOnce()).toEqual(['delivered']);
+    expect((await w.pool.query('SELECT order_version_id FROM payment_attempts')).rows).toEqual([{ order_version_id: b.current_version_id }]);
+    expect((await w.pool.query('SELECT payload FROM outbox')).rows[0].payload).toMatchObject({ order_version_id: b.current_version_id, external_order_id: b.snapshot.external_order_id });
+    expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(1);
+    expect((await w.store.get('/__fixtures/state')).counters).toMatchObject({ reserve: 2, stock: 1, stock_units: 5 });
+    emit('inflight-reprepare-guards', { role, blocked: ['edit', 'confirm', 'begin', 'reprepare'], attempts: 1, provider_effects: 1, stock_effects: 1, paid: 'B' });
+  }, 30000);
+
   it('R17/R18/R21/R24: independent tabs/replicas insert before I/O, replay one pending attempt and reload', async () => {
     w = await world(role, build.directory, db.url);
     const order = await w.prepare();

@@ -48,10 +48,16 @@ describe.each(['store-a', 'store-b'] as const)('owner authority and current requ
     const preparePosts = state.journal.filter((entry: any) => entry.action === 'received' && ['/prepare', '/calculate', '/allocate'].includes(entry.path));
     expect(preparePosts.map((entry: any) => entry.path)).toEqual(role === 'store-a' ? ['/prepare'] : ['/calculate', '/allocate']);
     for (const entry of preparePosts) { expect(entry.key).toBe(args.operation_key); expect(entry.input.operation_key).toBe(args.operation_key); }
-    if (role === 'store-b') expect(preparePosts[1].input.estimate_key).toBe(state.estimates[preparePosts[1].input.estimate_key].estimate_key);
     const steps = (await w.pool.query("SELECT derived_key,status,result FROM operation_steps WHERE step_id IN ('prepare','calculate','allocate') ORDER BY step_id")).rows;
     expect(steps).toHaveLength(role === 'store-a' ? 1 : 2);
     for (const step of steps) expect(step).toMatchObject({ derived_key: args.operation_key, status: 'completed' });
+    if (role === 'store-b') {
+      const calculated = steps.find(step => step.result.estimate_key && !step.result.external_order_id);
+      expect(calculated).toBeDefined();
+      expect(preparePosts[1].input.estimate_key).toBe(calculated.result.estimate_key);
+      expect(preparePosts[1].input.logical_order_id).toBe(preparePosts[0].input.logical_order_id);
+      expect(preparePosts[1].input.version_id).toBe(preparePosts[0].input.version_id);
+    }
     expect((await w.request('GET', '/api/session/mcp-tokens')).statusCode).toBe(404);
     expect(JSON.stringify(await w.state())).not.toContain(credential.token);
     expect(logs.join('')).not.toContain(credential.token);
