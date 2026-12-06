@@ -33,13 +33,16 @@ manifest. No application, fixture implementation or frozen contract was edited.
 | Command / source | Actual outcome | Evidence |
 | --- | --- | --- |
 | `sh scripts/checks/run.sh validate` at `1b4cf9d` | Exit 0; build/typecheck/generated contracts/schema compile | `wrapper-validate.log.gz`, `.exit` |
+| `sh scripts/checks/run.sh component` at `1b4cf9d` | Exit 1; **1246 passed, 4 failed / 1250**, 56 files | `wrapper-component.log.gz`, `.exit` |
 | `sh scripts/scenarios/compose.sh` at `1b4cf9d` | Exit 1; **81 passed, 3 failed / 84** | `baseline-compose.log.gz`, `.exit` |
 | Draft full Compose (new race before its input correction) | Exit 1; **80 passed, 6 failed / 86**: 3 retained failures, 2 invalid test selections, 1 fixture startup failure | `draft-compose.log.gz`, `.exit` |
 | Selected fixed A/B race, `vitest run tests/component/purchase.test.ts --testNamePattern 'in-flight HTTP reprepare'` in isolated copy | Exit 0; **2 passed**, 26 unrelated cases filtered | `focused-race.log.gz`, `.exit` |
+| `vitest run server/src/modules/payments/payments.test.ts --testNamePattern 'authenticated read rejects mismatched'` in the same wrapper container, independent test-owned PG cluster | Exit 0; **6 passed**, 65 unrelated cases filtered; no source changes | `payment-read.log.gz`, `.exit` |
 | Final `sh scripts/scenarios/compose.sh`, exact `605e698` inputs | Exit 1; **83 passed, 3 failed / 86**; component TypeScript exit 0 | `compose.log.gz`, `.exit`, source manifest/comparison |
 | `node scripts/scenarios/collect.mjs /tmp/ukassa-s5-a4-service-compose.log` | Exit 0; **35** sanitized fixture observations | `observations.json` |
 | `docker compose -p ukassa-component-config -f scripts/scenarios/compose.yaml config --quiet` | Exit 0; configuration only | `compose-config.txt`, `.exit` |
 | `sh -n scripts/scenarios/compose.sh`; `git diff --check` | Exit 0; syntax/whitespace only | Recorded here |
+| `sha256sum -c artifacts.sha256` in both evidence directories | Exit 0; artifact integrity only | Adjacent checksum lists |
 
 The baseline wrappers and first pinned run streamed `1b4cf9d`; the final pinned
 run streamed the exact files now committed at `605e698`. Validate inputs are
@@ -76,6 +79,21 @@ Both exact static DSL mapping cases reproduced `invalid_semantics`. No draft
 startup failure or corrected selection-input failure occurred in this final run.
 Compose logs contain explicit Redis stopped/started acknowledgements and four
 actual PG container restarts; each test also checks the unchanged cluster ID.
+
+The broad wrapper also failed the existing
+`server/src/modules/payments/payments.test.ts:628` correlation-read case: the
+reconciliation job was `pending`, expected `needs_retry`. The preceding assertions
+that the attempt stayed pending and outbox stayed empty passed. The six-case
+mismatched-read family then passed in isolation without changing source. The
+cause of the broad-run discrepancy is **unresolved**; the selected pass does not
+erase the failed broad run or establish suite stability. Application/test fixes
+in that payment-module path are outside this task's ownership.
+
+The broad run passed all three existing widget component suites (32 product/
+conditional rendering, 14 checkout, 13 history cases). These are component
+observations, not browser/viewport/keyboard or public HTTPS evidence. The broad
+wrapper predates the two new race cases and service-control wiring; the final
+pinned Compose run verifies those exact changes. No full-suite pass is claimed.
 
 The typed fixture HTTP seam, explicit known-recipe pizza seed, configured 20-step
 model budget, and repository-level B publication for the late-A scenario remain

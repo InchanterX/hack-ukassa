@@ -58,5 +58,20 @@
     "Typed fixture HTTP transport substitutes rejected DSL execution; no production mapping pass.",
     "Known explicit pizza recipe and TURN_MAX_STEPS=20 used for successful shopping scenarios; original opaque recipe denial retained.",
     "B publication/confirmation in financial race uses repository interface; public B prepare success not inferred."
-  ]
+  ],
+  "full_component": {
+    "exit": 1,
+    "source": "1b4cf9d",
+    "files": 56,
+    "passed": 1246,
+    "failed": 4,
+    "total": 1250
+  },
+  "isolated_payment_read": {
+    "exit": 0,
+    "source": "1b4cf9d unchanged",
+    "passed": 6,
+    "filtered": 65
+  },
+  "additional_observation": "Broad payment-module correlation test left reconciliation job pending rather than needs_retry; six selected mismatch cases passed in isolation. Cause unresolved; no stable full-suite pass claimed."
 }
