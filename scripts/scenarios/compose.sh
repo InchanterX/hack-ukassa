@@ -12,10 +12,11 @@ cleanup() {
   result=$?
   trap - EXIT
   if [ -n "$runner_pid" ]; then
-    compose kill runner >/dev/null 2>&1 || true
+    docker rm -f "$project-runner" >/dev/null 2>&1 || true
     wait "$runner_pid" 2>/dev/null || true
   fi
   # Only this invocation's project and volumes are removed.
+  docker rm -f "$project-runner" >/dev/null 2>&1 || true
   compose down --volumes --remove-orphans >/dev/null 2>&1 || result=1
   rm -f "$archive" "$log"
   exit "$result"
