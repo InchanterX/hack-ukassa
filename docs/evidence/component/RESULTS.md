@@ -1,5 +1,8 @@
 # Executed results — 2026-12-06
 
+This is the historical local run. The resumed task's actual pinned Compose and
+Docker-wrapper results are in [attempt-4/RESULTS.md](attempt-4/RESULTS.md).
+
 **Partial offline verification; not acceptance.** Real local PostgreSQL 17.12,
 Redis 8.0.2 and Node 24.11.1 were used. The pinned Compose PG17.6/Redis7.4.5
 run remains blocked by the absent Docker daemon socket. All Live and cluster/PVC

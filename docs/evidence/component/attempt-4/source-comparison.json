@@ -1,0 +1,5 @@
+{
+  "result": "byte_identical",
+  "compared_files": 356,
+  "scope": "host final source manifest vs running pinned Compose /workspace"
+}

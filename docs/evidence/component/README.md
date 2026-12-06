@@ -51,7 +51,11 @@ starts no public ports, and removes only its own containers/volumes on exit.
 Recovery runs separately so PG restarts cannot disrupt other test batches. The
 host driver observes a UUID checkpoint, restarts PostgreSQL, waits for readiness,
 and acknowledges it; the test checks the unchanged PG system identifier and saved
-financial IDs/history. A rerun starts clean; no global Docker/Redis/PG reset is used.
+financial IDs/history. The same private driver stops the Redis service at an
+explicit outage checkpoint and restarts it during scenario cleanup. Financial
+reconciliation/delivery complete while that service is stopped. A Redis URL alone
+never enables service control: only this stack supplies `COMPONENT_REDIS_CONTROL`.
+A rerun starts clean; no global Docker/Redis/PG reset is used.
 All waits are bounded condition/checkpoint waits. No Docker socket enters a container.
 The script propagates failed batches; a prepared command is not execution evidence.
 
@@ -98,6 +102,7 @@ that passing evidence does not make the rate-limit requirement pass. See
 | R09 + MCP authority | `authority.test.ts`: issuance, all five official SDK calls, expiry/revoke/logout, foreign IDs/Origin/operator | Required readable token/expiry/scope, request password writeOnly; SHA-256-only storage, no re-read/log token; initialize/list/call reauthenticate. Forged authority cannot reach store HTTP. |
 | R12, R17–R18 | `authority.test.ts`, `purchase.test.ts` | Both requests traverse agent/store/orders, change products/quantities/budget/fulfillment, exact fee-inclusive totals; unknown/overbudget, separate consent/decline/stale/price drift/reserve expiry forbid create. Reload preserves structured history. |
 | R19–R21, R24–R25 | `purchase.test.ts` | Commit attempt/key/correlation/Money/job before MCP; independent SQL NOWAIT lock proves no network transaction. Tabs/replicas share one attempt/effect. Synthetic create uses official HTTP MCP; real R24 remains not_verified. Fake/mismatched callback cannot settle; outbox-insert fault rolls success back atomically. |
+| R17–R20, R29 | `purchase.test.ts`: in-flight reprepare | A real store HTTP barrier holds committed reprepare intent while another replica tries edit/confirm/begin/reprepare. All conflict without additional HTTP or attempts. After release B needs fresh consent and produces one payment/stock effect. |
 | R20, R25, R27, R29 | `purchase.test.ts`: lost A/current B/late A | Unknown A, reserve-A reprepare conflict before HTTP, confirm B/barrier, replica/reconcile races, fixture restart; current B, paid/event/reserve A, one provider and stock effect. Late expired reserve preserves paid success and delivered/requires_review. |
 | R19, R21, R23, R26 | `delivery.test.ts` A/B matrix | fulfilled+committed confirms existing reserve once; cannot_fulfill+released/expired+reason terminates delivered/review with succeeded/paid A. Preseen event already_processed, outage/lost ack retry same event/payload. Malformed/foreign/contradictory ack, missing refusal reason and RefundAck supplied for payment never confirm. Inventory/HTTP/DB counters distinguish delivery and stock effects. |
 | R23 | `delivery.test.ts`: lease expiry | Same event reclaimed with higher token; old ack/retry rejected, deduplicated store effect once. |
