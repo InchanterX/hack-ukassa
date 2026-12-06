@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { fork } from 'node:child_process';
-import { once } from 'node:events';
 import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
@@ -39,15 +38,40 @@ it.each(['before', 'after'] as const)('R20/R29: SIGKILL checkout %s provider eff
   const child = fork(resolve('scripts/scenarios/attempt-process.mjs'), [], { env: { ...process.env,
     COMPONENT_SERVER_ROOT: join(build.directory, 'server/dist'), COMPONENT_DATABASE_URL: db.url, COMPONENT_SCHEMA: w.schema,
     COMPONENT_OWNER: JSON.stringify(w.guest.identity), COMPONENT_ORDER: order.id, COMPONENT_PAYMENT_URL: w.payment.base }, silent: true });
+  const checkpoints = new Set<string>();
+  let failure: string | undefined;
+  child.on('message', (message: any) => {
+    if (['inserted', 'dispatched', 'reply-received'].includes(message?.checkpoint)) checkpoints.add(message.checkpoint);
+    if (message?.checkpoint === 'failed') failure = ['begin', 'dispatch', 'mcp-initialize', 'mcp-create'].includes(message.stage) ? message.stage : 'unknown-stage';
+  });
+  child.on('error', () => { failure = 'spawn'; });
+  child.on('exit', () => { failure ??= 'child-exit'; });
+  const checkpoint = async (name: string) => {
+    await expect.poll(() => ({ reached: checkpoints.has(name), failure }), { timeout: 15000, interval: 20 })
+      .toEqual({ reached: true, failure: undefined });
+  };
   try {
-    const checkpoint = await Promise.race([once(child, 'message'), once(child, 'exit').then(() => { throw new Error('Checkout process exited before insertion'); })]);
-    expect(checkpoint[0]).toMatchObject({ checkpoint: 'inserted' });
+    await checkpoint('inserted');
     const attempt = (await w.pool.query('SELECT id,operation_key,correlation,expected_minor,currency FROM payment_attempts')).rows[0];
+    expect((await w.pool.query('SELECT status,dispatched FROM payment_attempts JOIN payments_requests ON attempt_id=id')).rows)
+      .toEqual([{ status: 'created', dispatched: false }]);
     if (phase === 'after') {
       child.send({ go: true });
-      await expect.poll(async () => (await w.payment.get('/__fixtures/state')).barriers.crash.arrivals).toBe(1);
+      await checkpoint('dispatched');
+      // HTTP MCP initialization can exceed Vitest's default one-second poll
+      // window in the broad check. Wait for the actual persisted effect.
+      await expect.poll(async () => ({ arrivals: (await w.payment.get('/__fixtures/state')).barriers.crash.arrivals, failure }),
+        { timeout: 15000, interval: 20 }).toEqual({ arrivals: 1, failure: undefined });
+      expect((await w.pool.query('SELECT status,dispatched FROM payment_attempts JOIN payments_requests ON attempt_id=id')).rows)
+        .toEqual([{ status: 'unknown', dispatched: true }]);
+      const received = (await w.payment.get('/__fixtures/state')).journal.filter((entry: any) => entry.action === 'received' && entry.path === '/payments');
+      expect(received).toHaveLength(1);
+      expect(received[0]).toMatchObject({ key: attempt.operation_key, input: { attempt_id: attempt.id,
+        logical_order_id: order.id, order_version_id: order.current_version_id, operation_key: attempt.operation_key,
+        correlation: attempt.correlation, amount: money('150000') } });
     }
     await kill(child);
+    expect(child.signalCode).toBe('SIGKILL');
     expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(phase === 'after' ? 1 : 0);
     const cluster = (await w.pool.query('SELECT system_identifier::text AS id FROM pg_control_system()')).rows[0].id;
     await restartDatabase();

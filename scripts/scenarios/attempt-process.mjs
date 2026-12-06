@@ -12,23 +12,36 @@ const [{ PaymentsRepository }, { OrdersRepository }, { SessionRepository }] = aw
 const pool = new pg.Pool({ connectionString: process.env.COMPONENT_DATABASE_URL, options: '-c search_path=' + process.env.COMPONENT_SCHEMA });
 const provider = { name: 'component-synthetic-mcp', currencies: ['RUB'], minimumReserveMs: 100 };
 const repository = new PaymentsRepository(new OrdersRepository(new SessionRepository(pool, 'store')), 'https://component.invalid', provider);
+let stage = 'begin';
 try {
   const owner = JSON.parse(process.env.COMPONENT_OWNER);
   const saved = await repository.orders.read(owner, process.env.COMPONENT_ORDER);
   const begun = await repository.begin(owner, saved, { version_id: saved.snapshot.version_id, operation_key: 'process-A' });
   if (!begun.inserted) throw new Error('Expected first process insertion');
-  process.send({ checkpoint: 'inserted', attemptId: begun.row.id });
-  await once(process, 'message');
+  // Arm before announcing readiness: a fast parent must not send into a gap
+  // between the checkpoint and registration of the dispatch listener.
+  const proceed = once(process, 'message');
+  process.send({ checkpoint: 'inserted' });
+  const [message] = await proceed;
+  if (message?.go !== true) throw new Error('Invalid dispatch checkpoint');
+  stage = 'dispatch';
   const row = await repository.dispatch(owner, saved, begun.row.id, begun.claim), request = repository.request(row);
+  process.send({ checkpoint: 'dispatched' });
   const client = new Client({ name: 'crash-checkout-process', version: '1' });
   try {
+    stage = 'mcp-initialize';
     await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', process.env.COMPONENT_PAYMENT_URL)));
+    stage = 'mcp-create';
     await client.callTool({ name: 'synthetic_create_payment', arguments: {
       attempt_id: request.attemptId, logical_order_id: request.logicalOrderId, order_version_id: request.orderVersionId,
       operation_key: request.idempotencyKey, correlation: request.correlation, amount: request.money,
-    } });
+    } }, undefined, { timeout: 15000 });
     process.send({ checkpoint: 'reply-received' });
     await once(process, 'message');
   } finally { await client.close(); }
-} catch { process.send?.({ checkpoint: 'failed' }); process.exitCode = 1; }
+} catch {
+  // Fixed stage names locate setup/guard/transport failures without serializing
+  // errors, SQL, connection strings, credentials or provider replies.
+  process.send?.({ checkpoint: 'failed', stage }); process.exitCode = 1;
+}
 finally { await pool.end(); process.disconnect?.(); }
