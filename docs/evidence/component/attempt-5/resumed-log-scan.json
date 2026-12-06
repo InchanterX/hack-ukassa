@@ -1,0 +1,45 @@
+{
+  "scope": "pattern scan of resumed saved stdout; not proof of absence of all secrets",
+  "patterns": {
+    "bearer_value": "Bearer [A-Za-z0-9._-]{16,}",
+    "opaque_session_value": "\\b[gom]_[A-Za-z0-9_-]{43}\\b",
+    "authorization_header": "\"authorization\"\\s*:"
+  },
+  "counts": {
+    "resumed-compose-config.log.gz": {
+      "bearer_value": 0,
+      "opaque_session_value": 0,
+      "authorization_header": 0
+    },
+    "resumed-compose.log.gz": {
+      "bearer_value": 0,
+      "opaque_session_value": 0,
+      "authorization_header": 0
+    },
+    "resumed-draft-component.log.gz": {
+      "bearer_value": 0,
+      "opaque_session_value": 0,
+      "authorization_header": 0
+    },
+    "resumed-matrix.log.gz": {
+      "bearer_value": 0,
+      "opaque_session_value": 0,
+      "authorization_header": 0
+    },
+    "resumed-validate.log.gz": {
+      "bearer_value": 0,
+      "opaque_session_value": 0,
+      "authorization_header": 0
+    },
+    "resumed-wrapper-component.log.gz": {
+      "bearer_value": 0,
+      "opaque_session_value": 0,
+      "authorization_header": 0
+    },
+    "resumed-wrapper-validate.log.gz": {
+      "bearer_value": 0,
+      "opaque_session_value": 0,
+      "authorization_header": 0
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "exit": 1,
+  "passed": 83,
+  "failed": 3,
+  "total": 86,
+  "complete_matrix": true,
+  "records": [
+    {
+      "kind": "offline-component-selection",
+      "selection": "all",
+      "complete_matrix": true
+    },
+    {
+      "kind": "offline-component-typecheck",
+      "exit": 0
+    },
+    {
+      "kind": "offline-component-batch",
+      "tests": [
+        "tests/component/purchase.test.ts",
+        "tests/component/delivery.test.ts",
+        "tests/component/authority.test.ts",
+        "tests/component/refunds.test.ts"
+      ],
+      "exit": 0
+    },
+    {
+      "kind": "offline-component-batch",
+      "tests": [
+        "tests/component/recovery.test.ts"
+      ],
+      "exit": 1
+    },
+    {
+      "kind": "offline-component-batch",
+      "tests": [
+        "tests/component/mapping.test.ts"
+      ],
+      "exit": 1
+    }
+  ]
+}

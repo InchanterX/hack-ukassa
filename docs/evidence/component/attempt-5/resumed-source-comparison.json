@@ -1,0 +1,8 @@
+{
+  "revision": "83b8a3216a1e3bfa402355f3c2ce8490c3cd1d65",
+  "compared": 415,
+  "mismatch": [
+    "scripts/scenarios/compose.sh"
+  ],
+  "generated_differences_allowed": false
+}

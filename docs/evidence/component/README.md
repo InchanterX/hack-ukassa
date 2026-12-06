@@ -73,6 +73,9 @@ never enables service control: only this stack supplies `COMPONENT_REDIS_CONTROL
 A rerun starts clean; no global Docker/Redis/PG reset is used.
 All waits are bounded condition/checkpoint waits. No Docker socket enters a container.
 The script propagates failed batches; a prepared command is not execution evidence.
+The driver streams complete scenario log lines during execution and flushes remaining
+diagnostics on failure or SIGTERM while preserving the original exit status. Its
+stub-Docker probe establishes control flow only, not real service execution.
 The tabs scenario uses a 15-second checkout deadline to coordinate its deliberately
 held HTTP request, with a five-second barrier arrival bound and unconditional
 release. Lost-reply scenarios retain their separate two-second checkout deadline.

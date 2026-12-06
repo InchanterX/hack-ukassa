@@ -1,0 +1,23 @@
+{
+  "scope": "Compose driver control-flow probe with stub Docker; no PG/Compose execution proof",
+  "source_revision": "e81f9c7528d0c30ebcf4d3b86848e9c653aadd9d",
+  "results": [
+    {
+      "mode": "failure",
+      "exit": 7,
+      "checkpoint_before_exit": true,
+      "each_line_once": true,
+      "final_partial_preserved": true,
+      "project_cleanup": true
+    },
+    {
+      "mode": "term",
+      "exit": 143,
+      "checkpoint_before_exit": true,
+      "each_line_once": true,
+      "final_partial_preserved": true,
+      "project_cleanup": true
+    }
+  ],
+  "driver_sha256": "3d19efa2904496620ae0393ccddcd67bbd0af72a01be036c253a69eca152c360"
+}
