@@ -45,6 +45,25 @@ kubectl -n "$RECOVERY_NAMESPACE" wait --for=condition=Ready=true pod -l app=ukas
 
 Expect direct local live=200, ready=503, unchanged app UID/restart count across multiple configured liveness periods, then readiness recovery; record probe thresholds, observations/timestamps and dependency events in `migration-probes-retention.json`. Run the same scale-to-zero/restore sequence for `deployment/ukassa-redis`, waiting for deletion of its captured Pod name. Verify new rate-limited actions fail closed while Redis is unavailable, durable financial workers continue, and no store/model/provider calls are made by health probes. Restore each dependency on failure/cancellation before any subsequent scenario. A dependency's ordinary restart alone cannot prove sustained-outage probe behavior.
 
+## Retention inputs and observations
+
+First capture the default rendered ConfigMap: session `86400`, dialogue `2592000`, requested reservation `7200`, financial retention `0`. Compare the stored guest/conversation expiries against issue/create timestamps and the prepare request TTL against store trace. Actual reserve `expires_at` comes from the store; provider payment expiry is a separate observed property. Configuration alone proves neither expiry behavior nor continued financial work.
+
+For bounded runtime observation use a disposable deterministic-adapter acceptance installation with the same chart/digest, no other test using its records and an operator-provided values file. `RETENTION_RELEASE`, `RETENTION_NAMESPACE`, `RETENTION_VALUES` identify that installation; do not apply short TTLs to production. Preserve original values and apply:
+
+```sh
+helm upgrade "$RETENTION_RELEASE" charts/ukassa -n "$RETENTION_NAMESPACE" \
+  -f "$RETENTION_VALUES" --set-string image="$UKASSA_RELEASE_IMAGE" \
+  --set retention.sessionSeconds=120 --set retention.dialogueSeconds=240 \
+  --set retention.reservationSeconds=90 --set retention.financialSeconds=0 \
+  --wait --timeout 5m
+kubectl -n "$RETENTION_NAMESPACE" rollout status deployment/ukassa-app --timeout=5m
+```
+
+Create a **new** synthetic session/dialogue/order after rollout and record actual expiries. Prepare an unknown attempt and, in a separate order, a succeeded payment with undelivered outbox using the deterministic provider/store fault controls. Record financial IDs/counters/jobs before expiry. Condition-poll the owner-bound state using its private cookie until 401 at the recorded session deadline (360s overall timeout); before dialogue deadline its row/history must still exist in authorized DB inspection. Condition-poll authorized DB inspection until the conversation and tool results are removed after their own expiry/cleanup interval; do not backdate financial rows or assume fixture clock moves PostgreSQL time. Record observed timestamps and the configured cleanup cadence. Clear the provider/store fault after session expiry and observe reconciliation/delivery resume independently, preserving IDs/Money and one effect. New guest cannot read the expired guest's records. Capture only non-secret row summaries in `retention-db-redacted.json`, transitions in `retention-observations.json` and reference both from `migration-probes-retention.json`.
+
+Advance the isolated store clock to its recorded reservation deadline via `POST /__fixtures/time` (`{"now":"<actual expires_at>"}`); begin must deny without a create, and provider expiry must not extend that reservation. This is separate from application session/dialogue time. Verify finances and unfinished jobs are retained through every cleanup pass. Restore original values using the same Helm upgrade command without short-TTL overrides, and capture failure evidence before releasing/resetting scenario-owned data. A controlled-clock component result is local evidence only; absent deployed expiry/job observations stay not_verified.
+
 ## Recovery cases and state oracles
 
 | Case / steps | Required observation and evidence |
