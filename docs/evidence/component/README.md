@@ -1,8 +1,9 @@
 # S5 offline component failure matrix
 
-The attempt-4 continuation and pinned Compose execution are recorded separately
-in [attempt-4/RESULTS.md](attempt-4/RESULTS.md). Root-level logs and metadata retain
-the earlier local run; its missing-Docker limitation is historical.
+The latest continuation is [attempt-5/RESULTS.md](attempt-5/RESULTS.md).
+The earlier pinned execution remains in [attempt-4/RESULTS.md](attempt-4/RESULTS.md).
+Root-level logs and metadata retain the first local run; its missing-Docker
+limitation is historical.
 
 These are **offline fixture/component observations, never Live proof**. No browser
 or `tests/e2e` is created or run. Real model compatibility, actual ЮKassa MCP
@@ -46,6 +47,20 @@ sh scripts/scenarios/compose.sh > /tmp/ukassa-component-compose.log 2>&1
 node scripts/scenarios/collect.mjs /tmp/ukassa-component-compose.log
 ```
 
+For focused diagnosis in the same pinned stack (these selections do not run the
+complete matrix):
+
+```sh
+sh scripts/scenarios/compose.sh tabs
+sh scripts/scenarios/compose.sh crash
+```
+
+`tabs` selects the two A/B insert-before-I/O/tab replay cases; `crash` selects
+the two before/after-effect SIGKILL cases and still orchestrates real PG restarts.
+The runner records the selection and `complete_matrix` explicitly. The default
+`all` runs every batch and propagates mapping/limiter failures. Unknown selections
+exit 2 before creating a stack. Focused passes do not erase a failed full run.
+
 The runner streams source instead of mounting the checkout, uses a unique project,
 starts no public ports, and removes only its own containers/volumes on exit.
 Recovery runs separately so PG restarts cannot disrupt other test batches. The
@@ -58,6 +73,13 @@ never enables service control: only this stack supplies `COMPONENT_REDIS_CONTROL
 A rerun starts clean; no global Docker/Redis/PG reset is used.
 All waits are bounded condition/checkpoint waits. No Docker socket enters a container.
 The script propagates failed batches; a prepared command is not execution evidence.
+The tabs scenario uses a 15-second checkout deadline to coordinate its deliberately
+held HTTP request, with a five-second barrier arrival bound and unconditional
+release. Lost-reply scenarios retain their separate two-second checkout deadline.
+The disposable crash process arms IPC before announcing insertion; fixed failure
+stages and 15-second checkpoints distinguish insertion/dispatch/transport failures
+without serializing exceptions or credentials. DB states, original payment fields
+and actual SIGKILL are asserted on the relevant sides of dispatch.
 
 ## Test boundaries and limitations
 
