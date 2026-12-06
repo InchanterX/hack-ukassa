@@ -10,7 +10,17 @@ project="ukassa-component-$$"
 archive=$(mktemp)
 log=$(mktemp)
 runner_pid=
+log_line=1
 compose() { docker compose -p "$project" -f scripts/scenarios/compose.yaml "$@"; }
+# Publish complete lines while tests run. A long component batch must not hide
+# its checkpoints until the caller's execution window has already expired.
+drain_log() {
+  lines=$(wc -l < "$log")
+  if [ "$lines" -ge "$log_line" ]; then
+    sed -n "${log_line},${lines}p" "$log"
+    log_line=$((lines + 1))
+  fi
+}
 cleanup() {
   result=$?
   trap - EXIT
@@ -20,6 +30,9 @@ cleanup() {
   fi
   # Only this invocation's project and volumes are removed.
   docker rm -f "$project-runner" >/dev/null 2>&1 || true
+  # The writer has stopped. Include even an unterminated final diagnostic on
+  # failure/signal; previously only a normally completed run printed its log.
+  sed -n "${log_line},\$p" "$log"
   compose down --volumes --remove-orphans >/dev/null 2>&1 || result=1
   rm -f "$archive" "$log"
   exit "$result"
@@ -35,6 +48,7 @@ compose run --name "$project-runner" --no-deps -T runner -c \
 runner_pid=$!
 # Conditions, rather than timed assumptions, establish both checkpoints/readiness.
 while kill -0 "$runner_pid" 2>/dev/null; do
+  drain_log
   if docker exec "$project-runner" sh -c 'test -s /control/redis-stop.request && ! cmp -s /control/redis-stop.request /control/redis-stop.done' >/dev/null 2>&1; then
     compose stop --timeout 2 redis
     docker exec "$project-runner" sh -c 'cp /control/redis-stop.request /control/redis-stop.done'
@@ -50,7 +64,7 @@ while kill -0 "$runner_pid" 2>/dev/null; do
     ready=0
     while ! compose exec -T postgres pg_isready -U ukassa -d ukassa >/dev/null 2>&1; do
       ready=$((ready + 1))
-      if [ "$ready" -ge 60 ]; then cat "$log"; exit 1; fi
+      if [ "$ready" -ge 60 ]; then exit 1; fi
       sleep 1
     done
     docker exec "$project-runner" sh -c 'cp /control/request /control/done'
@@ -60,5 +74,4 @@ done
 result=0
 wait "$runner_pid" || result=$?
 runner_pid=
-cat "$log"
 exit "$result"
