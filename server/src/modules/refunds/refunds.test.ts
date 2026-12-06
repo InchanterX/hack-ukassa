@@ -154,6 +154,19 @@ describe('external refunds with PostgreSQL 17 and deterministic provider', () =>
     expect(await events()).toHaveLength(2); expect((await rows('refunds_scans'))[0].last_error).toBe('refund_scan_unresolved');
   });
 
+  it('discovers one external full refund and deduplicates its later notification', async () => {
+    const full = snapshot(' full/0001 ', '1000'); provider.snapshots = [full];
+    await app.refunds.runOnce();
+    const saved = await rows('refunds'), originalEvents = await events();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ provider_refund_id: ' full/0001 ', amount_minor: '1000', currency: 'RUB', status: 'succeeded' });
+    expect(originalEvents).toHaveLength(1);
+    expect(originalEvents[0].payload).toMatchObject({ refund_id: ' full/0001 ', payment_id: ' pay/0001 ', amount: amount(), order_version_id: 'A' });
+    expect((await notify(callback(full))).statusCode).toBe(202);
+    expect(await rows('refunds')).toEqual(saved); expect(await events()).toEqual(originalEvents);
+    expect(await persistence.readOrder(owner, 'order')).toMatchObject({ paid_version_id: 'A', status: 'paid_pending_business' });
+  });
+
   it('updates pending to succeeded and exposes current amount/status only to its owner', async () => {
     const s = snapshot(' partial/002 ', '400', 'pending');
     expect((await notify(callback(s))).statusCode).toBe(202);
