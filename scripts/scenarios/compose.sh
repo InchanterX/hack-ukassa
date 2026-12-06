@@ -32,6 +32,16 @@ compose run --name "$project-runner" --no-deps -T runner -c \
 runner_pid=$!
 # Conditions, rather than timed assumptions, establish both checkpoints/readiness.
 while kill -0 "$runner_pid" 2>/dev/null; do
+  if docker exec "$project-runner" sh -c 'test -s /control/redis-stop.request && ! cmp -s /control/redis-stop.request /control/redis-stop.done' >/dev/null 2>&1; then
+    compose stop --timeout 2 redis
+    docker exec "$project-runner" sh -c 'cp /control/redis-stop.request /control/redis-stop.done'
+    echo '{"kind":"offline-component-service","service":"redis","action":"stopped"}'
+  fi
+  if docker exec "$project-runner" sh -c 'test -s /control/redis-start.request && ! cmp -s /control/redis-start.request /control/redis-start.done' >/dev/null 2>&1; then
+    compose up -d --wait --wait-timeout 30 redis
+    docker exec "$project-runner" sh -c 'cp /control/redis-start.request /control/redis-start.done'
+    echo '{"kind":"offline-component-service","service":"redis","action":"started"}'
+  fi
   if docker exec "$project-runner" sh -c 'test -s /control/request && ! cmp -s /control/request /control/done' >/dev/null 2>&1; then
     compose restart postgres
     ready=0

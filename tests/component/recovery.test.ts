@@ -155,7 +155,7 @@ it('Redis flush/outage keeps attempts, IDs, history and PG budgets; limiter fail
   expect(await w.persistence.readOrder(w.owner, order.id)).toMatchObject({ paid_version_id: order.current_version_id, status: 'paid_confirmed' });
   expect((await w.pool.query('SELECT id,operation_key,correlation FROM payment_attempts')).rows).toEqual(attempts);
   expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(1);
-  emit('redis-outage-expired-dialogue', { limiter: 'fail-closed', attempts: 1, id_preserved: true, history_preserved_after_flush: true, worker_status: 'paid_confirmed', provider_effects: 1 });
+  emit('redis-outage-expired-dialogue', { limiter: 'fail-closed', outage: process.env.COMPONENT_REDIS_CONTROL ? 'compose-service-stopped' : 'owned-process-or-client-link', attempts: 1, id_preserved: true, history_preserved_after_flush: true, worker_status: 'paid_confirmed', provider_effects: 1 });
 }, 30000);
 
 // Retain the task's flush/non-bypass requirement. Redis currently loses the

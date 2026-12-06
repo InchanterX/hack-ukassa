@@ -96,6 +96,15 @@ export async function fixture(build: string, role: string, cleanups: (() => Prom
 
 export async function realRedis(cleanups: (() => Promise<unknown>)[]) {
   let child: ChildProcess | undefined;
+  // Only the private Compose driver opts in to service control. A supplied
+  // Redis URL alone never authorizes stopping someone else's service.
+  const controlPath = process.env.COMPONENT_REDIS_URL ? process.env.COMPONENT_REDIS_CONTROL : undefined;
+  let serviceStopped = false;
+  const control = async (action: 'stop' | 'start') => {
+    const request = randomUUID();
+    await writeFile(`${controlPath}-${action}.request`, request);
+    await expect.poll(() => readFile(`${controlPath}-${action}.done`, 'utf8').catch(() => ''), { timeout: 15000, interval: 100 }).toBe(request);
+  };
   const port = await freePort(), url = process.env.COMPONENT_REDIS_URL ?? `redis://127.0.0.1:${port}`;
   if (!process.env.COMPONENT_REDIS_URL) {
     await ensureRedis();
@@ -106,12 +115,14 @@ export async function realRedis(cleanups: (() => Promise<unknown>)[]) {
   const client = createClient({ url, disableOfflineQueue: true, socket: { connectTimeout: 1000, reconnectStrategy: false } });
   client.on('error', () => {});
   cleanups.push(async () => { if (client.isOpen) client.destroy(); });
+  if (controlPath) cleanups.push(async () => { if (serviceStopped) await control('start'); });
   await expect.poll(async () => {
     try { if (!client.isOpen) await client.connect(); return await client.ping(); } catch { return ''; }
   }, { timeout: 10000, interval: 20 }).toBe('PONG');
   return { client, url, disconnect: async () => {
+    if (controlPath) { serviceStopped = true; await control('stop'); }
     if (child) await kill(child); // actual scenario-owned Redis server outage
-    if (client.isOpen) client.destroy(); // configured Compose service: sever only this client's link
+    if (client.isOpen) client.destroy(); // URL without private control: sever only this client's link
   } };
 }
 
