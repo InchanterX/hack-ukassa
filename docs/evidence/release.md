@@ -11,9 +11,9 @@ The six original acceptance groups, as enumerated in [UNDERSTANDING](../../UNDER
 | 3 Dialogue, reserve, separate consent, actual MCP payment and event | R04, R11–R13, R17–R26; L and M | T25/integration/late; model/test shop | provenance above; A/B tuples pending; `buyer-ab.json`, `payment-product.jsonl`, `store-delivery.jsonl` | blocked (R04); otherwise not_verified |
 | 4 Retries, unknown outcome, price/reserve, store refusal, reload | R16–R21, R23–R27, R29; R | integration/late; PG/controlled seams | provenance above; tuples pending; `recovery-results.json` | not_verified |
 | 5 External refund, missed events, retries, restart, Redis loss | R14, R22–R23, R25–R26, R28–R29; R | integration/late; test shop/store | provenance above; tuples pending; `recovery-results.json` | not_verified |
-| 6 Conditional comparison/chart, unsupported modes, stdout/Loki | R02, R30–R32, R35; L and O | T23/integration/late; browser/cluster | provenance above; tuples where applicable pending; `stdout-redacted.jsonl`, `loki-status.json` | not_verified |
+| 6 Conditional comparison/chart, unsupported modes, stdout/Loki | R02, R30–R32, R35; U30/U31/U32, L and O | T23/integration/late; browser/cluster | provenance above; tuples where applicable pending; `ui-results.json`, `ui-http-redacted.jsonl`, `ui-keyboard.json`, `ui-theme.json`, UI screenshots, `stdout-redacted.jsonl`, `loki-status.json` | not_verified |
 
-Legend: **L** = [live instructions](live/runbook.md), **R** = [recovery instructions](recovery/scenarios.md), **I** = [integration runner and local evidence](integration/README.md), **M** = [model runner](model/README.md), **P** = [payment status](payment/status.json), **O** = [operations and local commands](../operations.md). Late runs record source/ref, environment, actual tuple when applicable, sanitized artifact names and pass/fail/blocked/not_verified. `not_verified` means no complete runtime evidence; `blocked` denotes the existing R04 financial blocker. Owner/stage: S5 local preparation, integration e2e, build, deploy and late acceptance as stated in each row. Local scripts and historical check documents do not establish release pass.
+Legend: **L** = [live instructions](live/runbook.md), **U30/U31/U32** = [browser actions, inputs, state oracles and artifact names](live/ui.md), **R** = [recovery instructions](recovery/scenarios.md), **I** = [integration runner and local evidence](integration/README.md), **M** = [model runner](model/README.md), **P** = [payment status](payment/status.json), **O** = [operations and local commands](../operations.md). Late runs record source/ref, environment, actual tuple when applicable, sanitized artifact names and pass/fail/blocked/not_verified. `not_verified` means no complete runtime evidence; `blocked` denotes the existing R04 financial blocker. Owner/stage: S5 local preparation, integration e2e, build, deploy and late acceptance as stated in each row. Local scripts and historical check documents do not establish release pass.
 
 | ID | Scenario / command and redacted artifact | Owner / stage; environment | Status |
 | --- | --- | --- | --- |
@@ -46,10 +46,10 @@ Legend: **L** = [live instructions](live/runbook.md), **R** = [recovery instruct
 | R27 | R unknown/cancel/late review | integration/late; controlled provider | not_verified |
 | R28 | R full/partial refund and missed callback | integration/late; test MCP/store | not_verified |
 | R29 | R process/PVC/Redis restart and lost replies | integration/late; cluster | not_verified |
-| R30 | L buyer UI desktop/narrow, keyboard and theme | integration/late; browser | not_verified |
-| R31 | L store-sourced cards/comparison/price history, with and without capabilities | integration/late; browser A/B | not_verified |
-| R32 | L cart/consent/payment/recovery UI states | integration/late; browser | not_verified |
-| R33 | L Helm upgrades, probes, migrations, PVC | deploy/late; cluster | not_verified |
+| R30 | [U30](live/ui.md#u30-layout-keyboard-and-theme) 1280/320/200%, composer/scroll, keyboard, CSS-variable override; `ui-keyboard.json`, `ui-theme.json`, screenshots | integration/late; browser A/B, same digest | not_verified |
+| R31 | [U31](live/ui.md#u31-store-sourced-cards-comparison-and-price-history) metadata present/absent, comparison name/unit/type, independent flag/capability/data cases; `ui-history-*.json`, `ui-http-redacted.jsonl`, screenshots | integration/late; browser A/B | not_verified |
+| R32 | [U32](live/ui.md#u32-cart-consent-payment-and-recovery) both buyer inputs, cart/history, exact/stale/declined consent, payment/outcome/refund states and current B/paid A; `ui-results.json`, `ui-<state>.json`, screenshots | integration/late; browser A/B, fixture and actual MCP traces separate | not_verified |
+| R33 | L Helm upgrades/probes/PVC; [fresh initial migrations command](live/migrations.md) `sh docs/evidence/live/fresh-migrations.sh`, contention + both exit codes + marker inventory | deploy/late; cluster, fresh migration DB | not_verified |
 | R34 | O `sh scripts/checks/run.sh packaging`; L Secret refs/digest | T23/build/deploy; local/cluster | not_verified |
 | R35 | L stdout redaction/correlation; existing Loki search | late; cluster | not_verified |
 | R36 | This matrix plus L/R named outputs | S5/integration/build/deploy/late | not_verified |
