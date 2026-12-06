@@ -1,3 +1,5 @@
+import type {} from '../integration/index.js';
+import { DomainError } from '../../domain/errors.js';
 import type { FastifyRequest } from 'fastify';
 import type { ServerModule } from '../../ports.js';
 import { protectedHandler } from '../../platform/security/runtime.js';
@@ -61,7 +63,7 @@ export function createReconciliationModule(options: ReconciliationOptions = {}):
       app.integration.execute = async (versionId, operation, input, principal, trusted, signal, cart) => {
         if (operation === 'cancel_order') {
           validateInput(operation, input);
-          if (principal.kind !== 'owner') throw new Error('Cancellation requires owner');
+          if (principal.kind !== 'owner') throw new DomainError('state_conflict');
           await service.beforeExternalCancel(principal, (input as { external_order_id: string }).external_order_id);
         }
         return execute(versionId, operation, input, principal, trusted, signal, cart);
