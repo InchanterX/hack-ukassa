@@ -78,6 +78,11 @@ proof of a publicly prepared B card. The ordinary agent edit scenario exercises
 public current-card consent invalidation. The financial barrier still denies B
 and reserve-A reprepare before HTTP, and late settlement keeps current B/paid A.
 
+Redis flush also exposes a retained failing no-bypass assertion: an exhausted
+bucket is reset to a fresh burst. PG financial barriers and model budgets survive;
+that passing evidence does not make the rate-limit requirement pass. See
+`RESULTS.md` for exact commands, counts, retained failures and environment limits.
+
 ## Observable contracts
 
 | Requirements | Executable scenario | Assertions / plausible fault detected |

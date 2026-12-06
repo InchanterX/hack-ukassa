@@ -1,0 +1,53 @@
+{
+  "scope": "offline component verification, not Live or acceptance",
+  "full_suite_revision": "07dc4e3",
+  "final_focused_revision": "c2c8773",
+  "source_copy_comparison": "all manifest files byte-identical to /tmp/ukassa-s5-check",
+  "node": "24.11.1",
+  "postgres": "17.12 Debian 17.12-0+deb13u1",
+  "redis": "8.0.2",
+  "pinned_compose_runtime": "not_verified: Docker daemon socket absent",
+  "pinned_images": {
+    "node": "24.11.1-alpine",
+    "postgres": "17.6-alpine",
+    "redis": "7.4.5-alpine",
+    "digests_file": "scripts/scenarios/compose.yaml"
+  },
+  "package_lock_sha256": "a60cc5ce1a7bc028b188131da35cacb3f9a9e2d02051e96fae4a967292b7206e",
+  "validate": {
+    "exit": 0
+  },
+  "component_typecheck": {
+    "exit": 0
+  },
+  "full_component": {
+    "exit": 1,
+    "files": 56,
+    "passed": 1241,
+    "failed": 3,
+    "total": 1244
+  },
+  "focused_component": {
+    "exit": 1,
+    "files": 6,
+    "passed": 75,
+    "failed": 3,
+    "total": 78
+  },
+  "sanitized_observations": 27,
+  "retained_failures": [
+    "store-a static DSL semantic validation",
+    "store-b static DSL semantic validation",
+    "Redis flush grants exhausted limiter a fresh burst"
+  ],
+  "live_model": "not_verified",
+  "live_yookassa_payment_refunds": "not_verified",
+  "public_https": "not_verified",
+  "cluster_pvc": "not_verified",
+  "browser_e2e": "not_created_or_run",
+  "notes": [
+    "Typed fixture HTTP transport substitutes rejected DSL execution; no production mapping pass.",
+    "Known explicit pizza recipe and TURN_MAX_STEPS=20 used for successful shopping scenarios; original opaque recipe denial retained.",
+    "B publication/confirmation in financial race uses repository interface; public B prepare success not inferred."
+  ]
+}
