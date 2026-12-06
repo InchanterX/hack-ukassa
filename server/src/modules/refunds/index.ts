@@ -1,7 +1,9 @@
 import type { RouteHandlerMethod } from 'fastify';
 import type { ServerModule } from '../../ports.js';
 import { installSecurity, type SecurityOptions } from '../../platform/security/runtime.js';
-import { executionError } from '../executor/service.js';
+import { DomainError } from '../../domain/errors.js';
+import { SecurityError } from '../../platform/security/primitives.js';
+import { PaymentContractError } from '../payment-provider/index.js';
 import { RefundsRepository } from './repository.js';
 import { RefundsService, type RefundOptions } from './service.js';
 import { unavailableRefundProvider, type RefundProvider } from './provider.js';
@@ -18,8 +20,13 @@ declare module 'fastify' { interface FastifyInstance { refunds: RefundsService }
 const safely = (handler: RouteHandlerMethod): RouteHandlerMethod => async function(request, reply) {
   try { return await handler.call(this, request, reply); }
   catch (error) {
-    const safe = executionError(error, request.id);
-    return reply.code(safe.status).header('cache-control', 'no-store').send(safe.body);
+    const code = error instanceof DomainError || error instanceof SecurityError || error instanceof PaymentContractError ? error.code : 'dependency_unavailable';
+    const status = error instanceof SecurityError ? error.statusCode : code === 'not_found' ? 404
+      : ['state_conflict', 'idempotency_conflict'].includes(code) ? 409
+      : error instanceof PaymentContractError || error instanceof DomainError ? 422 : 503;
+    return reply.code(status).header('cache-control', 'no-store').send({ error: {
+      code, message: code, request_id: request.id, retryable: status === 503,
+    } });
   }
 };
 export function createRefundsModule(options: RefundsModuleOptions = {}): ServerModule {
