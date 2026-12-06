@@ -8,7 +8,7 @@ umask 077
 : "${MIGRATION_EVIDENCE:?new private output directory required}"
 case "$MIGRATION_NAMESPACE" in acceptance-migrations-?*) ;; *) exit 2 ;; esac
 case "$UKASSA_RELEASE_IMAGE" in *@sha256:*) ;; *) exit 2 ;; esac
-for tool in helm kubectl jq; do command -v "$tool" >/dev/null; done
+for tool in helm kubectl jq yq diff; do command -v "$tool" >/dev/null; done
 mkdir "$MIGRATION_EVIDENCE"
 k() { kubectl -n "$MIGRATION_NAMESPACE" "$@"; }
 sql() {
@@ -50,13 +50,24 @@ trap capture EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# Chart schema requires replicas >= 1. This isolated experiment post-renderer
+# suppresses app startup before initial-migration contenders are observed.
+# It changes only the rendered app replica count, never the source chart.
+cat > "$MIGRATION_EVIDENCE/zero-app-replicas.sh" <<'SH'
+#!/bin/sh
+set -eu
+exec yq '(select(.kind == "Deployment" and .metadata.name == "ukassa-app") | .spec.replicas) = 0'
+SH
+chmod +x "$MIGRATION_EVIDENCE/zero-app-replicas.sh"
 helm install ukassa-migrations charts/ukassa -n "$MIGRATION_NAMESPACE" \
   -f "$MIGRATION_VALUES" --set-string image="$UKASSA_RELEASE_IMAGE" \
-  --set replicas=0 --set postgres.internal=true --set redis.internal=true \
+  --set replicas=1 --set postgres.internal=true --set redis.internal=true \
   --set-string postgres.host=ukassa-postgresql \
   --set-string postgres.database=ukassa_migration_acceptance \
+  --post-renderer "$MIGRATION_EVIDENCE/zero-app-replicas.sh" \
   --wait --timeout 5m > "$MIGRATION_EVIDENCE/helm.log" 2>&1
 k get deployment ukassa-app -o json > "$MIGRATION_EVIDENCE/deployment.json"
+jq -e '.spec.replicas == 0' "$MIGRATION_EVIDENCE/deployment.json" >/dev/null
 pg_port=$(jq -er '.spec.template.spec.initContainers[] | select(.name == "migrate") | .env[] | select(.name == "PGPORT") | .value' "$MIGRATION_EVIDENCE/deployment.json")
 # No application replica/init has run. Reject even an empty migration marker table.
 sql "SELECT count(*) FROM pg_tables WHERE schemaname = 'public';" > "$MIGRATION_EVIDENCE/tables-before.txt"
