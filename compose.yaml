@@ -9,7 +9,7 @@ x-fixture: &fixture
   environment:
     PORT: '8080'
   healthcheck:
-    test: [CMD, node, -e, "fetch('http://localhost:8080/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+    test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/health']
     interval: 5s
     timeout: 2s
     retries: 20
@@ -77,7 +77,7 @@ services:
       model: {condition: service_healthy}
       payment-mcp: {condition: service_healthy}
     healthcheck:
-      test: [CMD, node, -e, "fetch('http://localhost:8080/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/health/ready']
       interval: 5s
       timeout: 2s
       retries: 20

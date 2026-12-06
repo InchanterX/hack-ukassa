@@ -1,7 +1,12 @@
 FROM node:24.11.1-alpine@sha256:682368d8253e0c3364b803956085c456a612d738bd635926d73fa24db3ce53d7 AS build
 WORKDIR /workspace
+COPY package.json package-lock.json .npmrc ./
+COPY server/package.json ./server/
+COPY web/package.json ./web/
+COPY dev/fixtures/package.json ./dev/fixtures/
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit
 COPY . .
-RUN npm ci && npm run build && npm prune --omit=dev
+RUN npm run build && npm prune --omit=dev --no-audit
 
 FROM node:24.11.1-alpine@sha256:682368d8253e0c3364b803956085c456a612d738bd635926d73fa24db3ce53d7 AS runtime
 WORKDIR /workspace
@@ -9,6 +14,7 @@ ENV NODE_ENV=production PORT=8080
 COPY --from=build --chown=node:node /workspace/node_modules ./node_modules
 COPY --from=build --chown=node:node /workspace/server/dist ./server/dist
 COPY --from=build --chown=node:node /workspace/server/db ./server/db
+COPY --from=build --chown=node:node /workspace/contracts/*.schema.json ./contracts/
 COPY --from=build --chown=node:node /workspace/server/package.json ./server/package.json
 COPY --from=build --chown=node:node /workspace/web/dist ./web/dist
 COPY --from=build --chown=node:node /workspace/dev/checks/runtime-env.mjs /workspace/dev/checks/connection-env.mjs ./dev/checks/
