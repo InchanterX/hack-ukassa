@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type {} from '../model/index.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
