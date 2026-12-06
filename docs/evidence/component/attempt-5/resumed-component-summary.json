@@ -1,0 +1,20 @@
+{
+  "source_revision": "e81f9c7528d0c30ebcf4d3b86848e9c653aadd9d",
+  "command": [
+    "npm",
+    "run",
+    "component",
+    "--",
+    "--maxWorkers=1"
+  ],
+  "exit": 1,
+  "passed": 1249,
+  "failed": 3,
+  "skipped": 0,
+  "total": 1252,
+  "files_passed": 54,
+  "files_failed": 2,
+  "unhandled_errors": 0,
+  "default_scheduling_proven": false,
+  "pinned_compose": false
+}

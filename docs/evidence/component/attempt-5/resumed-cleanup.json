@@ -1,0 +1,7 @@
+{
+  "scope": "post-check local cleanup audit, before removing source snapshot",
+  "processes_with_snapshot_cwd": 0,
+  "remaining_executor_pg_directories": 0,
+  "remaining_s5_fixture_directories": 0,
+  "unrelated_preexisting_build_directory_preserved": true
+}

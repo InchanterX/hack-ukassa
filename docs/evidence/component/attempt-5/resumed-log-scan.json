@@ -6,6 +6,11 @@
     "authorization_header": "\"authorization\"\\s*:"
   },
   "counts": {
+    "resumed-component-serial.log.gz": {
+      "bearer_value": 0,
+      "opaque_session_value": 0,
+      "authorization_header": 0
+    },
     "resumed-compose-config.log.gz": {
       "bearer_value": 0,
       "opaque_session_value": 0,
@@ -22,6 +27,11 @@
       "authorization_header": 0
     },
     "resumed-matrix.log.gz": {
+      "bearer_value": 0,
+      "opaque_session_value": 0,
+      "authorization_header": 0
+    },
+    "resumed-npm-ci.log.gz": {
       "bearer_value": 0,
       "opaque_session_value": 0,
       "authorization_header": 0

@@ -38,5 +38,7 @@
       ],
       "exit": 1
     }
-  ]
+  ],
+  "source_revision": "e81f9c7528d0c30ebcf4d3b86848e9c653aadd9d",
+  "deployment": "local scenario-owned processes; real PG17.12/Redis8.0.2; no Compose"
 }

@@ -2,5 +2,6 @@
   "revision": "e81f9c7528d0c30ebcf4d3b86848e9c653aadd9d",
   "compared": 416,
   "mismatch": [],
+  "checkout_mismatch": [],
   "snapshot_setup_correction": "docs/evidence/integration/live-runner.mjs"
 }

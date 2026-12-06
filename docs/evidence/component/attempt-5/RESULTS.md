@@ -61,7 +61,7 @@ Build/generation stayed in the disposable snapshot, outside the owned checkout.
 | Local `npm run validate`, `83b8a32` isolated snapshot | Exit 0; generated contracts, build/typecheck/schema compile | `resumed-validate.log.gz`, `.exit` |
 | Local `node scripts/scenarios/inside-compose.mjs all`, `e81f9c7` snapshot | Exit 1; **83 passed, 3 failed / 86**; component tsc exit 0 | `resumed-matrix.log.gz`, `.exit` |
 | Draft local `npm run component`, initial snapshot | Exit 1; **1186 passed, 10 failed, 56 setup-skipped / 1252**, 1 unhandled error; snapshot omission and other setup/timeout failures | `resumed-draft-component.log.gz`, `.exit` |
-| Corrected local `npm run component -- --maxWorkers=1` | In progress; final result will be recorded before handoff | Full stdout and true exit being captured |
+| Corrected local `npm run component -- --maxWorkers=1`, `e81f9c7` + exact restored runner dependency | Exit 1; **1249 passed, 3 failed / 1252**, 56 files; no skipped cases or unhandled errors | `resumed-component-serial.log.gz`, `.exit`, `resumed-component-summary.json` |
 | Collector on local matrix stdout | Exit 0; **35** sanitized fixture observations | `resumed-observations.json` |
 | `sh -n scripts/scenarios/compose.sh`; driver probe | Exit 0; syntax plus failure/TERM log control-flow only | `resumed-driver-probe.json` |
 
@@ -91,6 +91,20 @@ not proven. All failures remain in the full draft log. Restoring the exact track
 runner script and scheduling the corrected diagnostic run with one worker changes
 no application/test source, assertion or timeout. A later serial result cannot
 erase this failed default-scheduling run or establish default-suite stability.
+
+The corrected serial suite executed every case: 54 files passed, two failed;
+only the original A/B mapping and post-flush limiter assertions failed. The
+previously setup-blocked and other previously failing cases passed with one
+worker. This does not classify the default-run discrepancies as proven flakes
+or establish the default configured check's stability. That check still requires
+an actual Docker-enabled rerun; its current local wrapper stopped before tests.
+
+All nine resumed stdout artifacts were scanned for bearer values, opaque session
+values and Authorization header fields: zero matching patterns
+(`resumed-log-scan.json`). This is a bounded pattern scan, not proof of absence of
+all possible secrets. The collector retained 35 sanitized fixture observations.
+Adjacent `artifacts.sha256` lists bind the saved evidence; commands and true exits
+are retained even for setup failures. Source comparisons passed after execution.
 
 ## Retained product failures and limits
 
