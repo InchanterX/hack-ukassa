@@ -7,7 +7,7 @@ afterEach(async () => { await w?.close(); });
 afterAll(async () => { await db?.stop(); await build?.stop(); });
 
 describe.each(['store-a', 'store-b'] as const)('R19/R21/R23/R26 HTTP and stock outcomes %s', role => {
-  it.each(['fulfilled', 'released', 'expired', 'already_processed', 'outage', 'lost_ack', 'contradictory_ack', 'malformed', 'foreign'])('%s keeps delivery, financial success and stock decisions distinct', async outcome => {
+  it.each(['fulfilled', 'released', 'expired', 'already_processed', 'outage', 'lost_ack', 'contradictory_ack', 'malformed', 'foreign', 'missing_reason', 'refund_ack'])('%s keeps delivery, financial success and stock decisions distinct', async outcome => {
     w = await world(role, build.directory, db.url);
     const order = await w.prepare(); await w.consent(order); expect((await w.begin(order)).json().status).toBe('succeeded');
     const original = (await w.pool.query('SELECT * FROM outbox')).rows[0];
@@ -15,17 +15,19 @@ describe.each(['store-a', 'store-b'] as const)('R19/R21/R23/R26 HTTP and stock o
     expect(reserved.counters).toMatchObject({ reserve: 1, stock: 0, stock_units: 0, delivery: 0 });
     expect(reserved.inventory['soup-vegetable']).toEqual({ available: 18, reserved: 2, committed: 0 });
     expect(reserved.inventory.mors).toEqual({ available: 27, reserved: 3, committed: 0 });
-    if (outcome === 'released') await w.store.control('faults', { cannot_fulfill: true });
+    if (['released', 'missing_reason'].includes(outcome)) await w.store.control('faults', { cannot_fulfill: true });
     if (outcome === 'expired') await w.store.control('faults', { reserve_expired: true });
     if (['outage', 'lost_ack', 'contradictory_ack'].includes(outcome)) await w.store.control('faults', { [outcome]: true });
     if (outcome === 'already_processed') expect((await w.store.post('/events', original.payload, 'earlier-transport')).status).toBe(200);
     let worker = w.app.outbox;
-    if (['malformed', 'foreign'].includes(outcome)) worker = new OutboxWorker(new OutboxRepository(w.pool), w.ctx, async delivery => {
+    if (['malformed', 'foreign', 'missing_reason', 'refund_ack'].includes(outcome)) worker = new OutboxWorker(new OutboxRepository(w.pool), w.ctx, async delivery => {
       const response = await w.store.post('/events', delivery.event, delivery.event.event_id); expect(response.status).toBe(200);
       const ack = await response.json();
+      if (outcome === 'missing_reason') { const { reason: _reason, ...withoutReason } = ack; return withoutReason; }
+      if (outcome === 'refund_ack') return { event_id: ack.event_id, result: ack.result };
       return outcome === 'malformed' ? { event_id: ack.event_id, result: ack.result, order_status: 'fulfilled' } : { ...ack, event_id: 'foreign' };
     });
-    const retryable = ['outage', 'lost_ack', 'contradictory_ack', 'malformed', 'foreign'].includes(outcome);
+    const retryable = ['outage', 'lost_ack', 'contradictory_ack', 'malformed', 'foreign', 'missing_reason', 'refund_ack'].includes(outcome);
     expect(await worker.runOnce()).toEqual([retryable ? 'needs_retry' : 'delivered']);
     await worker.stop();
     if (retryable) {
@@ -37,13 +39,14 @@ describe.each(['store-a', 'store-b'] as const)('R19/R21/R23/R26 HTTP and stock o
       // A separate replica claims durable work, including a lost store acknowledgement.
       const replica = await w.makeApp(); expect(await replica.outbox.runOnce()).toEqual(['delivered']);
     }
-    const refused = ['released', 'expired'].includes(outcome), final = (await w.pool.query('SELECT * FROM outbox')).rows[0];
+    const refused = ['released', 'expired', 'missing_reason'].includes(outcome), reservation = outcome === 'missing_reason' ? 'released' : outcome;
+    const final = (await w.pool.query('SELECT * FROM outbox')).rows[0];
     expect(final).toMatchObject({ event_id: original.event_id, payload: original.payload, payload_hash: original.payload_hash, status: 'delivered', attempts: retryable ? 2 : 1 });
-    expect(final.ack).toMatchObject({ fulfillment_outcome: refused ? 'cannot_fulfill' : 'fulfilled', reservation_status: refused ? outcome : 'committed' });
+    expect(final.ack).toMatchObject({ fulfillment_outcome: refused ? 'cannot_fulfill' : 'fulfilled', reservation_status: refused ? reservation : 'committed' });
     if (refused) expect(final.ack.reason).toMatch(/.+/);
     expect(await w.persistence.readOrder(w.owner, order.id)).toMatchObject({ status: refused ? 'requires_review' : 'paid_confirmed', paid_version_id: order.current_version_id });
     expect((await w.pool.query('SELECT status FROM payment_attempts')).rows).toEqual([{ status: 'succeeded' }]);
-    expect((await w.pool.query('SELECT reservation_id,status FROM reservations')).rows).toEqual([{ reservation_id: order.snapshot.reservation.reservation_id, status: refused ? outcome : 'committed' }]);
+    expect((await w.pool.query('SELECT reservation_id,status FROM reservations')).rows).toEqual([{ reservation_id: order.snapshot.reservation.reservation_id, status: refused ? reservation : 'committed' }]);
     const observed = await w.store.get('/__fixtures/state');
     expect(observed.counters).toMatchObject({ reserve: 1, stock: refused ? 0 : 1, stock_units: refused ? 0 : 5, release: refused ? 1 : 0, delivery: 1 });
     expect(observed.inventory['soup-vegetable']).toEqual({ available: refused ? 20 : 18, reserved: 0, committed: refused ? 0 : 2 });

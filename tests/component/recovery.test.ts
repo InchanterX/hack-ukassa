@@ -5,7 +5,7 @@ import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import { DistributedLimiter } from '../../server/src/platform/security/limiter.js';
-import { buildFixtures, testDatabase, world, realRedis, emit, execute, kill, type World } from './harness.js';
+import { buildFixtures, testDatabase, world, realRedis, money, emit, execute, kill, type World } from './harness.js';
 let build: Awaited<ReturnType<typeof buildFixtures>>, db: Awaited<ReturnType<typeof testDatabase>>, w: World;
 beforeAll(async () => {
   build = await buildFixtures(); db = await testDatabase();
@@ -66,6 +66,60 @@ it.each(['before', 'after'] as const)('R20/R29: SIGKILL checkout %s provider eff
     expect((await w.pool.query('SELECT id FROM payment_attempts')).rows).toEqual([{ id: attempt.id }]);
     emit('process-crash-' + phase, { same_pg_cluster: true, attempt_id_preserved: true, history_preserved: true, attempts: 1, status: phase === 'after' ? 'succeeded' : 'unknown', provider_effects: phase === 'after' ? 1 : 0 });
   } finally { await kill(child); }
+}, 90000);
+
+it.each(['store-a', 'store-b'] as const)('R20/R29 %s: lost A/current B survives same-volume PG restart and concurrent replica recovery', async role => {
+  w = await world(role, build.directory, db.url);
+  const a = await w.prepare(); expect((await w.consent(a)).statusCode).toBe(200);
+  await w.payment.control('faults', { lost_reply: true });
+  expect((await w.begin(a, 'restart-A')).json()).toMatchObject({ status: 'unknown' });
+  const attempt = (await w.pool.query('SELECT id,operation_key,correlation,order_version_id,expected_minor,currency FROM payment_attempts')).rows[0];
+  const history = (await w.state()).conversation.messages;
+  // As in purchase.test.ts, publish/confirm B at the repository boundary: public
+  // reserve-A reprepare must remain forbidden while A's result is unknown.
+  const current = await w.persistence.readOrder(w.owner, a.id), b = 'restart-B-' + a.current_version_id;
+  await w.persistence.saveVersion(w.owner, a.id, current.revision, { id: b, externalOrderId: 'external-restart-B', integrationVersionId: a.snapshot.integration_version_id,
+    lines: [{ product_id: 'mors', name: 'Морс', quantity: 1, unit_price: money('20000'), line_total: money('20000') }],
+    fulfillment: { method: 'pickup' }, total: money('20000'), reservationId: 'reserve-restart-B', reservationExpiresAt: new Date('2100-01-01'), fingerprint: 'restart-B-fingerprint' });
+  const edited = await w.persistence.readOrder(w.owner, a.id);
+  await w.persistence.confirmVersion(w.owner, a.id, edited.revision, b, 'restart-B-fingerprint');
+  const cluster = (await w.pool.query('SELECT system_identifier::text AS id FROM pg_control_system()')).rows[0].id;
+  await restartDatabase();
+  await expect.poll(async () => w.pool.query('SELECT 1').then(() => true).catch(() => false), { timeout: 15000 }).toBe(true);
+  expect((await w.pool.query('SELECT system_identifier::text AS id FROM pg_control_system()')).rows[0].id).toBe(cluster);
+  expect((await w.pool.query('SELECT id,operation_key,correlation,order_version_id,expected_minor,currency FROM payment_attempts')).rows).toEqual([attempt]);
+  const replica = await w.makeApp();
+  expect((await w.state(replica)).conversation.messages).toEqual(history);
+  expect(await w.persistence.readOrder(w.owner, a.id)).toMatchObject({ current_version_id: b, paid_version_id: null });
+  const token = (await w.request('POST', '/api/session/mcp-tokens', {})).json().token;
+  const machine = await w.connect(token, replica), before = await w.store.get('/__fixtures/state');
+  const reprepare = await machine.callTool({ name: 'prepare_order', arguments: { local_order_id: a.id, operation_key: 'restart-reprepare-A',
+    items: [{ product_id: 'mors', quantity: 1 }], fulfillment: { method: 'pickup' }, requested_ttl_seconds: 7200 } });
+  expect(reprepare.isError).toBe(true); expect(JSON.stringify(reprepare.content)).toContain('state_conflict');
+  expect((await w.store.get('/__fixtures/state')).journal).toEqual(before.journal);
+  await w.payment.control('faults', {}); await w.due();
+  const [beginOne, beginTwo] = await Promise.all([
+    w.begin({ ...a, current_version_id: b }, 'restart-B-tab-1'),
+    w.begin({ ...a, current_version_id: b }, 'restart-B-tab-2', replica),
+    w.app.paymentRecovery.runOnce(), replica.paymentRecovery.runOnce(),
+  ]);
+  expect([beginOne.statusCode, beginTwo.statusCode]).toEqual([409, 409]);
+  expect(await w.persistence.readOrder(w.owner, a.id)).toMatchObject({ current_version_id: b, paid_version_id: a.current_version_id, status: 'paid_pending_business' });
+  const [event] = (await w.pool.query('SELECT event_id,payload,payload_hash FROM outbox')).rows;
+  expect((await w.pool.query('SELECT event_id FROM outbox')).rows).toHaveLength(1);
+  expect(event.payload).toMatchObject({ logical_order_id: a.id, order_version_id: a.current_version_id, external_order_id: a.snapshot.external_order_id, amount: money('150000') });
+  const delivered = (await Promise.all([w.app.outbox.runOnce(), replica.outbox.runOnce()])).flat();
+  expect(delivered).toEqual(['delivered']);
+  expect(await w.persistence.readOrder(w.owner, a.id)).toMatchObject({ current_version_id: b, paid_version_id: a.current_version_id, status: 'paid_confirmed' });
+  expect((await w.pool.query('SELECT reservation_id,status FROM reservations ORDER BY reservation_id')).rows).toEqual([
+    { reservation_id: a.snapshot.reservation.reservation_id, status: 'committed' }, { reservation_id: 'reserve-restart-B', status: 'active' },
+  ]);
+  expect((await w.pool.query('SELECT event_id,payload,payload_hash FROM outbox')).rows).toEqual([event]);
+  expect((await w.pool.query('SELECT id,operation_key,correlation,order_version_id,expected_minor,currency FROM payment_attempts')).rows).toEqual([attempt]);
+  expect((await w.payment.get('/__fixtures/state')).counters.provider).toBe(1);
+  expect((await w.store.get('/__fixtures/state')).counters).toMatchObject({ reserve: 1, stock: 1, stock_units: 5 });
+  expect((await w.state(replica)).orders[0]).toMatchObject({ current_version_id: b, paid_version_id: a.current_version_id });
+  emit('lost-A-current-B-pg-restart', { role, same_pg_cluster: true, current: 'B', paid: 'A', event: 'A', reserve: 'A', attempts: 1, provider_effects: 1, stock_effects: 1, history_preserved: true });
 }, 90000);
 
 it('Redis flush/outage keeps attempts, IDs, history and PG budgets; limiter fails closed and expired-dialogue financial workers continue', async () => {
