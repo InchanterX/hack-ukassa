@@ -33,7 +33,7 @@ import { createOutboxModule } from '../../server/src/modules/outbox/index.js';
 import type { PaymentAttempt, PaymentSnapshot } from '../../server/src/modules/payment-provider/index.js';
 
 export const execute = promisify(execFile);
-export const emit = (scenario: string, data: Record<string, unknown>) => console.info(JSON.stringify({ kind: 'component-evidence', scenario, offline: true, production_dsl: false, live: false, ...data }));
+export const emit = (scenario: string, data: Record<string, unknown>) => process.stdout.write(JSON.stringify({ kind: 'component-evidence', scenario, offline: true, production_dsl: false, live: false, ...data }) + '\n');
 export const origin = 'https://component.invalid';
 export const evidenceRef = `sha256:${'a'.repeat(64)}#synthetic-component`;
 export const money = (minor: string) => ({ minor, currency: 'RUB' });

@@ -11,4 +11,5 @@ for (const path of process.argv.slice(2)) for (const line of (await readFile(pat
   if (/https?:\/\/|cookie|password|credential|bearer|"token"/i.test(encoded)) throw new Error('Unexpected sensitive evidence field');
   records.push(value);
 }
+if (!records.length) throw new Error('No component evidence records found in supplied logs');
 console.log(JSON.stringify({ scope: 'offline real-PG/HTTP/MCP components with typed fixture transport; production DSL regression separate', live: 'not_verified', records }, null, 2));
