@@ -47,7 +47,22 @@ export async function freePort() {
 export async function kill(child: ChildProcess, signal: NodeJS.Signals = 'SIGKILL') {
   if (child.exitCode === null && child.signalCode === null) { const stopped = once(child, 'exit'); child.kill(signal); await stopped; }
 }
+let redisSetup: Promise<void> | undefined;
+async function ensureRedis() {
+  redisSetup ??= (async () => {
+    try { await execute('redis-server', ['--version'], { timeout: 5000 }); return; } catch { /* bootstrap only owned Alpine checks */ }
+    if (process.getuid?.() !== 0 || !/^ID=alpine$/m.test(await readFile('/etc/os-release', 'utf8'))) throw new Error('Real Redis required: install redis-server or set COMPONENT_REDIS_URL to a disposable database');
+    // Other Vitest workers may hold apk's lock. Readiness, not a sleep, decides.
+    await expect.poll(async () => {
+      try { await execute('redis-server', ['--version'], { timeout: 5000 }); return true; } catch { /* absent */ }
+      await execute('apk', ['add', '--no-cache', 'redis'], { timeout: 90000 }).catch(() => undefined);
+      try { await execute('redis-server', ['--version'], { timeout: 5000 }); return true; } catch { return false; }
+    }, { timeout: 100000, interval: 100 }).toBe(true);
+  })();
+  await redisSetup;
+}
 export async function buildFixtures() {
+  if (!process.env.COMPONENT_REDIS_URL) await ensureRedis();
   const directory = await mkdtemp(join(tmpdir(), 's5-build-'));
   try {
     await writeFile(join(directory, 'package.json'), '{"type":"module"}');
@@ -83,11 +98,7 @@ export async function realRedis(cleanups: (() => Promise<unknown>)[]) {
   let child: ChildProcess | undefined;
   const port = await freePort(), url = process.env.COMPONENT_REDIS_URL ?? `redis://127.0.0.1:${port}`;
   if (!process.env.COMPONENT_REDIS_URL) {
-    try { await execute('redis-server', ['--version'], { timeout: 5000 }); }
-    catch {
-      if (process.getuid?.() !== 0 || !/^ID=alpine$/m.test(await readFile('/etc/os-release', 'utf8'))) throw new Error('Real Redis required: install redis-server or set COMPONENT_REDIS_URL to a disposable database');
-      await execute('apk', ['add', '--no-cache', 'redis'], { timeout: 90000 });
-    }
+    await ensureRedis();
     child = spawn('redis-server', ['--bind', '127.0.0.1', '--port', String(port), '--save', '', '--appendonly', 'no'], { stdio: 'ignore' });
     child.on('error', () => {});
     cleanups.push(() => kill(child!));
